@@ -114,7 +114,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     // Helper property to access the active ExoPlayer to minimize diffs
     private val player: ExoPlayer
         get() = playerManager.activePlayer ?: throw IllegalStateException("Player not initialized")
-    
+
     private var renderersFactory: DefaultRenderersFactory? = null
 
     /**
@@ -525,7 +525,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady
+        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
 
         // Release the old player to free up codecs/resources
         playerManager.release()
@@ -553,7 +553,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady
+        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
         val hiresEnabled = AudioPreferences.isHiresOutputEnabled()
 
         Log.i(TAG, "Switching audio mode to: ${if (hiresEnabled) "Hi-Res (32-bit Float)" else "Standard (16-bit PCM)"}")
@@ -711,7 +711,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
         Log.i(
                 TAG, "FFmpeg fallback: re-trying '${failedItem.mediaId}' at ${resumePosition}ms " +
-                        "with FFmpeg (playWhenReady=$wasPlayWhenReady)."
+                "with FFmpeg (playWhenReady=$wasPlayWhenReady)."
         )
     }
 
@@ -729,7 +729,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady
+        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
 
         playerManager.release()
 
@@ -1259,7 +1259,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             if (reason == Player.DISCONTINUITY_REASON_SEEK && !isItemSwitch) {
                 debouncedSavePlaybackState()
             }
-            
+
             if (isItemRemoved || isItemSwitch) {
                 previousItemEndPositionMs = oldPosition.positionMs
                 // Use our cached duration rather than player.duration — by this point
@@ -1271,7 +1271,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 // player is often already buffering the next track, which makes isPlaying return
                 // false even though the user is absolutely in "play" mode. Using playWhenReady
                 // instead captures what the user actually wants, not a fleeting buffer state.
-                wasPlayingBeforeTransition = player.playWhenReady
+                wasPlayingBeforeTransition = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
                 // Reset the cached duration so it does not bleed into the next track's skip
                 // check in the unlikely event that STATE_READY is delayed for the new item.
                 currentItemDurationMs = 0L
@@ -1519,7 +1519,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         savePlaybackStateToDatabase()
-        if (!player.playWhenReady || player.mediaItemCount == 0) {
+        if (!(player.playWhenReady || player.mediaItemCount == 0 || MediaPlaybackManager.isPlaybackActive())) {
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)
