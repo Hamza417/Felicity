@@ -26,7 +26,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -248,8 +247,6 @@ class FelicityPlayerService : MediaLibraryService() {
 
                 val audioSink = DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(hiresEnabled)
-                    // CRITICAL FOR USB DACs: Tell ExoPlayer to read the USB/HDMI capabilities
-                    .setAudioCapabilities(AudioCapabilities.getCapabilities(context))
                     .setAudioProcessors(processors.toTypedArray())
                     .build()
 
@@ -413,7 +410,6 @@ class FelicityPlayerService : MediaLibraryService() {
         // Build new player manager instance
         val defaultAudioSink = DefaultAudioSink.Builder(this)
             .setEnableFloatOutput(hiresEnabled)
-            .setAudioCapabilities(AudioCapabilities.getCapabilities(this))
             // Apply Post-Mix Processors here so AudioTrack gets EQ/Visualizer if it falls back
             .setAudioProcessors(audioProcessorManager.getPostMixProcessors(AudioPreferences.isStereoDownmixForced()))
             .build()
@@ -568,7 +564,6 @@ class FelicityPlayerService : MediaLibraryService() {
 
         val defaultAudioSink = DefaultAudioSink.Builder(this)
             .setEnableFloatOutput(hiresEnabled)
-            .setAudioCapabilities(AudioCapabilities.getCapabilities(this))
             .setAudioProcessors(audioProcessorManager.getPostMixProcessors(AudioPreferences.isStereoDownmixForced()))
             .build()
 
@@ -1132,7 +1127,7 @@ class FelicityPlayerService : MediaLibraryService() {
         // The hardware HAL mixer rate is what AudioFlinger actually runs at, which may differ
         // from the source or DSP rate. Reading it directly from AudioManager avoids the guess
         // work of picking from a device's supported-rates list.
-        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         val halNativeSampleRate = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
 
         // Hardware output device info
@@ -1295,7 +1290,7 @@ class FelicityPlayerService : MediaLibraryService() {
      * DSP sample rate, then estimates end-to-end latency as twice the buffer duration
      * plus a fixed 15 ms hardware/driver overhead.
      *
-     * @param dspInputFormat The [AudioProcessor.AudioFormat] currently active in [NativeDspAudioProcessor].
+     * @param dspInputFormat The [AudioProcessor.AudioFormat] currently active in [app.simple.felicity.engine.processors.NativeDspAudioProcessor].
      * @return A pair of (human-readable buffer string, estimated latency in ms).
      */
     private fun computeBufferInfo(dspInputFormat: AudioProcessor.AudioFormat): Pair<String, Int> {
