@@ -1,16 +1,13 @@
 package app.simple.felicity.engine.services
 
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -18,7 +15,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -35,16 +31,14 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-import androidx.media3.session.CommandButton
-import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.SessionCommand
-import androidx.media3.session.SessionError
-import androidx.media3.session.SessionResult
-import app.simple.felicity.engine.R
 import app.simple.felicity.engine.audio.FelicityAudioSink
 import app.simple.felicity.engine.audio.SharedAudioMixer
+import app.simple.felicity.engine.delegates.PlaybackStatTracker
+import app.simple.felicity.engine.delegates.PlayerErrorRecoveryManager
+import app.simple.felicity.engine.delegates.PlayerPreferencesObserver
+import app.simple.felicity.engine.delegates.PlayerSessionDelegate
 import app.simple.felicity.engine.managers.AudioPipelineManager
 import app.simple.felicity.engine.managers.AudioProcessorManager
 import app.simple.felicity.engine.managers.CrossfadePlayerManager
@@ -56,36 +50,24 @@ import app.simple.felicity.engine.model.AudioPipelineSnapshot
 import app.simple.felicity.engine.notifications.PlaybackErrorNotifier
 import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.engine.usb.UsbDacManager
-import app.simple.felicity.manager.SharedPreferences.initRegisterSharedPreferenceChangeListener
-import app.simple.felicity.manager.SharedPreferences.unregisterSharedPreferenceChangeListener
-import app.simple.felicity.preferences.AppearancePreferences
+import app.simple.felicity.manager.SharedPreferences
 import app.simple.felicity.preferences.AudioPreferences
 import app.simple.felicity.preferences.EqualizerPreferences
 import app.simple.felicity.preferences.PlayerPreferences
-import app.simple.felicity.preferences.ShufflePreferences
-import app.simple.felicity.preferences.UserInterfacePreferences
-import app.simple.felicity.preferences.VisualizerPreferences
 import app.simple.felicity.repository.constants.MediaConstants
-import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.repositories.AudioRepository
 import app.simple.felicity.repository.repositories.SongStatRepository
-import app.simple.felicity.repository.utils.AudioUtils.getProperAlbum
 import app.simple.felicity.repository.utils.AudioUtils.getProperArtists
 import app.simple.felicity.repository.utils.AudioUtils.getProperTitle
-import com.google.common.collect.ImmutableList
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlin.math.pow
@@ -97,7 +79,7 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 @AndroidEntryPoint
 @OptIn(UnstableApi::class)
-class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedPreferenceChangeListener {
+class FelicityPlayerService : MediaLibraryService() {
 
     @Inject
     lateinit var audioRepository: AudioRepository
@@ -105,7 +87,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     @Inject
     lateinit var songStatRepository: SongStatRepository
 
-    private var mediaSession: MediaLibrarySession? = null
+    private lateinit var sessionDelegate: PlayerSessionDelegate
+    private lateinit var errorRecoveryManager: PlayerErrorRecoveryManager
+    private lateinit var statTracker: PlaybackStatTracker
+    private lateinit var prefsObserver: PlayerPreferencesObserver
 
     private lateinit var playerManager: CrossfadePlayerManager
     private val isPlayerInitialized: Boolean
@@ -116,54 +101,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         get() = playerManager.activePlayer ?: throw IllegalStateException("Player not initialized")
 
     private var renderersFactory: DefaultRenderersFactory? = null
-
-    /**
-     * The mediaId of the media item that was playing before the most recent item transition.
-     * Used in conjunction with [previousItemEndPositionMs] and [previousItemDurationMs] to
-     * decide whether the previous song was skipped.
-     */
-    private var previousItemMediaId: String? = null
-
-    /**
-     * The playback position (ms) captured just before the most recent item transition.
-     * Populated in {@link Player.Listener#onPositionDiscontinuity}.
-     */
-    private var previousItemEndPositionMs: Long = 0L
-
-    /**
-     * The total duration (ms) of the previous media item captured just before the transition.
-     * Populated in {@link Player.Listener#onPositionDiscontinuity}.
-     */
-    private var previousItemDurationMs: Long = 0L
-
-    /**
-     * Whether the player was actively playing audio just before the most recent item transition.
-     * This acts as a gatekeeper so stats are only recorded for songs the user actually heard,
-     * not ones they skipped past while the player was paused or idle.
-     */
-    private var wasPlayingBeforeTransition: Boolean = false
-
-    /**
-     * Holds the media ID of a song that needs its play recorded once the player actually
-     * starts playing. This happens when a new queue is set — ExoPlayer fires the item
-     * transition callback before [Player.play] is called, so [Player.playWhenReady] is
-     * still false at that moment and the play would be silently missed. We park the ID here
-     * and flush it as soon as playback begins.
-     */
-    private var pendingPlayRecordMediaId: String? = null
-
-    /**
-     * The duration of the song that is CURRENTLY loaded and ready to play, kept fresh by
-     * reading [player.duration] once the player reaches STATE_READY (the only state where
-     * the duration is guaranteed to be accurate).
-     *
-     * Why do we need this? When the user skips a track, ExoPlayer fires
-     * onPositionDiscontinuity AFTER it has already transitioned its internal state to the
-     * new item. At that point, player.duration already reflects the INCOMING song (or
-     * C.TIME_UNSET if it is still buffering) — not the outgoing one we actually want.
-     * By caching the duration here we always have the correct value ready when we need it.
-     */
-    private var currentItemDurationMs: Long = 0L
 
     /**
      * Manages the balance and downmix [androidx.media3.common.audio.ChannelMixingAudioProcessor]
@@ -191,26 +128,13 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     /**
      * An in-memory copy of the full audio library, kept fresh by collecting the Room
-     * Flow in [onCreate]. Using a Flow means we never need to hit the database on every
-     * [onGetChildren] call — the list is always ready and up to date.
+     * Flow in [onCreate].
      *
      * Populated asynchronously on first launch; empty list is the safe default while
-     * the first DB emission is still on its way.
+     * the first DB emission is still on its way. Passed to the session delegate for fast
+     * library browsing requests.
      */
     private var cachedSongList: List<Audio> = emptyList()
-
-    /**
-     * Tracks whether we are currently in a silent FFmpeg fallback retry for a failed track.
-     * When true the next decoding error on the same item is treated as a final failure,
-     * the original decoder is restored and the track is skipped.
-     */
-    private var ffmpegFallbackActive = false
-
-    /** The [MediaItem] that triggered the decoding error we are retrying via FFmpeg. */
-    private var ffmpegFallbackItem: MediaItem? = null
-
-    /** The decoder the user had configured before a fallback attempt was started. */
-    private var preFallbackDecoder: Int = AudioPreferences.LOCAL_DECODER
 
     /**
      * The name of the most recently initialized audio decoder, captured via [analyticsListener].
@@ -237,9 +161,9 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     /**
      * Debounce job that coalesces rapid-fire [buildAndPushSnapshot] calls into a single
-     * trailing push. During a song transition, up to 6 callbacks can fire within ~200ms
-     * (decoder init, format change, item transition, state ready, playing changed, pulse).
-     * Rather than pushing 6 duplicate snapshots, we cancel any pending push and schedule
+     * trailing push. During a song transition, multiple callbacks can fire within ~200ms
+     * (decoder init, format change, state ready, playing changed).
+     * Rather than pushing duplicate snapshots, we cancel any pending push and schedule
      * one new push after a short cooldown — only the last call in the burst wins.
      */
     private var snapshotDebounceJob: Job? = null
@@ -251,7 +175,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     override fun onCreate() {
         super.onCreate()
-        initRegisterSharedPreferenceChangeListener(applicationContext)
+        SharedPreferences.init(applicationContext)
         playbackErrorNotifier = PlaybackErrorNotifier(applicationContext)
 
         // Register the USB DAC driver so it starts listening for permission results.
@@ -382,33 +306,44 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // Build the initial player instance
         buildPlayer()
 
-        // Initialize MediaSession
-        val sessionActivityIntent = packageManager.getLaunchIntentForPackage(packageName)?.let {
-            PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
-        }
+        statTracker = PlaybackStatTracker(
+                getPlayer = { playerManager.activePlayer!! },
+                serviceScope = serviceScope,
+                audioRepository = audioRepository,
+                songStatRepository = songStatRepository
+        )
 
-        mediaSession = MediaLibrarySession.Builder(this, playerManager.getSessionPlayer()!!, LibraryCallback())
-            .setSessionActivity(sessionActivityIntent!!)
-            .setId("ExoPlayerServiceSession")
-            .build()
+        errorRecoveryManager = PlayerErrorRecoveryManager(
+                getPlayer = { playerManager.activePlayer!! },
+                playbackErrorNotifier = playbackErrorNotifier,
+                releasePlayer = { playerManager.release() },
+                buildPlayerWithExtensionMode = { mode -> buildPlayerWithExtensionMode(mode) },
+                updateSessionPlayer = {
+                    val p = playerManager.getSessionPlayer()
+                    if (p != null) sessionDelegate.updatePlayer(p)
+                }
+        )
 
-        // Set initial repeat button in the notification
-        mediaSession?.setCustomLayout(listOf(buildRepeatCommandButton(PlayerPreferences.getRepeatMode())))
+        prefsObserver = PlayerPreferencesObserver(
+                audioProcessorManager = audioProcessorManager,
+                playerManager = playerManager,
+                onReplayGainPreferenceChanged = { onReplayGainPreferenceChanged() },
+                switchDecoder = { switchDecoder() },
+                switchAudioMode = { switchAudioMode() },
+                configureGaplessPlayback = { configureGaplessPlayback() },
+                applyPlaybackParameters = { speed, pitch -> applyPlaybackParameters(speed, pitch) }
+        )
 
-        // Keep the notification's favorite button in sync with the currently playing song's
-        // favorite state no matter where the toggle happened (notification button, in-app song
-        // menu, mini/full player heart icon, etc.). Every one of those call sites eventually
-        // calls MediaPlaybackManager.notifyCurrentSongUpdated() (or otherwise emits
-        // songPositionFlow), so collecting it here guarantees both surfaces stay consistent.
-        serviceScope.launch(Dispatchers.Main.immediate) {
-            MediaPlaybackManager.songPositionFlow.collect {
-                val isFavorite = MediaPlaybackManager.getCurrentSong()?.isFavorite ?: false
-                val repeatMode = PlayerPreferences.getRepeatMode()
-                mediaSession?.setCustomLayout(
-                        listOf(buildRepeatCommandButton(repeatMode), buildFavoriteCommandButton(isFavorite))
-                )
-            }
-        }
+        SharedPreferences.registerSharedPreferencesListener(prefsObserver)
+
+        sessionDelegate = PlayerSessionDelegate(
+                service = this,
+                player = playerManager.getSessionPlayer()!!,
+                serviceScope = serviceScope,
+                audioRepository = audioRepository,
+                getCachedSongList = { cachedSongList },
+                onRepeatModeChanged = { next -> applyRepeatMode(next) }
+        )
 
         // Detect the current output device and subscribe to future device changes so the
         // snapshot is refreshed whenever headphones or a BT device is connected / disconnected.
@@ -425,8 +360,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         // Keep an up-to-date song list in memory. Room emits a fresh list every time the
-        // library changes (scan, delete, etc.) so onGetChildren always returns current data
-        // without a blocking database call.
+        // library changes (scan, delete, etc.) so we always have current data
+        // without a blocking database call when the MediaBrowser requests children.
         serviceScope.launch {
             audioRepository.getAllAudio().collect { list ->
                 cachedSongList = list
@@ -495,7 +430,9 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         playerManager.eventListener = playerListener
         playerManager.analyticsListener = analyticsListener
         playerManager.onActivePlayerChanged = { newPlayer ->
-            mediaSession?.player = newPlayer
+            if (::sessionDelegate.isInitialized) {
+                sessionDelegate.updatePlayer(newPlayer)
+            }
         }
         playerManager.replayGainResolver = ::resolveReplayGainLinear
 
@@ -541,7 +478,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         // Update the session to point to the new player instance
-        mediaSession?.player = playerManager.getSessionPlayer()!!
+        sessionDelegate.updatePlayer(playerManager.getSessionPlayer()!!)
     }
 
     /**
@@ -572,7 +509,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         // Update the session to point to the new player instance
-        mediaSession?.player = playerManager.getSessionPlayer()!!
+        sessionDelegate.updatePlayer(playerManager.getSessionPlayer()!!)
 
         Log.i(TAG, "Audio mode switch completed successfully")
     }
@@ -600,165 +537,15 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
         MediaPlaybackManager.notifyRepeatMode(repeatMode)
         // Push the updated repeat button to the media notification alongside the favorite button
-        val isFavorite = MediaPlaybackManager.getCurrentSong()?.isFavorite ?: false
-        mediaSession?.setCustomLayout(listOf(buildRepeatCommandButton(repeatMode), buildFavoriteCommandButton(isFavorite)))
+        if (::sessionDelegate.isInitialized) {
+            sessionDelegate.updateCustomLayout()
+        }
         Log.d(TAG, "Repeat mode applied: $repeatMode")
-    }
-
-    /** Builds a CommandButton representing the current repeat state for the notification. */
-    @Suppress("DEPRECATION")
-    private fun buildRepeatCommandButton(repeatMode: Int): CommandButton {
-        val (iconRes, displayName) = when (repeatMode) {
-            MediaConstants.REPEAT_ONE -> Pair(R.drawable.ic_repeat_one, "Repeat One")
-            MediaConstants.REPEAT_QUEUE -> Pair(R.drawable.ic_repeat, "Repeat Queue")
-            else -> Pair(R.drawable.ic_repeat_off, "Repeat Off")
-        }
-
-        return CommandButton.Builder(
-                CommandButton.ICON_REPEAT_OFF)
-            .setDisplayName(displayName)
-            .setIconResId(iconRes)
-            .setSessionCommand(SessionCommand(COMMAND_TOGGLE_REPEAT, Bundle.EMPTY))
-            .build()
-    }
-
-    /**
-     * Builds a CommandButton for the notification that lets the user toggle the current song
-     * as a favorite. The icon respects the user's preference for a heart vs. thumbs-up style.
-     *
-     * @param isFavorite Whether the current song is already marked as a favorite.
-     */
-    @Suppress("DEPRECATION")
-    private fun buildFavoriteCommandButton(isFavorite: Boolean): CommandButton {
-        val useLikeIcon = UserInterfacePreferences.isLikeIconInsteadOfThumb()
-        val (iconRes, displayName) = if (isFavorite) {
-            if (useLikeIcon) Pair(R.drawable.ic_thumb_up, "Remove from Favorites")
-            else Pair(R.drawable.ic_favorite_filled, "Remove from Favorites")
-        } else {
-            if (useLikeIcon) Pair(R.drawable.ic_thumb_up_off, "Add to Favorites")
-            else Pair(R.drawable.ic_favorite_border, "Add to Favorites")
-        }
-
-        return CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-            .setDisplayName(displayName)
-            .setIconResId(iconRes)
-            .setSessionCommand(SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY))
-            .build()
     }
 
     private fun setSilenceState() {
         // Skip silence is always disabled for natural audio playback
         player.skipSilenceEnabled = AudioPreferences.isSkipSilenceEnabled()
-    }
-
-    /**
-     * Silently retries [failedItem] using the FFmpeg extension decoder.
-     *
-     * The full queue and playback position are preserved; only the renderer mode is changed.
-     * The preference store is NOT modified so the user's chosen decoder is kept intact.
-     * If [failedItem] is null the call is a no-op (track already gone).
-     */
-    private fun retryWithFfmpegFallback(failedItem: MediaItem?) {
-        if (failedItem == null) {
-            Log.w(TAG, "retryWithFfmpegFallback: no failed item, aborting.")
-            ffmpegFallbackActive = false
-            return
-        }
-
-        val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
-        val currentIndex = player.currentMediaItemIndex
-        val resumePosition = player.currentPosition.coerceAtLeast(0L)
-
-        /*
-         * Never read the play/pause state from the failing player alone.
-         *
-         * A decoding error is reported after CrossfadePlayerManager has aborted its fade,
-         * and by that point the active player may be the prerolled incoming slot, whose
-         * playWhenReady is false because it was never started. Trusting that value rebuilds
-         * the engine into a paused state, which is exactly the "the current song stops and
-         * the one I tapped never starts" report. The manager's last reported state survives
-         * the abort and reflects what the user actually asked for.
-         */
-        val wasPlayWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
-
-        // Temporarily force the FFmpeg extension without touching user preferences.
-        renderersFactory?.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-
-        playerManager.release()
-
-        buildPlayerWithExtensionMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-
-        // Re-attach the session before touching the new player: between release() and this
-        // line the session still references the player that was just torn down, and any
-        // command arriving in that window (notification, widget, MediaController) is lost.
-        val rebuiltPlayer = playerManager.getSessionPlayer() ?: run {
-            Log.w(TAG, "FFmpeg fallback: rebuilt player unavailable, aborting.")
-            return
-        }
-        mediaSession?.player = rebuiltPlayer
-
-        if (mediaItems.isEmpty()) {
-            Log.w(TAG, "FFmpeg fallback: no media items to restore.")
-            return
-        }
-
-        // Keep the position the user was at. The buffer belonged to the discarded player,
-        // but the file itself is decoded from scratch by FFmpeg, so seeking is safe and
-        // avoids the jump back to 0:00 that made the fallback look like a restart.
-        player.setMediaItems(mediaItems, currentIndex, resumePosition)
-        player.playWhenReady = wasPlayWhenReady
-        player.prepare()
-
-        Log.i(
-                TAG, "FFmpeg fallback: re-trying '${failedItem.mediaId}' at ${resumePosition}ms " +
-                "with FFmpeg (playWhenReady=$wasPlayWhenReady)."
-        )
-    }
-
-    /**
-     * Restores the engine to [decoderMode] without writing to shared preferences.
-     * Called after a failed FFmpeg fallback so the user sees no change in settings.
-     */
-    private fun restoreDecoderMode(decoderMode: Int) {
-        val extensionMode = if (decoderMode == AudioPreferences.FFMPEG) {
-            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-        } else {
-            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
-        }
-
-        val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
-        val currentIndex = player.currentMediaItemIndex
-        val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
-
-        playerManager.release()
-
-        buildPlayerWithExtensionMode(extensionMode)
-
-        if (mediaItems.isNotEmpty()) {
-            player.setMediaItems(mediaItems, currentIndex, currentPos)
-            player.playWhenReady = playWhenReady
-            player.prepare()
-        }
-
-        mediaSession?.player = playerManager.getSessionPlayer()!!
-        Log.d(TAG, "Decoder restored to mode $decoderMode (extensionMode=$extensionMode) without preference change.")
-    }
-
-    /**
-     * Skips to the next track if available; otherwise restarts the current item.
-     * Shared helper used by the fallback logic.
-     */
-    private fun skipOrRestartTrack() {
-        if (player.hasNextMediaItem()) {
-            player.seekToNextMediaItem()
-            Log.i(TAG, "Skipped to next track after decoder failure.")
-        } else {
-            player.seekToDefaultPosition()
-            Log.i(TAG, "Restarted current track (no next track available).")
-        }
-        player.prepare()
-        player.playWhenReady = true
     }
 
     /**
@@ -797,7 +584,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         playerManager.eventListener = playerListener
         playerManager.analyticsListener = analyticsListener
         playerManager.onActivePlayerChanged = { newPlayer ->
-            mediaSession?.player = newPlayer
+            sessionDelegate.updatePlayer(newPlayer)
         }
         playerManager.replayGainResolver = ::resolveReplayGainLinear
 
@@ -808,51 +595,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 EqualizerPreferences.getPlaybackSpeed(),
                 EqualizerPreferences.getPitch()
         )
-    }
-
-    /**
-     * Delegates balance panning to [audioProcessorManager].
-     *
-     * @param pan Stereo pan value in the range [-1.0, 1.0].
-     */
-    private fun applyBalanceToProcessor(pan: Float) {
-        audioProcessorManager.applyBalance(pan)
-    }
-
-    /**
-     * Delegates stereo width to [audioProcessorManager].
-     *
-     * @param width Stereo width in the range [0.0, 2.0]. 1.0 = natural stereo (no change).
-     */
-    private fun applyStereoWidthToProcessor(width: Float) {
-        audioProcessorManager.applyStereoWidth(width)
-    }
-
-    /**
-     * Delegates tape saturation drive to [audioProcessorManager].
-     *
-     * @param drive Saturation drive in [0.0, 4.0]. 0.0 = off (clean bypass).
-     */
-    private fun applyTapeSaturationDriveToProcessor(drive: Float) {
-        audioProcessorManager.applyTapeSaturationDrive(drive)
-    }
-
-    /**
-     * Delegates karaoke mode toggle to [audioProcessorManager].
-     *
-     * @param enabled True to activate center-channel removal, false to bypass.
-     */
-    private fun applyKaraokeModeToProcessor(enabled: Boolean) {
-        audioProcessorManager.applyKaraokeMode(enabled)
-    }
-
-    /**
-     * Delegates night mode toggle to [audioProcessorManager].
-     *
-     * @param enabled True to activate the dynamic compressor, false to bypass.
-     */
-    private fun applyNightModeToProcessor(enabled: Boolean) {
-        audioProcessorManager.applyNightMode(enabled)
     }
 
     /**
@@ -928,12 +670,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         if (::playerManager.isInitialized) playerManager.refreshReplayGain()
     }
 
-    /** Applies a new pan value immediately to the processor and persists it. */
-    fun setBalance(pan: Float) {
-        EqualizerPreferences.setBalance(pan)
-        audioProcessorManager.applyBalance(pan)
-    }
-
     /**
      * Applies playback speed and pitch to the ExoPlayer instance.
      *
@@ -986,45 +722,18 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (!playWhenReady) {
-                // Silence the active native route (AAudio/Oboe) right now, on this thread,
-                // instead of waiting for the internal playback thread to get around to its
-                // own queued pause(). That thread may still be working through a backlog of
-                // already-decoded buffers, which is what used to make pause() take seconds
-                // to actually go quiet. See FelicityAudioSink.requestImmediatePause for why
-                // this is safe to call from here.
                 FelicityAudioSink.requestImmediatePause()
             }
 
-            if (playWhenReady) {
-                // If there's a song that was waiting for playback to start, record its play now.
-                // This covers the case where a new queue is created and play() is called after
-                // the item transition callback already fired (with playWhenReady still false).
-                val deferredMediaId = pendingPlayRecordMediaId
-                if (deferredMediaId != null) {
-                    pendingPlayRecordMediaId = null
-                    val audioId = deferredMediaId.toLongOrNull()
-                    if (audioId != null) {
-                        serviceScope.launch(Dispatchers.IO) {
-                            val audio = audioRepository.getAudioById(audioId) ?: return@launch
-                            songStatRepository.recordPlay(audio.hash)
-                            Log.d(TAG, "Deferred play recorded for: ${audio.title}")
-                        }
-                    }
-                }
-            }
+            statTracker.onPlayWhenReadyChanged(playWhenReady, reason)
 
             if (AudioPreferences.isGaplessPlaybackEnabled().not()) {
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
-                    // The track ended and the player paused itself automatically.
-                    // Now we introduce our artificial gap.
                     serviceScope.launch(Dispatchers.Main) {
                         delay(GAP_DURATION_MS.milliseconds) // time of silence
                         player.play() // Move on to the next track
                     }
                 }
-            } else {
-                // If gapless is enabled, we don't need to do anything special here.
-                // The player will handle seamless transitions automatically.
             }
         }
 
@@ -1032,26 +741,13 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             when (playbackState) {
                 Player.STATE_BUFFERING -> MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_BUFFERING)
                 Player.STATE_READY -> {
-                    // Emit the dedicated ready event first so observers (e.g. waveform loading)
-                    // can react the moment the decoder is ready, regardless of whether the player
-                    // will immediately start playing or remain paused.
                     MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_READY)
                     if (player.playWhenReady) MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_PLAYING)
                     else MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_PAUSED)
-                    // STATE_READY is the only moment when player.duration is guaranteed to be
-                    // valid for the current track. We cache it here so that when the user skips
-                    // the song, onPositionDiscontinuity can grab the outgoing track's duration
-                    // from this field instead of asking player.duration (which by then already
-                    // reflects the incoming track and is often C.TIME_UNSET while buffering).
-                    if (player.duration > 0) {
-                        currentItemDurationMs = player.duration
-                    }
+                    statTracker.onPlaybackStateChanged(playbackState)
                     buildAndPushSnapshot()
                 }
                 Player.STATE_ENDED -> {
-                    // Only treat as a true "ended" event in REPEAT_OFF mode.
-                    // For REPEAT_ONE / REPEAT_QUEUE, ExoPlayer loops automatically and
-                    // STATE_ENDED is never actually reached.
                     if (PlayerPreferences.getRepeatMode() == MediaConstants.REPEAT_OFF) {
                         MediaPlaybackManager.handleQueueEnded()
                     }
@@ -1068,175 +764,29 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            when (error.errorCode) {
-                PlaybackException.ERROR_CODE_DECODING_FAILED,
-                PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
-                PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
-                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-                PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED -> {
-                    Log.e(TAG, "Decoding error for current track: ${error.message} (code: ${error.errorCode})")
-
-                    val failedItem = player.currentMediaItem
-
-                    if (ffmpegFallbackActive) {
-                        // FFmpeg also failed – give up, restore original decoder and skip.
-                        Log.w(TAG, "FFmpeg fallback also failed for '${failedItem?.mediaId}', skipping track and restoring decoder.")
-                        ffmpegFallbackActive = false
-                        ffmpegFallbackItem = null
-                        // Notify user that the track could not be played by any available decoder.
-                        playbackErrorNotifier.notifyPlaybackError(
-                                failedItem?.mediaId,
-                                error
-                        )
-                        // Restore user's original decoder choice silently (no pref write – just engine mode).
-                        restoreDecoderMode(preFallbackDecoder)
-                        skipOrRestartTrack()
-                    } else if (AudioPreferences.isFallbackToSoftwareDecoderEnabled()
-                            && AudioPreferences.getAudioDecoder() != AudioPreferences.FFMPEG) {
-                        // Primary decoder failed and fallback is enabled – try FFmpeg silently.
-                        Log.i(TAG, "Primary decoder failed; silently retrying '${failedItem?.mediaId}' with FFmpeg.")
-                        preFallbackDecoder = AudioPreferences.getAudioDecoder()
-                        ffmpegFallbackActive = true
-                        ffmpegFallbackItem = failedItem
-                        retryWithFfmpegFallback(failedItem)
-                    } else {
-                        // Fallback disabled, or already on FFmpeg – just skip.
-                        Log.w(TAG, "Skipping track (fallback disabled or already using FFmpeg).")
-                        ffmpegFallbackActive = false
-                        ffmpegFallbackItem = null
-                        // Notify user why the track was skipped.
-                        playbackErrorNotifier.notifyPlaybackError(
-                                failedItem?.mediaId,
-                                error
-                        )
-                        skipOrRestartTrack()
-                    }
-                }
-                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> {
-                    Log.e(TAG, "File not found: ${error.message} (code: ${error.errorCode})")
-                    playbackErrorNotifier.notifyPlaybackError(
-                            player.currentMediaItem?.mediaId,
-                            error
-                    )
-                    skipOrRestartTrack()
-                }
-                else -> {
-                    Log.e(TAG, "Playback error: ${error.message} (code: ${error.errorCode})")
-                    Log.e(TAG, "Player error: ${error.errorCodeName}", error)
-                    playbackErrorNotifier.notifyPlaybackError(
-                            player.currentMediaItem?.mediaId,
-                            error
-                    )
-                    MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_ERROR)
-                    stopPeriodicStateSaving()
-                }
+            errorRecoveryManager.handlePlayerError(error)
+            if (error.errorCode != PlaybackException.ERROR_CODE_DECODING_FAILED &&
+                    error.errorCode != PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED &&
+                    error.errorCode != PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED &&
+                    error.errorCode != PlaybackException.ERROR_CODE_DECODER_INIT_FAILED &&
+                    error.errorCode != PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED &&
+                    error.errorCode != PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) {
+                stopPeriodicStateSaving()
             }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            // If a track transition happened naturally (not via fallback retry), clear any stale fallback state.
-            if (ffmpegFallbackActive && mediaItem != ffmpegFallbackItem) {
-                Log.d(TAG, "Track transitioned away from fallback item; restoring original decoder and clearing fallback state.")
-                ffmpegFallbackActive = false
-                ffmpegFallbackItem = null
-                restoreDecoderMode(preFallbackDecoder)
-            }
-
-            // Only bother recording anything if the player was actually running before the
-            // transition — there's no point counting stats for songs the user skipped while
-            // the player was sitting paused in the background.
-            val prevMediaId = previousItemMediaId
-            if (wasPlayingBeforeTransition && prevMediaId != null) {
-                // A skip is when the user actively moves FORWARD away from a song before hearing
-                // at least 30% of it. Two things can trigger this in a forward direction:
-                //   1. The user taps next / seeks to a later track (REASON_SEEK, going forward).
-                //   2. The user swipes the current song out of the queue (REASON_PLAYLIST_CHANGED).
-                // A natural song ending (REASON_AUTO) is never a skip — the song finished!
-                // Going backward is also never a skip — that's a replay, handled separately below.
-                val isForwardNavigation = MediaPlaybackManager.lastNavigationDirection
-                val isManuallySwitched = reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
-                        || reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
-                if (isManuallySwitched
-                        && isForwardNavigation
-                        && previousItemDurationMs > 0
-                        && previousItemEndPositionMs < previousItemDurationMs * SKIP_THRESHOLD) {
-                    serviceScope.launch(Dispatchers.IO) {
-                        val audioId = prevMediaId.toLongOrNull() ?: return@launch
-                        val audio = audioRepository.getAudioById(audioId) ?: return@launch
-                        songStatRepository.recordSkip(audio.hash)
-                        Log.d(TAG, "Skip recorded for: ${audio.title} (pos=${previousItemEndPositionMs}ms / dur=${previousItemDurationMs}ms, reason=$reason)")
-                    }
-                }
-            }
-
-            // Record a play event for the newly active song, but only when the player is
-            // actually going to play it — skip this if the queue is being browsed while paused.
-            // Also check whether this was a backward navigation and count it as a replay if so.
-            mediaItem?.let { item ->
-                previousItemMediaId = item.mediaId
-                // While a queue replacement is in flight, ExoPlayer fires intermediate transitions
-                // (e.g. the first item of the new list lands before seekTo moves to the real target).
-                // We must not record those as plays — instead park the ID so it can be flushed once
-                // the replacement is complete and the intended song actually starts playing.
-                val replacingQueue = MediaPlaybackManager.isQueueBeingReplaced
-                if (player.playWhenReady && !replacingQueue) {
-                    pendingPlayRecordMediaId = null
-                    val audioId = item.mediaId.toLongOrNull() ?: return@let
-                    val isBackwardNavigation = !MediaPlaybackManager.lastNavigationDirection
-                    serviceScope.launch(Dispatchers.IO) {
-                        val audio = audioRepository.getAudioById(audioId) ?: return@launch
-                        songStatRepository.recordPlay(audio.hash)
-                        Log.d(TAG, "Play recorded for: ${audio.title}")
-                        // When the user goes back to a song on purpose, that counts as a replay —
-                        // it's their way of saying "that one was worth hearing again!"
-                        if (isBackwardNavigation && reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
-                            songStatRepository.recordReplay(audio.hash)
-                            Log.d(TAG, "Replay recorded for: ${audio.title}")
-                        }
-                    }
-                } else {
-                    // Either the player isn't set to play yet, or the queue is still being
-                    // replaced — park the ID and wait for playback to actually begin.
-                    pendingPlayRecordMediaId = item.mediaId
-                    Log.d(TAG, "Deferring play stat for: ${item.mediaId} (playWhenReady=${player.playWhenReady}, replacingQueue=$replacingQueue)")
-                }
-            } ?: run {
-                previousItemMediaId = null
-                pendingPlayRecordMediaId = null
-            }
+            errorRecoveryManager.handleMediaItemTransition(mediaItem)
+            statTracker.onMediaItemTransition(mediaItem, reason)
 
             MediaPlaybackManager.notifyCurrentPosition(player.currentMediaItemIndex)
-
-            // After notifyCurrentPosition runs, the queue-replacement guard may have just been
-            // lifted (it clears itself once ExoPlayer confirms the intended seek position).
-            // If the player is already set to play, and we still have a parked ID, this is our
-            // window to flush it — onPlayWhenReadyChanged won't fire because playWhenReady
-            // never went false during an already-playing queue swap.
-            val deferredId = pendingPlayRecordMediaId
-            if (deferredId != null && player.playWhenReady && !MediaPlaybackManager.isQueueBeingReplaced) {
-                pendingPlayRecordMediaId = null
-                val audioId = deferredId.toLongOrNull()
-                if (audioId != null) {
-                    serviceScope.launch(Dispatchers.IO) {
-                        val audio = audioRepository.getAudioById(audioId) ?: return@launch
-                        songStatRepository.recordPlay(audio.hash)
-                        Log.d(TAG, "Deferred play flushed (post-replace) for: ${audio.title}")
-                    }
-                }
-            }
+            statTracker.checkDeferredPlayAfterPositionNotify()
 
             savePlaybackStateToDatabase() // Save when track changes
             buildAndPushSnapshot()
             broadcastWidgetUpdate()
 
-            // ReplayGain is applied per source inside the mixer (see CrossfadePlayerManager), so the
-            // post-mix DSP stays at unity and an outgoing track keeps its own gain while fading.
-
-            // Refresh the notification custom layout so the favorite button reflects
-            // the new song's favorite state straight away, without any extra user interaction.
-            val isFavorite = MediaPlaybackManager.getCurrentSong()?.isFavorite ?: false
-            val repeatMode = PlayerPreferences.getRepeatMode()
-            mediaSession?.setCustomLayout(listOf(buildRepeatCommandButton(repeatMode), buildFavoriteCommandButton(isFavorite)))
+            sessionDelegate.updateCustomLayout()
         }
 
         override fun onPositionDiscontinuity(
@@ -1245,37 +795,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 reason: Int
         ) {
             super.onPositionDiscontinuity(oldPosition, newPosition, reason)
-            // We want to capture the outgoing song's position and duration before ExoPlayer
-            // hands control to the next item. This fires BEFORE onMediaItemTransition, so
-            // player.duration still reflects the old track — perfect timing for us.
-            //
-            // We also handle DISCONTINUITY_REASON_REMOVE here because when the currently
-            // playing song is swiped away from the queue, the new current item can land at
-            // the same index slot (e.g., song 0 removed → song 1 becomes the new index 0),
-            // so checking mediaItemIndex alone would miss that removal entirely.
-            val isItemRemoved = reason == Player.DISCONTINUITY_REASON_REMOVE
             val isItemSwitch = oldPosition.mediaItemIndex != newPosition.mediaItemIndex
 
             if (reason == Player.DISCONTINUITY_REASON_SEEK && !isItemSwitch) {
                 debouncedSavePlaybackState()
             }
-
-            if (isItemRemoved || isItemSwitch) {
-                previousItemEndPositionMs = oldPosition.positionMs
-                // Use our cached duration rather than player.duration — by this point
-                // ExoPlayer has already pointed its internal state at the next item, so
-                // player.duration would give us the INCOMING song's length (or C.TIME_UNSET
-                // if it is still buffering), not the outgoing song we actually want to measure.
-                previousItemDurationMs = currentItemDurationMs
-                // Snapshot the playing intent NOW — by the time onMediaItemTransition fires the
-                // player is often already buffering the next track, which makes isPlaying return
-                // false even though the user is absolutely in "play" mode. Using playWhenReady
-                // instead captures what the user actually wants, not a fleeting buffer state.
-                wasPlayingBeforeTransition = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
-                // Reset the cached duration so it does not bleed into the next track's skip
-                // check in the unlikely event that STATE_READY is delayed for the new item.
-                currentItemDurationMs = 0L
-            }
+            statTracker.onPositionDiscontinuity(oldPosition, newPosition, reason)
         }
     }
 
@@ -1353,169 +878,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
-
-    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        when (key) {
-            EqualizerPreferences.AUTO_REPLAY_GAIN_ENABLED,
-            EqualizerPreferences.REPLAY_GAIN_MODE -> onReplayGainPreferenceChanged()
-            AudioPreferences.AUDIO_DECODER -> {
-                Log.d(TAG, "Audio decoder preference changed, switching decoder...")
-                switchDecoder()
-            }
-            AudioPreferences.FFT_RESOLUTION -> {
-                val newFftSize = AudioPreferences.getFftResolution()
-                Log.d(TAG, "FFT resolution changed to: $newFftSize")
-                audioProcessorManager.visualizerProcessor.updateFftResolution(newFftSize)
-            }
-            VisualizerPreferences.LATENCY_OFFSET_MS -> {
-                Log.d(TAG, "Visualizer latency offset changed to: ${VisualizerPreferences.getLatencyOffsetMs()} ms")
-                audioProcessorManager.applyVisualizerLatencyOffset()
-            }
-            AudioPreferences.HIRES_OUTPUT -> {
-                val hiresEnabled = AudioPreferences.isHiresOutputEnabled()
-                Log.d(TAG, "Hi-Res output preference changed to: $hiresEnabled")
-                switchAudioMode()
-            }
-            AudioPreferences.GAPLESS_PLAYBACK -> {
-                // Reconfigure gapless playback when preference changes
-                configureGaplessPlayback()
-                Log.d(TAG, "Gapless playback preference changed to: ${AudioPreferences.isGaplessPlaybackEnabled()}")
-            }
-            AudioPreferences.SKIP_SILENCE -> {
-                setSilenceState()
-                Log.d(TAG, "Skip silence preference changed to: ${AudioPreferences.isSkipSilenceEnabled()} (Note: Skip silence is currently disabled for all modes)")
-            }
-            AudioPreferences.IS_STEREO_DOWNMIX_FORCED -> {
-                val enabled = AudioPreferences.isStereoDownmixForced()
-                Log.d(TAG, "Stereo downmix preference changed to: $enabled — rebuilding audio pipeline...")
-                // Rebuilding the player re-invokes buildAudioSink which re-reads the preference
-                // and re-assembles the processor chain with or without the downmix processor.
-                switchAudioMode()
-            }
-            AudioPreferences.OUTPUT_SINK -> {
-                val sink = AudioPreferences.getOutputSink()
-                Log.d(TAG, "Output sink preference changed to: $sink — rebuilding audio pipeline...")
-                // Rebuilding the player creates a fresh FelicityAudioSink, which will open the
-                // correct stream immediately. Without this, the change only takes effect the
-                // next time a song starts — the existing sink never learns about the preference flip.
-                switchAudioMode()
-            }
-            AudioPreferences.CROSSFADE_DURATION,
-            AudioPreferences.CROSSFADE_ENABLED -> {
-                val duration = if (AudioPreferences.isCrossfadeEnabled()) {
-                    AudioPreferences.getCrossfadeDuration()
-                } else {
-                    0L
-                }
-                playerManager.crossfadeDurationMs = duration
-                Log.d(TAG, "Crossfade duration changed to: $duration ms")
-            }
-            PlayerPreferences.REPEAT_MODE -> {
-                val repeatMode = PlayerPreferences.getRepeatMode()
-                Log.d(TAG, "Repeat mode preference changed to: $repeatMode")
-                applyRepeatMode(repeatMode)
-            }
-            ShufflePreferences.SHUFFLE -> {
-                val shuffleEnabled = ShufflePreferences.isShuffleEnabled()
-                Log.d(TAG, "Shuffle preference changed to: $shuffleEnabled")
-                MediaPlaybackManager.setShuffleEnabled(shuffleEnabled)
-            }
-            AppearancePreferences.THEME,
-            AppearancePreferences.ACCENT_COLOR -> {
-                // Theme or accent color changed — nudge the widget so it redraws
-                // with the fresh colors without waiting for the next song event.
-                broadcastWidgetUpdate()
-            }
-            EqualizerPreferences.BALANCE -> {
-                val pan = EqualizerPreferences.getBalance()
-                Log.d(TAG, "Balance preference changed to: $pan")
-                applyBalanceToProcessor(pan)
-            }
-            EqualizerPreferences.STEREO_WIDTH -> {
-                val width = EqualizerPreferences.getStereoWidth()
-                Log.d(TAG, "Stereo width preference changed to: $width")
-                applyStereoWidthToProcessor(width)
-            }
-            EqualizerPreferences.TAPE_SATURATION_DRIVE -> {
-                val drive = EqualizerPreferences.getTapeSaturationDrive()
-                Log.d(TAG, "Tape saturation drive preference changed to: $drive")
-                applyTapeSaturationDriveToProcessor(drive)
-            }
-            EqualizerPreferences.KARAOKE_MODE_ENABLED -> {
-                val enabled = EqualizerPreferences.isKaraokeModeEnabled()
-                Log.d(TAG, "Karaoke mode preference changed to: $enabled")
-                applyKaraokeModeToProcessor(enabled)
-            }
-            EqualizerPreferences.NIGHT_MODE_ENABLED -> {
-                val enabled = EqualizerPreferences.isNightModeEnabled()
-                Log.d(TAG, "Night mode preference changed to: $enabled")
-                applyNightModeToProcessor(enabled)
-            }
-            EqualizerPreferences.EQ_ENABLED -> {
-                val enabled = EqualizerPreferences.isEqEnabled()
-                Log.d(TAG, "Equalizer enabled preference changed to: $enabled")
-                EqualizerManager.setEnabled(enabled)
-            }
-            EqualizerPreferences.EQ_MODE -> {
-                // When the user flips between graphic and parametric mode, reload the
-                // appropriate EQ state so the transition is seamless with no dead silence.
-                val mode = EqualizerPreferences.getEqMode()
-                Log.d(TAG, "EQ mode changed to: $mode")
-                if (EqualizerPreferences.isParametricEqMode()) {
-                    EqualizerManager.applyPeqBandsFromPreference()
-                } else {
-                    audioProcessorManager.applyEqualizerState()
-                }
-            }
-            EqualizerPreferences.PEQ_BANDS_RAW -> {
-                Log.d(TAG, "Parametric EQ bands preference changed")
-                EqualizerManager.applyPeqBandsFromPreference()
-            }
-            EqualizerPreferences.PREAMP_DB -> {
-                Log.d(TAG, "EQ preamp preference changed")
-                EqualizerManager.applyPreampFromPreference()
-            }
-            EqualizerPreferences.BASS_DB -> {
-                val db = EqualizerPreferences.getBassDb()
-                Log.d(TAG, "Bass gain preference changed to: ${db}dB")
-                audioProcessorManager.applyBass(db)
-            }
-            EqualizerPreferences.TREBLE_DB -> {
-                val db = EqualizerPreferences.getTrebleDb()
-                Log.d(TAG, "Treble gain preference changed to: ${db}dB")
-                audioProcessorManager.applyTreble(db)
-            }
-            EqualizerPreferences.REVERB_MIX,
-            EqualizerPreferences.REVERB_DECAY,
-            EqualizerPreferences.REVERB_DAMP,
-            EqualizerPreferences.REVERB_SIZE -> {
-                val mix = EqualizerPreferences.getReverbMix()
-                val decay = EqualizerPreferences.getReverbDecay()
-                val damp = EqualizerPreferences.getReverbDamp()
-                val size = EqualizerPreferences.getReverbSize()
-                Log.d(TAG, "Reverb preference changed — mix=$mix, decay=$decay, damp=$damp, size=$size")
-                audioProcessorManager.applyReverb(mix, decay, damp, size)
-            }
-            EqualizerPreferences.PITCH,
-            EqualizerPreferences.PLAYBACK_SPEED -> {
-                val pitch = EqualizerPreferences.getPitch()
-                val speed = EqualizerPreferences.getPlaybackSpeed()
-                Log.d(TAG, "Playback parameters changed — speed=${speed}x, pitch=${pitch}x")
-                applyPlaybackParameters(speed, pitch)
-            }
-            else -> {
-                // Handle each individual EQ band preference change
-                if (key != null && key.startsWith(EqualizerPreferences.EQ_BAND_KEY_PREFIX)) {
-                    val bandIndex = key.removePrefix(EqualizerPreferences.EQ_BAND_KEY_PREFIX).toIntOrNull()
-                    if (bandIndex != null) {
-                        Log.d(TAG, "EQ band $bandIndex preference changed")
-                        EqualizerManager.applyBandFromPreference(bandIndex)
-                    }
-                }
-            }
-        }
-    }
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = sessionDelegate.mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         savePlaybackStateToDatabase()
@@ -1527,7 +890,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     override fun onDestroy() {
         savePlaybackStateToDatabase()
-        unregisterSharedPreferenceChangeListener()
+
+        SharedPreferences.unregisterListener(prefsObserver)
 
         // Remove the service-level USB DAC listener first so it no longer receives
         // attach/detach events during the rest of teardown.
@@ -1557,11 +921,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // playback thread. Only after this is safe to call UsbDacDriver.detach(), because
         // notifyDetached() will find no sink listener left and won't try to release
         // DefaultAudioSink from the wrong thread (which is what was crashing before).
-        mediaSession?.run {
-            playerManager.release()
-            release()
-            mediaSession = null
-        }
+        sessionDelegate.release()
+        playerManager.release()
 
         // Now it is safe to tear down the USB driver. The sink listener is already gone,
         // so notifyDetached() won't cascade into DefaultAudioSink.release().
@@ -1571,6 +932,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     }
 
     private fun savePlaybackStateToDatabase() {
+        if (!isPlayerInitialized) return
+
         serviceScope.launch(Dispatchers.Main.immediate) {
             val seek = player.currentPosition
 
@@ -2057,343 +1420,17 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         Log.d(TAG, "Stopped periodic state saving")
     }
 
-    private inner class LibraryCallback : MediaLibrarySession.Callback {
-
-        private val toggleRepeatCommand = SessionCommand(COMMAND_TOGGLE_REPEAT, Bundle.EMPTY)
-        private val toggleFavoriteCommand = SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY)
-
-        /**
-         * Advertise the custom repeat and favorite commands so the system notification controller can use them.
-         */
-        override fun onConnect(
-                session: MediaSession,
-                controller: MediaSession.ControllerInfo
-        ): MediaSession.ConnectionResult {
-            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-                .buildUpon()
-                .add(toggleRepeatCommand)
-                .add(toggleFavoriteCommand)
-                .build()
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                .setAvailableSessionCommands(sessionCommands)
-                .build()
-        }
-
-        /**
-         * Handle the repeat toggle and favorite toggle commands sent from the notification buttons.
-         */
-        override fun onCustomCommand(
-                session: MediaSession,
-                controller: MediaSession.ControllerInfo,
-                customCommand: SessionCommand,
-                args: Bundle
-        ): ListenableFuture<SessionResult> {
-            if (customCommand.customAction == COMMAND_TOGGLE_REPEAT) {
-                val current = PlayerPreferences.getRepeatMode()
-                val next = when (current) {
-                    MediaConstants.REPEAT_OFF -> MediaConstants.REPEAT_QUEUE
-                    MediaConstants.REPEAT_QUEUE -> MediaConstants.REPEAT_ONE
-                    else -> MediaConstants.REPEAT_OFF
-                }
-                PlayerPreferences.setRepeatMode(next)
-                applyRepeatMode(next)
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-            }
-
-            if (customCommand.customAction == COMMAND_TOGGLE_FAVORITE) {
-                val currentSong = MediaPlaybackManager.getCurrentSong()
-                if (currentSong != null) {
-                    val newFavoriteState = !currentSong.isFavorite
-                    serviceScope.launch(Dispatchers.IO) {
-                        audioRepository.setFavorite(currentSong.id, newFavoriteState)
-                        // Update the in-memory Audio object so the button reflects the new state
-                        // without waiting for the next database read to come through.
-                        currentSong.isFavorite = newFavoriteState
-                        val repeatMode = PlayerPreferences.getRepeatMode()
-                        serviceScope.launch(Dispatchers.Main) {
-                            // Notify the active player fragment so its favorite button updates too.
-                            MediaPlaybackManager.notifyCurrentSongUpdated()
-                            mediaSession?.setCustomLayout(
-                                    listOf(
-                                            buildRepeatCommandButton(repeatMode),
-                                            buildFavoriteCommandButton(newFavoriteState)
-                                    )
-                            )
-                        }
-                    }
-                }
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-            }
-
-            return super.onCustomCommand(session, controller, customCommand, args)
-        }
-
-        override fun onGetLibraryRoot(
-                session: MediaLibrarySession,
-                browser: MediaSession.ControllerInfo,
-                params: LibraryParams?
-        ): ListenableFuture<LibraryResult<MediaItem>> = serviceScope.future {
-            Log.d(TAG, "onGetLibraryRoot called by: ${browser.packageName}")
-
-            val rootItem = MediaItem.Builder()
-                .setMediaId("root")
-                .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setIsBrowsable(true)
-                            .setIsPlayable(false)
-                            .setTitle("Felicity Music Library")
-                            .build()
-                )
-                .build()
-
-            LibraryResult.ofItem(rootItem, params)
-        }
-
-        /**
-         * Allow clients to browse content (essential for "Play Music" generally)
-         */
-        override fun onGetChildren(
-                session: MediaLibrarySession,
-                browser: MediaSession.ControllerInfo,
-                parentId: String,
-                page: Int,
-                pageSize: Int,
-                params: LibraryParams?
-        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = serviceScope.future {
-            Log.d(TAG, "onGetChildren called for parentId: $parentId, page: $page, pageSize: $pageSize")
-
-            when (parentId) {
-                "root" -> {
-                    // Use the cached list that Room keeps fresh via a Flow — no blocking DB call
-                    // needed here, and no risk of an outdated list after a library rescan.
-                    val songs = cachedSongList.ifEmpty {
-                        // Cache hasn't populated yet on the very first call — fetch once as fallback.
-                        audioRepository.getAllAudioList()
-                    }
-
-                    // Convert Audio models to MediaItems
-                    val mediaItems = songs.map { audio ->
-                        MediaItem.Builder()
-                            .setMediaId(audio.id.toString())
-                            .setUri(audio.uri)
-                            .setMediaMetadata(
-                                    MediaMetadata.Builder()
-                                        .setTitle(audio.getProperTitle())
-                                        .setArtist(audio.getProperArtists())
-                                        .setAlbumTitle(audio.getProperAlbum())
-                                        .setIsBrowsable(false) // Songs are leaves, not folders
-                                        .setIsPlayable(true)
-                                        .build()
-                            )
-                            .build()
-                    }
-
-                    // Handle pagination
-                    val startIndex = page * pageSize
-                    val endIndex = minOf(startIndex + pageSize, mediaItems.size)
-                    val paginatedItems = if (startIndex < mediaItems.size) {
-                        mediaItems.subList(startIndex, endIndex)
-                    } else {
-                        emptyList()
-                    }
-
-                    Log.d(TAG, "Returning ${paginatedItems.size} items out of ${mediaItems.size} total")
-                    LibraryResult.ofItemList(ImmutableList.copyOf(paginatedItems), params)
-                }
-                else -> {
-                    // Unknown parent ID
-                    Log.w(TAG, "Unknown parent ID: $parentId")
-                    LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
-                }
-            }
-        }
-
-        /**
-         * Handle "Play [Song Name]" commands from Assistant (Search Intent)
-         */
-        override fun onAddMediaItems(
-                mediaSession: MediaSession,
-                controller: MediaSession.ControllerInfo,
-                mediaItems: MutableList<MediaItem>
-        ): ListenableFuture<MutableList<MediaItem>> = serviceScope.future {
-            Log.d(TAG, "onAddMediaItems called with ${mediaItems.size} items")
-
-            val updatedMediaItems = mediaItems.mapNotNull { mediaItem ->
-                // If the mediaItem comes from a search query, it often lacks a URI
-                if (mediaItem.requestMetadata.searchQuery != null) {
-                    val query = mediaItem.requestMetadata.searchQuery!!
-                    Log.d(TAG, "Assistant requested search for: $query")
-
-                    // Search for the song in the AudioRepository
-                    // Try title search first, then artist search
-                    val titleResults = audioRepository.searchByTitle(query)
-                    val artistResults = audioRepository.searchByArtist(query)
-                    val audio = titleResults.firstOrNull() ?: artistResults.firstOrNull()
-
-                    if (audio != null) {
-                        Log.d(TAG, "Found audio: ${audio.title} by ${audio.artist}")
-                        // Return the fully populated MediaItem with URI
-                        MediaItem.Builder()
-                            .setMediaId(audio.id.toString())
-                            .setUri(audio.uri)
-                            .setMediaMetadata(
-                                    MediaMetadata.Builder()
-                                        .setTitle(audio.getProperTitle())
-                                        .setArtist(audio.getProperArtists())
-                                        .setAlbumTitle(audio.getProperAlbum())
-                                        .setIsPlayable(true)
-                                        .build()
-                            )
-                            .build()
-                    } else {
-                        Log.w(TAG, "No audio found for query: $query")
-                        null
-                    }
-                } else if (mediaItem.localConfiguration != null) {
-                    // Already has a URI, return as-is
-                    mediaItem
-                } else {
-                    // Try to resolve by media ID
-                    val mediaId = mediaItem.mediaId
-                    if (mediaId.isNotEmpty()) {
-                        val audioId = mediaId.toLongOrNull()
-                        if (audioId != null) {
-                            // Get audio by ID from database
-                            val query = "SELECT * FROM audio WHERE id = ?"
-                            val args = arrayOf<Any>(audioId)
-                            val results = audioRepository.executeRawQuery(query, args)
-                            val audio = results.firstOrNull()
-
-                            if (audio != null) {
-                                Log.d(TAG, "Resolved media ID $mediaId to audio: ${audio.title}")
-                                MediaItem.Builder()
-                                    .setMediaId(audio.id.toString())
-                                    .setUri(audio.uri)
-                                    .setMediaMetadata(
-                                            MediaMetadata.Builder()
-                                                .setTitle(audio.getProperTitle())
-                                                .setArtist(audio.getProperArtists())
-                                                .setAlbumTitle(audio.getProperAlbum())
-                                                .setIsPlayable(true)
-                                                .build()
-                                    )
-                                    .build()
-                            } else {
-                                Log.w(TAG, "No audio found for media ID: $mediaId")
-                                null
-                            }
-                        } else {
-                            Log.w(TAG, "Invalid media ID format: $mediaId")
-                            null
-                        }
-                    } else {
-                        Log.w(TAG, "MediaItem has no URI, search query, or valid media ID")
-                        null
-                    }
-                }
-            }.toMutableList()
-
-            Log.d(TAG, "Resolved ${updatedMediaItems.size} media items")
-            updatedMediaItems
-        }
-
-        /**
-         * Restores the last-known playback queue and position when the system starts this
-         * service without an active player state — e.g. a media button event (Bluetooth
-         * play/pause, headset button, or a resumption request from the system/Android Auto)
-         * arriving while the app process is dead.
-         *
-         * Without this override, [Context.startForegroundService] is invoked by
-         * [androidx.media3.session.MediaButtonReceiver] but the player never receives any
-         * media items to play. Since nothing ever starts playing, [MediaSessionService]
-         * never promotes the service to the foreground via [Service.startForeground], and
-         * the framework kills the app with a
-         * `ForegroundServiceDidNotStartInTimeException` a few seconds later.
-         *
-         * By returning the previously saved queue here, media3 automatically sets it on the
-         * player and calls play(), which lets the service post its notification and call
-         * startForeground() in time.
-         */
-        @Suppress("OVERRIDE_DEPRECATION")
-        override fun onPlaybackResumption(
-                mediaSession: MediaSession,
-                controller: MediaSession.ControllerInfo
-        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = serviceScope.future {
-            Log.d(TAG, "onPlaybackResumption requested by: ${controller.packageName}")
-
-            val db = AudioDatabase.getInstance(applicationContext)
-            val state = PlaybackStateManager.fetchPlaybackState(db)
-            val restoredSongs = PlaybackStateManager.getAudiosFromQueueIDs(db)
-
-            if (restoredSongs.isNullOrEmpty()) {
-                Log.w(TAG, "onPlaybackResumption: no saved queue found; nothing to resume.")
-                return@future MediaSession.MediaItemsWithStartPosition(
-                        emptyList(), C.INDEX_UNSET, C.TIME_UNSET
-                )
-            }
-
-            val savedIndex = (state?.index ?: 0).coerceIn(0, restoredSongs.size - 1)
-            val savedPositionMs = (state?.position ?: 0L).coerceAtLeast(0L)
-
-            // Keep MediaPlaybackManager's in-memory state in sync so the widget, notification
-            // favorite/repeat buttons, and stat recording all reflect the resumed queue —
-            // mediaController is null at this point so this call only updates local state.
-            withContext(Dispatchers.Main) {
-                MediaPlaybackManager.setSongs(
-                        restoredSongs, savedIndex, savedPositionMs, autoPlay = false, isRestore = true
-                )
-                state?.activeQueueId?.let { MediaPlaybackManager.setActiveQueueId(it) }
-            }
-
-            val mediaItems = restoredSongs.map { audio: Audio ->
-                MediaItem.Builder()
-                    .setMediaId(audio.id.toString())
-                    .setUri(audio.uri)
-                    .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(audio.getProperTitle())
-                                .setArtist(audio.getProperArtists())
-                                .setAlbumTitle(audio.getProperAlbum())
-                                .setIsPlayable(true)
-                                .build()
-                    )
-                    .build()
-            }
-
-            Log.d(
-                    TAG, "onPlaybackResumption: restoring ${mediaItems.size} items, " +
-                    "startIndex=$savedIndex, startPositionMs=$savedPositionMs"
-            )
-
-            MediaSession.MediaItemsWithStartPosition(mediaItems, savedIndex, savedPositionMs)
-        }
-    }
-
     companion object {
         private const val TAG = "FelicityPlayerService"
         private const val REPLAY_GAIN_CACHE_LIMIT = 512
         private const val GAP_DURATION_MS = 800L // Duration of silence gap when gapless playback is disabled
 
         /**
-         * Fraction of a song's duration that must have elapsed before a transition is NOT
-         * counted as a skip. Songs navigated away from before this threshold increment
-         * the skip counter in the song statistics database.
-         */
-        private const val SKIP_THRESHOLD = 0.30
-
-        /**
          * Cooldown window in milliseconds that coalesces rapid-fire [buildAndPushSnapshot]
-         * calls during a song transition. Up to 6 callbacks (decoder init, format change,
-         * item transition, state ready, playing changed, snapshot pulse) can fire within
+         * calls during a song transition. Up to 6 callbacks can fire within
          * ~200ms of each other. This debounce ensures only the last call in a burst
-         * produces a snapshot, reducing duplicate pipeline updates from 6 to 1.
+         * produces a snapshot, reducing duplicate pipeline updates.
          */
         private const val SNAPSHOT_DEBOUNCE_MS = 200L
-
-        /** Custom session command sent when the user taps the repeat button in the notification. */
-        const val COMMAND_TOGGLE_REPEAT = "app.simple.felicity.TOGGLE_REPEAT"
-
-        /** Custom session command sent when the user taps the favorite button in the notification. */
-        const val COMMAND_TOGGLE_FAVORITE = "app.simple.felicity.TOGGLE_FAVORITE"
     }
 }
