@@ -482,4 +482,13 @@
     <string name="stack_media_controls_summary">将媒体控件与波形堆叠以创建更多垂直空间。</string>
     <string name="timer_position">计时器位置</string>
     <string name="waveform_menu">波形菜单</string>
+    <string name="mixes_blacklist">Mixes 黑名单</string>
+    <string name="mixes_blacklist_desc">从“推荐”、“发现”和“随机精选”中排除的文件夹。</string>
+    <string name="mixes_blacklist_screen_summary">所选文件夹中的歌曲不会出现在 Mixes 中。</string>
+    <string name="mixes_blacklist_count">已排除 %1$d 个文件夹</string>
+    <string name="mixes_blacklist_none">未排除任何文件夹</string>
+    <string name="mixes_blacklist_clear_all">全部清除</string>
+    <string name="mixes_blacklist_excluded_by_parent">已被父文件夹排除</string>
+    <string name="mixes_blacklist_no_folders">尚无音乐文件夹，请从“管理音乐文件夹”添加。</string>
+    <string name="mixes_blacklist_cleared">已清除 Mixes 黑名单</string>
 </resources>

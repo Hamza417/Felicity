@@ -506,4 +506,13 @@
     <string name="animations">Animations</string>
     <string name="miniplayer_width">Largeur du mini lecteur</string>
     <string name="miniplayer_width_summary">Ajuste la largeur horizontale du mini-lecteur en mode paysage.</string>
+    <string name="mixes_blacklist">Liste noire des Mixes</string>
+    <string name="mixes_blacklist_desc">Dossiers exclus de Recommandé, Découvrir et Choix aléatoire.</string>
+    <string name="mixes_blacklist_screen_summary">Les chansons des dossiers sélectionnés n\'apparaîtront jamais dans les mixes.</string>
+    <string name="mixes_blacklist_count">%1$d dossiers exclus</string>
+    <string name="mixes_blacklist_none">Aucun dossier exclu</string>
+    <string name="mixes_blacklist_clear_all">Tout effacer</string>
+    <string name="mixes_blacklist_excluded_by_parent">Déjà exclu par un dossier parent</string>
+    <string name="mixes_blacklist_no_folders">Aucun dossier de musique. Ajoutez-en un depuis Gérer les dossiers de musique.</string>
+    <string name="mixes_blacklist_cleared">Liste noire des Mixes effacée</string>
 </resources>
