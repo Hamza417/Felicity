@@ -131,6 +131,17 @@ class SlideFastScroller @JvmOverloads constructor(
     private var bottomPaddingPx = 0f
 
     /**
+     * Explicit insets requested through [setTrackTopPadding] / [setTrackBottomPadding].
+     *
+     * Kept separate from [topPaddingPx] / [bottomPaddingPx] because those are recomputed from the
+     * item decorations on every layout pass: without this the host's value would be overwritten by
+     * the next global-layout callback and the thumb would slide under the status bar or mini player.
+     * A decoration, when present, still wins.
+     */
+    private var manualTopPaddingPx: Float? = null
+    private var manualBottomPaddingPx: Float? = null
+
+    /**
      * Listener registered on the attached [RecyclerView]'s [ViewTreeObserver] so that decoration
      * heights (header, footer) are re-read after every layout pass in the activity window.
      * This covers all deferred [View.post] chains that settle asynchronously — e.g. the status-bar
@@ -337,19 +348,25 @@ class SlideFastScroller @JvmOverloads constructor(
         // should be thumb_height / 4 so that we keep a padding between header/footer
         val extraPadding = thumbHalfHeightPx / 4f
 
-        var newTop = topPaddingPx + extraPadding
-        var newBottom = bottomPaddingPx + extraPadding
+        // Derive both insets from scratch: seeding them from the current values made each side grow
+        // by two steps on every global layout when no decoration was present (detail pages carry
+        // none), which shrank the track until the thumb vanished.
+        var decorTop: Float? = null
+        var decorBottom: Float? = null
 
         for (i in 0 until rv.itemDecorationCount) {
             when (val dec = rv.getItemDecorationAt(i)) {
-                is HeaderSpacingItemDecoration -> newTop = dec.headerHeight.toFloat()
-                is FooterSpacingItemDecoration -> newBottom = dec.footerHeight.toFloat()
+                is HeaderSpacingItemDecoration -> decorTop = dec.headerHeight.toFloat()
+                is FooterSpacingItemDecoration -> decorBottom = dec.footerHeight.toFloat()
             }
         }
 
+        val newTop = (decorTop ?: manualTopPaddingPx ?: 0f) + extraPadding
+        val newBottom = (decorBottom ?: manualBottomPaddingPx ?: 0f) + extraPadding
+
         if (newTop != topPaddingPx || newBottom != bottomPaddingPx) {
-            topPaddingPx = newTop + extraPadding
-            bottomPaddingPx = newBottom + extraPadding
+            topPaddingPx = newTop
+            bottomPaddingPx = newBottom
             invalidate()
         }
     }
@@ -654,11 +671,8 @@ class SlideFastScroller @JvmOverloads constructor(
      */
     @Suppress("unused")
     fun setTrackTopPadding(px: Int) {
-        val clamped = px.coerceAtLeast(0).toFloat()
-        if (topPaddingPx != clamped) {
-            topPaddingPx = clamped
-            invalidate()
-        }
+        manualTopPaddingPx = px.coerceAtLeast(0).toFloat()
+        syncPaddingFromDecorations()
     }
 
     /**
@@ -676,11 +690,8 @@ class SlideFastScroller @JvmOverloads constructor(
      */
     @Suppress("unused")
     fun setTrackBottomPadding(px: Int) {
-        val clamped = px.coerceAtLeast(0).toFloat()
-        if (bottomPaddingPx != clamped) {
-            bottomPaddingPx = clamped
-            invalidate()
-        }
+        manualBottomPaddingPx = px.coerceAtLeast(0).toFloat()
+        syncPaddingFromDecorations()
     }
 
     /** Show the fast scroller, with optional animation. */
