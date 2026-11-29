@@ -1780,14 +1780,18 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val deviceName = outputDevice?.productName?.toString() ?: "Unknown"
         val deviceBitDepthOut = getDeviceBitDepth(outputDevice, deviceBitDepthIn)
 
-        // Use the HAL's declared native rate as the true hardware sample rate, falling back
-        // to probing the device's supported rates list if the property isn't available.
-        val deviceSampleRate = if (targetSampleRate > 0) {
-            targetSampleRate
+        // Determine the true physical output sample rate of the device.
+        // 1. If we are actively bypassing the Android audio stack via direct USB DAC interface,
+        //    the device sample rate is strictly what we are writing out to it (since we negotiate it natively).
+        // 2. Otherwise, if the Android HAL reports a forced output mixer rate, the hardware runs at that rate.
+        // 3. Otherwise, fall back to probing the audio device's supported rates list.
+        val isDirectUsbPath = UsbDacManager.isActive
+        val deviceSampleRate = if (isDirectUsbPath) {
+            outputSampleRate
         } else if (halNativeSampleRate > 0) {
             halNativeSampleRate
         } else {
-            getDeviceSampleRate(outputDevice, sampleRateHz)
+            getDeviceSampleRate(outputDevice, outputSampleRate)
         }
 
         // Full resampler characterisation — requires deviceSampleRate to detect HAL-level resampling.

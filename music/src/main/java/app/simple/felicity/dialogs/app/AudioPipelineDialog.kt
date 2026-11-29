@@ -132,14 +132,32 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
         // Decoder
         b.valueDecoderName.text = snapshot.decoderName.ifBlank { "—" }
 
-        // Resampler — I/O rates are merged into one value using a format string
-        val inRateStr = if (snapshot.effectiveInputSampleRate > 0) getString(R.string.format_hz, snapshot.effectiveInputSampleRate) else "—"
-        val outRateStr = if (snapshot.effectiveOutputSampleRate > 0) getString(R.string.format_hz, snapshot.effectiveOutputSampleRate) else "—"
+        // Resampler — Build a detailed chain if multiple resampling stages exist
+        val swResampling = snapshot.inputSampleRate > 0 && snapshot.inputSampleRate != snapshot.outputSampleRate
+        val hwResampling = snapshot.outputSampleRate > 0 && snapshot.outputSampleRate != snapshot.deviceSampleRate
 
-        val ioRateValue = if (snapshot.effectiveInputSampleRate == snapshot.effectiveOutputSampleRate) {
-            inRateStr
-        } else {
-            getString(R.string.format_io_rate, inRateStr, outRateStr)
+        val ioRateValue = when {
+            swResampling && hwResampling -> {
+                val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
+                val midStr = getString(R.string.format_hz, snapshot.outputSampleRate)
+                val outStr = getString(R.string.format_hz, snapshot.deviceSampleRate)
+                "$inStr ➔ $midStr (Felicity) ➔ $outStr (HAL)"
+            }
+            swResampling -> {
+                val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
+                val outStr = getString(R.string.format_hz, snapshot.outputSampleRate)
+                "$inStr ➔ $outStr (Felicity Resampler)"
+            }
+            hwResampling -> {
+                val inStr = getString(R.string.format_hz, snapshot.outputSampleRate)
+                val outStr = getString(R.string.format_hz, snapshot.deviceSampleRate)
+                "$inStr ➔ $outStr (Android HAL)"
+            }
+            else -> {
+                if (snapshot.inputSampleRate > 0) {
+                    getString(R.string.format_hz, snapshot.inputSampleRate) + " (Bit-Perfect)"
+                } else "—"
+            }
         }
 
         b.valueResamplerRates.text = createSpannedString(
@@ -153,11 +171,13 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
 
         b.valueResamplerCutoff.text = createSpannedString(
                 getString(R.string.resampler_cutoff),
-                if (snapshot.resamplerCutoffHz > 0) {
-                    val cutOffPercent: Int = snapshot.resamplerCutoffHz * 100 / snapshot.inputSampleRate
+                if (snapshot.resamplerCutoffHz > 0 && snapshot.inputSampleRate > 0) {
+                    // Calculate percentage relative to the track's original Nyquist frequency
+                    val originalNyquist = snapshot.inputSampleRate / 2
+                    val cutOffPercent: Int = (snapshot.resamplerCutoffHz * 100 / originalNyquist).coerceAtMost(100)
                     getString(R.string.format_hz_cutoff, snapshot.resamplerCutoffHz, cutOffPercent)
                 } else {
-                    "—"
+                    "— (Full Bandwidth)"
                 })
 
         b.valueResamplerQuality.text = createSpannedString(
