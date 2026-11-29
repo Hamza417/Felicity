@@ -3,14 +3,17 @@ package app.simple.felicity.decorations.fastscroll
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import app.simple.felicity.theme.interfaces.ThemeChangedListener
@@ -28,7 +31,8 @@ import kotlin.math.min
  *
  * The bar adds itself next to the list inside the list's [ViewGroup] parent, mirroring
  * [SectionedFastScroller] and [SlideFastScroller]; it is not a RecyclerView item decorator and
- * does not intercept the list's scroll mechanism.
+ * does not intercept the list's scroll mechanism. Touching a cell ticks the haptic motor and
+ * floats the touched label next to the bar.
  *
  * @author Hamza417
  */
@@ -54,6 +58,10 @@ class AlphabetIndexBar @JvmOverloads constructor(
     private var onCellSelected: ((Cell) -> Unit)? = null
     private var topInset = dp(56f)
     private var bottomInset = dp(16f)
+    private val bubbleGap = dp(4f)
+    private val bubbleSize = dp(80f)
+    private val bubbleRise = dp(40f)
+    private var bubbleView: TextView? = null
 
     // Refreshed by [loadColors] because the accent can follow the album art and therefore
     // changes while the bar is on screen.
@@ -86,6 +94,8 @@ class AlphabetIndexBar @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         ThemeManager.removeListener(this)
+        (bubbleView?.parent as? ViewGroup)?.removeView(bubbleView)
+        bubbleView = null
         super.onDetachedFromWindow()
     }
 
@@ -108,10 +118,12 @@ class AlphabetIndexBar @JvmOverloads constructor(
         highlightTextColor = ThemeManager.theme.viewGroupTheme.backgroundColor
         textPaint.color = textColor
         highlightPaint.color = highlightColor
+        bubbleView?.let { applyBubbleColors(it) }
         invalidate()
     }
 
     fun setCells(cells: List<Cell>) {
+        hideBubble()
         currentCell = -1
         this.cells = cells
         lastTouchedCell = -1
@@ -230,7 +242,11 @@ class AlphabetIndexBar @JvmOverloads constructor(
                 select(indexOf(event.y))
             }
 
-            MotionEvent.ACTION_MOVE -> select(indexOf(event.y))
+            MotionEvent.ACTION_MOVE -> {
+                val index = indexOf(event.y)
+                bubbleView?.let { positionBubble(it, event.y) }
+                select(index)
+            }
 
             MotionEvent.ACTION_UP -> {
                 val index = indexOf(event.y)
@@ -239,6 +255,7 @@ class AlphabetIndexBar @JvmOverloads constructor(
                     if (cell != null && cell.position >= 0) onCellSelected?.invoke(cell)
                 }
                 lastTouchedCell = -1
+                hideBubble()
                 // The last MOVE can lag behind the finger; correct once more after the gesture ends.
                 post { invalidate() }
                 parent?.requestDisallowInterceptTouchEvent(false)
@@ -247,6 +264,7 @@ class AlphabetIndexBar @JvmOverloads constructor(
 
             MotionEvent.ACTION_CANCEL -> {
                 lastTouchedCell = -1
+                hideBubble()
                 invalidate()
                 parent?.requestDisallowInterceptTouchEvent(false)
             }
@@ -265,8 +283,96 @@ class AlphabetIndexBar @JvmOverloads constructor(
         if (cell.position < 0) return
         if (index == lastTouchedCell) return
         lastTouchedCell = index
+        // A tick per bucket, so dragging through the bar feels like turning a dial.
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        showBubble(cell, cellCenterOf(index))
         invalidate()
         onCellSelected?.invoke(cell)
+    }
+
+    /** Vertical center of [index] in this view's coordinates. */
+    private fun cellCenterOf(index: Int): Float {
+        val availableHeight = height - topInset - bottomInset
+        if (availableHeight <= 0 || cells.isEmpty()) return topInset.toFloat()
+        return topInset + (index + 0.5f) * (availableHeight / cells.size.toFloat())
+    }
+
+    /**
+     * Floating label that shows the bucket under the finger, so the letter itself does not get
+     * hidden by the finger. It lives next to the bar in the list's parent, like the bar does.
+     */
+    private fun showBubble(cell: Cell, y: Float) {
+        val bubble = ensureBubble() ?: return
+        if (bubble.text != cell.label) bubble.text = cell.label
+        applyBubbleColors(bubble)
+        bubble.visibility = View.VISIBLE
+        positionBubble(bubble, y)
+        bubble.animate().cancel()
+        bubble.animate().alpha(1f).setDuration(90L).start()
+    }
+
+    private fun ensureBubble(): TextView? {
+        val parent = parent as? FrameLayout ?: return null
+        val existing = bubbleView
+        if (existing != null) {
+            if (existing.parent === parent) return existing
+            (existing.parent as? ViewGroup)?.removeView(existing)
+        }
+
+        val isRtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val bubble = TextView(context).apply {
+            textSize = 40f
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            alpha = 0f
+            visibility = View.GONE
+        }
+        applyBubbleColors(bubble)
+        parent.addView(bubble, FrameLayout.LayoutParams(bubbleSize, bubbleSize).apply {
+            gravity = (if (isRtl) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
+            if (isRtl) marginStart = touchWidth + bubbleGap else marginEnd = touchWidth + bubbleGap
+        })
+        bubbleView = bubble
+        return bubble
+    }
+
+    private fun applyBubbleColors(bubble: TextView) {
+        // The bubble is translucent, so it takes the normal text color instead of the inverted one
+        // the solid highlight circle uses.
+        bubble.setTextColor(textColor)
+        val background = bubble.background as? GradientDrawable ?: GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            // A circle, like the one Poweramp floats while scrubbing its index bar.
+            cornerRadius = bubbleSize / 2f
+            bubble.background = this
+        }
+        background.setColor(withAlpha(highlightColor, 0.7f))
+    }
+
+    /**
+     * Keeps the bubble above the finger, clear of the header and the mini player. The rise is what
+     * makes the label readable while a finger covers the bar itself.
+     */
+    private fun positionBubble(bubble: View, localY: Float) {
+        val parentView = parent as? View ?: return
+        val parentHeight = parentView.height
+        if (parentHeight <= 0) return
+        val bubbleHeight = bubble.height.takeIf { it > 0 } ?: bubbleSize
+        val limit = ((parentHeight - bubbleHeight) / 2f).coerceAtLeast(0f)
+        val y = (top + localY - bubbleRise) - parentHeight / 2f
+        bubble.translationY = y.coerceIn(-limit, limit)
+    }
+
+    private fun hideBubble() {
+        val bubble = bubbleView ?: return
+        if (bubble.visibility != View.VISIBLE) return
+        bubble.animate().cancel()
+        bubble.animate().alpha(0f).setDuration(120L).withEndAction {
+            bubble.visibility = View.GONE
+        }.start()
     }
 
     private fun indexOf(y: Float): Int {
