@@ -1,4 +1,4 @@
-#include "NativeResampler.h"
+#include "native_resampler.h"
 #include <algorithm>
 #include <cmath>
 

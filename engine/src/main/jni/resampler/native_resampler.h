@@ -1,4 +1,3 @@
-// Created by Assistant
 #pragma once
 
 #include <vector>

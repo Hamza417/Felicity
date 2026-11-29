@@ -85,8 +85,8 @@ target_link_libraries(felicity_usb_dac
 add_library(felicity_audio_engine SHARED
         dsp/visualizer-fft.cpp
         dsp/dsp-engine.cpp
-        dsp/NativeResampler.cpp
-        dsp/NativeResamplerJni.cpp
+        resampler/native_resampler.cpp
+        resampler/native_resampler_jni.cpp
         aaudio/aaudio-player.cpp
         oboe/oboe-player.cpp)
 
