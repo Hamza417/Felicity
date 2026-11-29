@@ -58,6 +58,11 @@ class AlphabetIndexBar @JvmOverloads constructor(
     private var onCellSelected: ((Cell) -> Unit)? = null
     private var topInset = dp(56f)
     private var bottomInset = dp(16f)
+    private var cellHeight = 0f
+    private var contentTop = 0f
+    // Caps how far apart the labels drift when a list only fills a few buckets; the column
+    // stays centred in the list instead of stretching to the full height.
+    private val maxCellHeight = dp(32f)
     private val bubbleGap = dp(4f)
     private val bubbleSize = dp(80f)
     private val bubbleRise = dp(40f)
@@ -127,6 +132,7 @@ class AlphabetIndexBar @JvmOverloads constructor(
         currentCell = -1
         this.cells = cells
         lastTouchedCell = -1
+        computeLayout()
         invalidate()
     }
 
@@ -139,7 +145,23 @@ class AlphabetIndexBar @JvmOverloads constructor(
         topInset = top
         bottomInset = bottom
         lastTouchedCell = -1
+        computeLayout()
         invalidate()
+    }
+
+    /**
+     * Splits the usable height between the cells, capped so a page that only has a handful of
+     * buckets shows a compact strip instead of a few letters spread over the whole screen.
+     */
+    private fun computeLayout() {
+        val available = (height - topInset - bottomInset).toFloat()
+        if (cells.isEmpty() || available <= 0f) {
+            cellHeight = 0f
+            contentTop = topInset.toFloat()
+            return
+        }
+        cellHeight = minOf(available / cells.size, maxCellHeight.toFloat())
+        contentTop = topInset + ((available - cellHeight * cells.size) / 2f).coerceAtLeast(0f)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -154,16 +176,15 @@ class AlphabetIndexBar @JvmOverloads constructor(
         val isRtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
         // LTR: sit on the right edge; RTL: sit on the left edge. Only the visual part is inset.
         val contentLeft = if (isRtl) 0f else (width - visualWidth).toFloat()
-        val availableHeight = (height - topInset - bottomInset)
-        if (availableHeight <= 0) return
+        computeLayout()
+        if (cellHeight <= 0f) return
 
-        val cellHeight = availableHeight / cells.size.toFloat()
         val centerX = contentLeft + visualWidth / 2f
         val maxLabelWidth = (visualWidth - labelPadding * 2).toFloat()
 
         for (i in cells.indices) {
             val cell = cells[i]
-            val top = topInset + i * cellHeight
+            val top = contentTop + i * cellHeight
             val centerY = top + cellHeight / 2f
             val isHighlighted = i == highlightedCell() && cell.position >= 0
 
@@ -202,6 +223,12 @@ class AlphabetIndexBar @JvmOverloads constructor(
                 closest = start
                 match = i
             }
+        }
+
+        // Above the first song (a page header is showing, for example) the first section is the
+        // one being read, so keep it lit instead of clearing the marker.
+        if (match < 0) {
+            match = cells.indexOfFirst { it.position >= 0 }
         }
 
         if (match != currentCell) {
@@ -292,9 +319,9 @@ class AlphabetIndexBar @JvmOverloads constructor(
 
     /** Vertical center of [index] in this view's coordinates. */
     private fun cellCenterOf(index: Int): Float {
-        val availableHeight = height - topInset - bottomInset
-        if (availableHeight <= 0 || cells.isEmpty()) return topInset.toFloat()
-        return topInset + (index + 0.5f) * (availableHeight / cells.size.toFloat())
+        computeLayout()
+        if (cellHeight <= 0f) return topInset.toFloat()
+        return contentTop + (index + 0.5f) * cellHeight
     }
 
     /**
@@ -307,15 +334,18 @@ class AlphabetIndexBar @JvmOverloads constructor(
         applyBubbleColors(bubble)
         bubble.visibility = View.VISIBLE
         positionBubble(bubble, y)
+        // The first frame lands before the bubble has been laid out, so anchor it again once the
+        // parent has placed it; [positionBubble] measures against that placement.
+        bubble.post { if (bubble.visibility == View.VISIBLE) positionBubble(bubble, y) }
         bubble.animate().cancel()
         bubble.animate().alpha(1f).setDuration(90L).start()
     }
 
     private fun ensureBubble(): TextView? {
-        val parent = parent as? FrameLayout ?: return null
+        val container = parent as? ViewGroup ?: return null
         val existing = bubbleView
         if (existing != null) {
-            if (existing.parent === parent) return existing
+            if (existing.parent === container) return existing
             (existing.parent as? ViewGroup)?.removeView(existing)
         }
 
@@ -331,12 +361,27 @@ class AlphabetIndexBar @JvmOverloads constructor(
             visibility = View.GONE
         }
         applyBubbleColors(bubble)
-        parent.addView(bubble, FrameLayout.LayoutParams(bubbleSize, bubbleSize).apply {
-            gravity = (if (isRtl) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
-            if (isRtl) marginStart = touchWidth + bubbleGap else marginEnd = touchWidth + bubbleGap
-        })
+        container.addView(bubble, bubbleLayoutParams(container, isRtl))
         bubbleView = bubble
         return bubble
+    }
+
+    /**
+     * Panels live in a FrameLayout where gravity can place the bubble; detail pages live in the
+     * activity's CoordinatorLayout, which ignores gravity, so there the edge comes from a margin.
+     */
+    private fun bubbleLayoutParams(container: ViewGroup, isRtl: Boolean): ViewGroup.LayoutParams {
+        val edge = touchWidth + bubbleGap
+        if (container is FrameLayout) {
+            return FrameLayout.LayoutParams(bubbleSize, bubbleSize).apply {
+                gravity = (if (isRtl) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
+                if (isRtl) marginStart = edge else marginEnd = edge
+            }
+        }
+        val width = container.width.takeIf { it > 0 } ?: 0
+        return ViewGroup.MarginLayoutParams(bubbleSize, bubbleSize).apply {
+            marginStart = if (isRtl) edge else (width - edge - bubbleSize).coerceAtLeast(0)
+        }
     }
 
     private fun applyBubbleColors(bubble: TextView) {
@@ -361,9 +406,15 @@ class AlphabetIndexBar @JvmOverloads constructor(
         val parentHeight = parentView.height
         if (parentHeight <= 0) return
         val bubbleHeight = bubble.height.takeIf { it > 0 } ?: bubbleSize
-        val limit = ((parentHeight - bubbleHeight) / 2f).coerceAtLeast(0f)
-        val y = (top + localY - bubbleRise) - parentHeight / 2f
-        bubble.translationY = y.coerceIn(-limit, limit)
+        val half = bubbleHeight / 2f
+        // Sit just above the finger, then keep the whole bubble inside the usable strip.
+        val wantedCenter = top + localY - bubbleRise
+        val minCenter = topInset + half
+        val maxCenter = (parentHeight - bottomInset - half).coerceAtLeast(minCenter)
+        val center = wantedCenter.coerceIn(minCenter, maxCenter)
+        // translationY is relative to the layout placement, which differs between a FrameLayout
+        // (gravity centres it) and a detail page's CoordinatorLayout (margins pin it to the top).
+        bubble.translationY = (center - half) - bubble.top
     }
 
     private fun hideBubble() {
@@ -377,11 +428,10 @@ class AlphabetIndexBar @JvmOverloads constructor(
 
     private fun indexOf(y: Float): Int {
         if (cells.isEmpty()) return -1
-        val availableHeight = height - topInset - bottomInset
-        if (availableHeight <= 0) return -1
-        val localY = y - topInset
-        if (localY < 0f || localY >= availableHeight) return -1
-        val cellHeight = availableHeight / cells.size.toFloat()
+        computeLayout()
+        if (cellHeight <= 0f) return -1
+        val localY = y - contentTop
+        if (localY < 0f || localY >= cellHeight * cells.size) return -1
         return (localY / cellHeight).toInt().coerceIn(0, cells.lastIndex)
     }
 
@@ -390,9 +440,43 @@ class AlphabetIndexBar @JvmOverloads constructor(
         val parent = recyclerView.parent as? ViewGroup ?: return
         if (parent.children.any { it is AlphabetIndexBar }) return
         val isRtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        parent.addView(this, FrameLayout.LayoutParams(touchWidth, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-            gravity = (if (isRtl) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
-        })
+        if (parent is FrameLayout) {
+            parent.addView(this, FrameLayout.LayoutParams(touchWidth, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = (if (isRtl) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
+            })
+        } else {
+            // Detail pages host their list inside the activity's CoordinatorLayout, which ignores
+            // gravity: pin the bar to the reading-end edge with margins, the way the mini player
+            // positions itself in the same container.
+            parent.addView(this, ViewGroup.MarginLayoutParams(touchWidth, ViewGroup.LayoutParams.MATCH_PARENT))
+            alignToReadingEndEdge(parent)
+        }
+    }
+
+    /** Keeps the bar on the trailing edge for parents that lay children out without gravity. */
+    private fun alignToReadingEndEdge(parent: ViewGroup) {
+        val apply = {
+            val params = layoutParams as? ViewGroup.MarginLayoutParams
+            val width = parent.width
+            if (params != null && width > 0) {
+                val edge = (width - touchWidth).coerceAtLeast(0)
+                val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                params.marginStart = if (rtl) 0 else edge
+                params.marginEnd = if (rtl) edge else 0
+                layoutParams = params
+            }
+        }
+
+        if (parent.width > 0) apply() else parent.post { apply() }
+    }
+
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        computeLayout()
+        val parent = parent as? ViewGroup ?: return
+        if (parent !is FrameLayout) {
+            alignToReadingEndEdge(parent)
+        }
     }
 
     private fun dp(value: Float): Int {

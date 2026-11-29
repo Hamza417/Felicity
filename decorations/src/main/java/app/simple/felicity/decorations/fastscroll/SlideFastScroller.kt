@@ -952,6 +952,9 @@ class SlideFastScroller @JvmOverloads constructor(
         val trackTop = topPaddingPx + halfH
         val trackBottom = h - bottomPaddingPx - halfH
         val centerY = trackTop + (trackBottom - trackTop) * percent
+        // A relayout can briefly make the scroller shorter than its own paddings; an inverted
+        // track has nothing to draw and coerceIn would throw on the empty range.
+        if (trackBottom < trackTop) return
         val clampedCY = centerY.coerceIn(trackTop, trackBottom)
 
         // Keep a comfortable margin from the right edge of the screen.
@@ -975,7 +978,8 @@ class SlideFastScroller @JvmOverloads constructor(
         val trackTop = topPaddingPx
         val trackBottom = h - bottomPaddingPx
         val available = (trackBottom - trackTop - intrinsicH).coerceAtLeast(1f)
-        val top = (trackTop + percent * available).coerceIn(trackTop, trackBottom - intrinsicH)
+        val lastTop = (trackBottom - intrinsicH).coerceAtLeast(trackTop)
+        val top = (trackTop + percent * available).coerceIn(trackTop, lastTop)
         val left = w - intrinsicW // flush to right edge
         drawable.setBounds(left.toInt(), top.toInt(), w.toInt(), (top + intrinsicH).toInt())
         drawable.draw(canvas)
@@ -1117,7 +1121,8 @@ class SlideFastScroller @JvmOverloads constructor(
             val trackTop = topPaddingPx
             val trackBottom = height.toFloat() - bottomPaddingPx
             val available = (trackBottom - trackTop - intrinsicH).coerceAtLeast(1f)
-            val top = (trackTop + percent * available).coerceIn(trackTop, trackBottom - intrinsicH)
+            val lastTop = (trackBottom - intrinsicH).coerceAtLeast(trackTop)
+            val top = (trackTop + percent * available).coerceIn(trackTop, lastTop)
             val rect = RectF(w - intrinsicW - touchExtra, top - touchExtra, w + touchExtra, top + intrinsicH + touchExtra)
             return rect.contains(x, y)
         }
@@ -1126,6 +1131,7 @@ class SlideFastScroller @JvmOverloads constructor(
         val trackTop = topPaddingPx + halfH
         val trackBottom = height.toFloat() - bottomPaddingPx - halfH
         val centerY = trackTop + (trackBottom - trackTop) * percent
+        if (trackBottom < trackTop) return false
         val cy = centerY.coerceIn(trackTop, trackBottom)
         val cx = w - halfW - thumbMarginRightPx
         val rect = RectF(cx - halfW - touchExtra, cy - halfH - touchExtra, cx + halfW + touchExtra, cy + halfH + touchExtra)
@@ -1152,7 +1158,7 @@ class SlideFastScroller @JvmOverloads constructor(
             val trackTop = topPaddingPx + halfH
             val trackBottom = h - bottomPaddingPx - halfH
             val available = (trackBottom - trackTop).coerceAtLeast(1f)
-            val clampedY = y.coerceIn(trackTop, trackBottom)
+            val clampedY = if (trackBottom <= trackTop) trackTop else y.coerceIn(trackTop, trackBottom)
             (clampedY - trackTop) / available
         }
 

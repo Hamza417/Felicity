@@ -63,7 +63,11 @@ object PageSort {
     private fun List<Audio>.applySort(sortField: Int, order: Int): List<Audio> {
         val ascending = order == CommonPreferencesConstants.ASCENDING
         return when (sortField) {
-            CommonPreferencesConstants.BY_TITLE -> if (ascending) sortedBy { it.title?.lowercase() } else sortedByDescending { it.title?.lowercase() }
+            CommonPreferencesConstants.BY_TITLE -> if (AlphabetSort.isEnabled()) {
+                // Match the alphabet bar: numbered titles go last and non-Latin names group by
+                // their first letter, which plain lowercasing does not do.
+                sortedByInitialLetter(ascending) { it.title ?: it.name }
+            } else if (ascending) sortedBy { it.title?.lowercase() } else sortedByDescending { it.title?.lowercase() }
             CommonPreferencesConstants.BY_ARTIST -> if (ascending) sortedBy { it.artist?.lowercase() } else sortedByDescending { it.artist?.lowercase() }
             CommonPreferencesConstants.BY_ALBUM -> if (ascending) sortedBy { it.album?.lowercase() } else sortedByDescending { it.album?.lowercase() }
             CommonPreferencesConstants.BY_PATH -> if (ascending) sortedBy { it.uri?.lowercase() } else sortedByDescending { it.uri?.lowercase() }
