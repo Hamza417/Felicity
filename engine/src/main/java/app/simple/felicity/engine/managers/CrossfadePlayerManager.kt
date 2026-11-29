@@ -40,7 +40,7 @@ import app.simple.felicity.preferences.AudioPreferences
 @UnstableApi
 class CrossfadePlayerManager(
         private val context: Context,
-        private val sharedMixer: SharedAudioMixer,
+        val sharedMixer: SharedAudioMixer,
         private val audioProcessorManager: AudioProcessorManager,
         private val extensionRendererMode: Int,
         private val loadControl: LoadControl

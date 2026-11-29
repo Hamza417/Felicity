@@ -136,9 +136,15 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
         val inRateStr = if (snapshot.effectiveInputSampleRate > 0) getString(R.string.format_hz, snapshot.effectiveInputSampleRate) else "—"
         val outRateStr = if (snapshot.effectiveOutputSampleRate > 0) getString(R.string.format_hz, snapshot.effectiveOutputSampleRate) else "—"
 
+        val ioRateValue = if (snapshot.effectiveInputSampleRate == snapshot.effectiveOutputSampleRate) {
+            inRateStr
+        } else {
+            getString(R.string.format_io_rate, inRateStr, outRateStr)
+        }
+
         b.valueResamplerRates.text = createSpannedString(
                 getString(R.string.io_rate),
-                getString(R.string.format_io_rate, inRateStr, outRateStr)
+                ioRateValue
         )
 
         b.valueResamplerType.text = createSpannedString(

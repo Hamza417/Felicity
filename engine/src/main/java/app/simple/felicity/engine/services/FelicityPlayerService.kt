@@ -1735,6 +1735,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             else -> 0
         }
 
+        // Output configuration from SharedAudioMixer (native resampler checks)
+        val targetSampleRate = playerManager.sharedMixer.targetSampleRate
+        val outputSampleRate = if (targetSampleRate > 0) targetSampleRate else dspSampleRateHz
+
         // DSP state
         val dspFormatStr = pcmEncodingToFormatString(dspInputFormat.encoding)
         val activeEqName = when {
@@ -1778,32 +1782,34 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
         // Use the HAL's declared native rate as the true hardware sample rate, falling back
         // to probing the device's supported rates list if the property isn't available.
-        val deviceSampleRate = if (halNativeSampleRate > 0) {
+        val deviceSampleRate = if (targetSampleRate > 0) {
+            targetSampleRate
+        } else if (halNativeSampleRate > 0) {
             halNativeSampleRate
         } else {
             getDeviceSampleRate(outputDevice, sampleRateHz)
         }
 
         // Full resampler characterisation — requires deviceSampleRate to detect HAL-level resampling.
-        // SW resampling: ExoPlayer/Android pipeline changes rate before AudioTrack.
+        // SW resampling: the native Kaiser Sinc resampler in SharedAudioMixer changes rate before AudioTrack.
         // HW resampling: the AudioTrack/HAL resamples because its native rate ≠ what we write.
-        val swResampling = inputSampleRate > 0 && inputSampleRate != dspSampleRateHz
-        val hwResampling = dspSampleRateHz > 0 && dspSampleRateHz != deviceSampleRate
+        val swResampling = inputSampleRate > 0 && inputSampleRate != outputSampleRate
+        val hwResampling = outputSampleRate > 0 && outputSampleRate != deviceSampleRate
         val resamplerType = when {
             swResampling && hwResampling -> "SW + HW"
-            swResampling -> "Software"
+            swResampling -> "Software (Native)"
             hwResampling -> "Hardware (HAL)"
             else -> "None"
         }
         val resamplerQuality = when {
-            swResampling && hwResampling -> "Android SRC + HAL"
-            swResampling -> "Android SRC"
+            swResampling && hwResampling -> "Kaiser Sinc + HAL"
+            swResampling -> "Felicity Native Sinc"
             hwResampling -> "HAL Native"
             else -> "Passthrough"
         }
         // Nyquist anti-aliasing cutoff = min rate in the chain ÷ 2
         val resamplerCutoffHz = if (swResampling || hwResampling) {
-            listOf(inputSampleRate, dspSampleRateHz, deviceSampleRate)
+            listOf(inputSampleRate, outputSampleRate, deviceSampleRate)
                 .filter { it > 0 }
                 .minOrNull()
                 ?.div(2) ?: 0
@@ -1812,11 +1818,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         // Determine the true boundaries of the resampling chain for the UI
-        // If SW resampling happens, the chain starts at the input file's rate. Otherwise, it starts at the DSP rate.
-        val effectiveInRate = if (swResampling) inputSampleRate else dspSampleRateHz
-
-        // If HW resampling happens, the chain ends at the hardware's forced rate. Otherwise, it ends at the DSP rate.
-        val effectiveOutRate = if (hwResampling) deviceSampleRate else dspSampleRateHz
+        // We only want to show the App's Native resampler boundaries here. Hardware resampling is
+        // considered an external system detail and is reflected in the Output Device section.
+        val effectiveInRate = inputSampleRate
+        val effectiveOutRate = outputSampleRate
 
         // Reflect the true active output sink, not just user preferences. The priority matches
         // FelicityAudioSink's own routing logic: USB DAC beats AAudio, which beats AudioTrack.
@@ -1841,7 +1846,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 channels = channels,
                 decoderName = decoderLabel,
                 inputSampleRate = inputSampleRate,
-                outputSampleRate = dspSampleRateHz,
+                outputSampleRate = outputSampleRate,
                 resamplerType = resamplerType,
                 resamplerQuality = resamplerQuality,
                 resamplerCutoffHz = resamplerCutoffHz,
