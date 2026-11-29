@@ -34,6 +34,7 @@ import app.simple.felicity.viewmodels.viewer.ComposerViewerViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.launch
+import app.simple.felicity.preferences.PagePreferences
 
 @AndroidEntryPoint
 class ComposerPage : BasePageFragment() {
@@ -58,6 +59,7 @@ class ComposerPage : BasePageFragment() {
         get() = binding.recyclerView
 
     override val pageType: PageAdapter.PageType by lazy { PageAdapter.PageType.ComposerPage(composer) }
+
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         binding = FragmentPageComposerBinding.inflate(inflater, container, false)
@@ -96,6 +98,9 @@ class ComposerPage : BasePageFragment() {
      *
      * @param view The anchor [View] for the popup.
      */
+    /** The bar only makes sense while this page's songs are ordered by name. */
+    override fun pageSongSortField(): Int = PagePreferences.getComposerSort()
+
     override fun onMenuClicked(view: View) {
         viewLifecycleOwner.lifecycleScope.launch {
             val currentData = composerViewerViewModel.data.value ?: return@launch
