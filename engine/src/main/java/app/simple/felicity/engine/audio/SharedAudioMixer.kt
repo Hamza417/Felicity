@@ -639,7 +639,7 @@ class SharedAudioMixer(
 
     /**
      * Holds a source's audio after conversion to the output format. Conversion is a channel
-     * matrix followed by a streaming Catmull-Rom resampler whose history survives between reads.
+     * matrix followed by a streaming Kaiser-windowed sinc resampler whose history survives between reads.
      */
     private class Source(val sink: VirtualAudioSink) {
         val block = VirtualAudioSink.SourceBlock()
@@ -657,7 +657,6 @@ class SharedAudioMixer(
         private var dstRate = 0
         private var dstChannels = 0
         private var matrix: FloatArray? = null
-        private var step = 1.0
         private var mapped = FloatArray(0)
         private var resampler: NativeResampler? = null
 
@@ -685,7 +684,6 @@ class SharedAudioMixer(
             dstRate = outRate
             dstChannels = outChannels
             matrix = buildMatrix(srcChannels, dstChannels)
-            step = srcRate.toDouble() / dstRate
 
             if (srcRate != dstRate) {
                 resampler?.release()
@@ -731,7 +729,7 @@ class SharedAudioMixer(
             }
 
             val res = resampler ?: return
-            val maxOut = kotlin.math.ceil(frames / step).toInt() + 16
+            val maxOut = res.maxOutputFrames(frames)
             ensureCapacity((readyFrames + maxOut) * outChannels)
 
             val written = res.process(
