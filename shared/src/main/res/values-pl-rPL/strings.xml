@@ -510,4 +510,8 @@
     <string name="animations">Animacje</string>
     <string name="miniplayer_width">Szerokość miniodtwarzacza</string>
     <string name="miniplayer_width_summary">Dostosuj poziomą szerokość miniodtwarzacza w trybie poziomej orientacji.</string>
+    <string name="alphabet_index_when_title_sorted">Pasek indeksu alfabetycznego</string>
+    <string name="alphabet_index_when_title_sorted_summary">Tylko przy sortowaniu według tytułu. Utwory są grupowane według pierwszej litery, więc tytuły z cyframi trafiają za Z.</string>
+    <string name="scroll_style_slider">Suwak</string>
+    <string name="scroll_style_index">Indeks</string>
 </resources>

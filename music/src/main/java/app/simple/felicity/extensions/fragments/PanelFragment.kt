@@ -1,17 +1,23 @@
 package app.simple.felicity.extensions.fragments
 
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.AlphaAnimation
 import android.view.animation.Animation
 import androidx.appcompat.widget.AppCompatTextView
+import androidx.core.view.children
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.simple.felicity.R
 import app.simple.felicity.constants.CommonPreferencesConstants
+import app.simple.felicity.decorations.fastscroll.AlphabetIndexBar
+import app.simple.felicity.decorations.itemdecorations.FooterSpacingItemDecoration
 import app.simple.felicity.decorations.fastscroll.SectionedFastScroller
 import app.simple.felicity.decorations.fastscroll.SlideFastScroller
 import app.simple.felicity.decorations.utils.TextViewUtils.setStartDrawable
 import app.simple.felicity.decorations.views.AppHeader
+import app.simple.felicity.extensions.alphabet.AlphabetSections
 import app.simple.felicity.preferences.BehaviourPreferences
 import app.simple.felicity.preferences.MainPreferences
 import app.simple.felicity.shared.utils.BarHeight
@@ -86,6 +92,120 @@ open class PanelFragment : MediaFragment() {
         view.setOnClickListener {
             sectionedFastScroller.show(animated = true)
         }
+    }
+
+    private val alphabetScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+            syncAlphabetBarWithScroll(recyclerView)
+        }
+
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            syncAlphabetBarWithScroll(recyclerView)
+        }
+    }
+
+    private var alphabetScrollListenerAttached = false
+
+    /** Keeps the filled cell on the bucket of the first visible row. */
+    private fun syncAlphabetBarWithScroll(recyclerView: RecyclerView) {
+        val parent = recyclerView.parent as? ViewGroup ?: return
+        val bar = parent.children.filterIsInstance<AlphabetIndexBar>().firstOrNull() ?: return
+        val position = (recyclerView.layoutManager as? LinearLayoutManager)
+                ?.findFirstVisibleItemPosition() ?: return
+
+        if (position != RecyclerView.NO_POSITION) {
+            bar.setCurrentPosition(position)
+        }
+    }
+
+    /**
+     * Attaches (or reuses) the alphabet index bar and wires jumps to the same offset
+     * formula used by the grid overlay scroller.
+     */
+    protected fun RecyclerView.requireAttachedAlphabetBar(
+            sections: List<AlphabetSections.Section>,
+            header: AppHeader): AlphabetIndexBar {
+        val bar = AlphabetIndexBar.attach(this) // idempotent
+        pinInsetsToHeader(bar, header)
+        bar.setCells(sections.map { AlphabetIndexBar.Cell(it.label, it.position) })
+        bar.setOnCellSelectedListener { cell ->
+            if (cell.position >= 0) {
+                (layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(
+                        /* position = */ cell.position,
+                        /* offset = */ resources.getDimensionPixelSize(R.dimen.padding_8) + header.height + paddingTop
+                )
+            }
+        }
+
+        if (!alphabetScrollListenerAttached) {
+            addOnScrollListener(alphabetScrollListener)
+            alphabetScrollListenerAttached = true
+        }
+        syncAlphabetBarWithScroll(this)
+        return bar
+    }
+
+    protected fun RecyclerView.detachAlphabetBar() {
+        val parent = parent as? ViewGroup ?: return
+        parent.children.filterIsInstance<AlphabetIndexBar>().forEach { parent.removeView(it) }
+        removeOnScrollListener(alphabetScrollListener)
+        alphabetScrollListenerAttached = false
+    }
+
+    /** The slide scroller drops its instance on attach, so look it up by type to toggle it. */
+    protected fun RecyclerView.showSlideFastScroller(visible: Boolean) {
+        val parent = parent as? ViewGroup ?: return
+        parent.children.filterIsInstance<SlideFastScroller>()
+                .forEach { it.visibility = if (visible) View.VISIBLE else View.GONE }
+    }
+
+    /**
+     * The list already reserves the mini player's footprint through a footer decoration, so the
+     * bar borrows the same number instead of guessing at the card height.
+     */
+    private fun RecyclerView.miniPlayerInset(): Int {
+        for (i in 0 until itemDecorationCount) {
+            val decoration = getItemDecorationAt(i)
+            if (decoration is FooterSpacingItemDecoration) {
+                return decoration.footerHeight + dp(8)
+            }
+        }
+        return resources.getDimensionPixelSize(R.dimen.mini_player_height) + dp(8)
+    }
+
+    /**
+     * The header may still be unmeasured when the first list arrives, so pin the bar inside the
+     * visible list area now and again as soon as the header actually has a height.
+     */
+    private fun RecyclerView.pinInsetsToHeader(bar: AlphabetIndexBar, header: AppHeader) {
+        val bottomInset = miniPlayerInset()
+
+        if (header.height > 0) {
+            bar.setContentInsets(top = header.height, bottom = bottomInset)
+            return
+        }
+
+        header.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                    view: View,
+                    left: Int,
+                    top: Int,
+                    right: Int,
+                    bottom: Int,
+                    oldLeft: Int,
+                    oldTop: Int,
+                    oldRight: Int,
+                    oldBottom: Int) {
+                if (header.height > 0) {
+                    bar.setContentInsets(top = header.height, bottom = bottomInset)
+                    header.removeOnLayoutChangeListener(this)
+                }
+            }
+        })
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
     }
 
     fun AppCompatTextView.setGridTypeValue(gridType: Int) {

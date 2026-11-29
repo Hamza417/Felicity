@@ -684,6 +684,39 @@ abstract class PreferenceFragment : MediaFragment() {
         preferences.add(immersiveMode)
         preferences.add(pagesHeader)
         preferences.add(songsFirstToggle)
+
+        val alphabetIndexWhenTitleSorted = Preference(
+                title = R.string.alphabet_index_when_title_sorted,
+                summary = R.string.alphabet_index_when_title_sorted_summary,
+                icon = R.drawable.ic_swipe_vertical,
+                type = PreferenceType.BUTTON_GROUP,
+                valueProvider = Supplier {
+                    ButtonGroupState(
+                            buttons = listOf(
+                                    Button(textResId = R.string.scroll_style_slider),
+                                    Button(textResId = R.string.scroll_style_index)
+                            ),
+                            selectedIndex = if (UserInterfacePreferences.getSongListScrollStyle() ==
+                                    UserInterfacePreferences.SONG_LIST_SCROLL_STYLE_ALPHABET_INDEX
+                            ) {
+                                1
+                            } else {
+                                0
+                            }
+                    )
+                },
+                onPreferenceAction = { view, _ ->
+                    val index = (view as FelicityButtonGroup).getSelectedIndex()
+                    UserInterfacePreferences.setSongListScrollStyle(
+                            if (index == 1) {
+                                UserInterfacePreferences.SONG_LIST_SCROLL_STYLE_ALPHABET_INDEX
+                            } else {
+                                UserInterfacePreferences.SONG_LIST_SCROLL_STYLE_SLIDER
+                            })
+                }
+        )
+
+        preferences.add(alphabetIndexWhenTitleSorted)
         preferences.add(miniPlayerHeader)
         preferences.add(miniplayerWidth)
         preferences.add(marginAroundMiniplayerToggle)

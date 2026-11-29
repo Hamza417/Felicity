@@ -20,8 +20,10 @@ import app.simple.felicity.dialogs.app.GenericListStyleDialog
 import app.simple.felicity.dialogs.app.GenericListStyleDialog.Companion.showListStyleDialog
 import app.simple.felicity.dialogs.app.TotalTime.Companion.showTotalTime
 import app.simple.felicity.dialogs.songs.SongsSort.Companion.showSongsSort
+import app.simple.felicity.extensions.alphabet.AlphabetSections
 import app.simple.felicity.extensions.fragments.BasePanelFragment
 import app.simple.felicity.preferences.SongsPreferences
+import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.sort.SongSort.setSongSort
 import app.simple.felicity.shared.utils.TimeUtils.toDynamicTimeString
@@ -112,11 +114,7 @@ class Songs : BasePanelFragment() {
             }
         }
 
-        binding.recyclerView.requireAttachedSectionScroller(
-                sections = provideScrollPositionDataBasedOnSortStyle(songs),
-                header = binding.appHeader,
-                view = headerBinding.scroll
-        )
+        updateAlphabetBar(songs)
 
         headerBinding.count.text = songs.size.toString()
         headerBinding.hours.text = songs.sumOf { it.duration }.toDynamicTimeString()
@@ -203,6 +201,39 @@ class Songs : BasePanelFragment() {
         }
     }
 
+    /**
+     * Points both scroll affordances at one set of buckets, or takes the bar away when the
+     * current sort/style pair does not produce an alphabet.
+     *
+     * Kept out of [updateSongsList] because the scroll style can change while the list itself
+     * stays identical, and a StateFlow would not emit again in that case.
+     */
+    private fun updateAlphabetBar(songs: List<Audio>) {
+        val alphabetSections = AlphabetSections.forSongs(
+                songs = songs,
+                sort = SongsPreferences.getSongSort(),
+                style = UserInterfacePreferences.getSongListScrollStyle()
+        )
+
+        // In alphabet mode the grid overlay and the vertical bar share one set of buckets.
+        binding.recyclerView.requireAttachedSectionScroller(
+                sections = alphabetSections
+                        ?.filter { it.position >= 0 }
+                        ?.map { SectionedFastScroller.Position(it.label, it.position) }
+                        ?: provideScrollPositionDataBasedOnSortStyle(songs),
+                header = binding.appHeader,
+                view = headerBinding.scroll
+        )
+
+        if (alphabetSections != null) {
+            binding.recyclerView.requireAttachedAlphabetBar(alphabetSections, binding.appHeader)
+            binding.recyclerView.showSlideFastScroller(visible = false)
+        } else {
+            binding.recyclerView.detachAlphabetBar()
+            binding.recyclerView.showSlideFastScroller(visible = true)
+        }
+    }
+
     override fun getShuffleButton(): HighlightTextView {
         return headerBinding.shuffle
     }
@@ -215,6 +246,14 @@ class Songs : BasePanelFragment() {
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         super.onSharedPreferenceChanged(sharedPreferences, key)
         when (key) {
+            UserInterfacePreferences.SONG_LIST_SCROLL_STYLE -> {
+                // Re-sorting may leave the order untouched (e.g. while sorted by artist), so
+                // rebuild the affordances from the list that is already on screen.
+                if (view != null) {
+                    updateAlphabetBar(songsViewModel.songs.value)
+                }
+            }
+
             SongsPreferences.GRID_SIZE_PORTRAIT, SongsPreferences.GRID_SIZE_LANDSCAPE -> {
                 val newMode = SongsPreferences.getGridSize()
                 adapterSongs?.layoutMode = newMode

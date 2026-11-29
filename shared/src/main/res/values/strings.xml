@@ -550,6 +550,10 @@
     <string name="show_forward_rewind_buttons">Show Forward/Rewind Buttons</string>
     <string name="show_forward_rewind_buttons_summary">Show forward and rewind buttons on the player screen.</string>
     <string name="pages">Pages</string>
+    <string name="alphabet_index_when_title_sorted">Alphabet Index Bar</string>
+    <string name="alphabet_index_when_title_sorted_summary">Only when sorted by title. Songs are re-grouped by initial letter, so numbered titles move after Z.</string>
+    <string name="scroll_style_slider">Slider</string>
+    <string name="scroll_style_index">Index</string>
     <string name="show_songs_first">Show Songs First</string>
     <string name="show_songs_first_summary">Show the song list before the album, artist, and genre sections on detail pages.</string>
     <string name="timer_position">Timer Position</string>
