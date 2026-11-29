@@ -114,16 +114,27 @@ class Artists : BasePanelFragment() {
         }
 
         headerBinding.count.text = getString(R.string.x_artists, artists.size)
-        binding.recyclerView.requireAttachedSectionScroller(
-                sections = provideScrollPositionDataBasedOnSortStyle(artists = artists),
+        binding.recyclerView.bindAlphabetBar(
+                names = artists.alphabetNames(),
                 header = binding.header,
-                view = headerBinding.scroll)
-
+                view = headerBinding.scroll) { provideScrollPositionDataBasedOnSortStyle(artists = artists) }
         headerBinding.sortStyle.setCurrentSortStyle()
         headerBinding.scroll.hideOnUnfavorableSort(
                 sorts = listOf(CommonPreferencesConstants.BY_NAME),
                 preference = ArtistPreferences.getArtistSort()
         )
+    }
+
+    /**
+     * The bar only makes sense while the list is ordered by artist, which is when the first
+     * letter of every entry is contiguous.
+     */
+    private fun List<Artist>.alphabetNames(): List<String?>? {
+        return if (ArtistPreferences.getArtistSort() == CommonPreferencesConstants.BY_NAME) {
+            map { it.name }
+        } else {
+            null
+        }
     }
 
     private fun provideScrollPositionDataBasedOnSortStyle(artists: List<Artist>): List<SectionedFastScroller.Position> {

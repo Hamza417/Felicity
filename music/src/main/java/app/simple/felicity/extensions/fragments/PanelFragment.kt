@@ -18,8 +18,10 @@ import app.simple.felicity.decorations.fastscroll.SlideFastScroller
 import app.simple.felicity.decorations.utils.TextViewUtils.setStartDrawable
 import app.simple.felicity.decorations.views.AppHeader
 import app.simple.felicity.extensions.alphabet.AlphabetSections
+import android.content.SharedPreferences
 import app.simple.felicity.preferences.BehaviourPreferences
 import app.simple.felicity.preferences.MainPreferences
+import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.shared.utils.BarHeight
 import app.simple.felicity.shared.utils.ViewUtils.gone
 import app.simple.felicity.shared.utils.ViewUtils.visible
@@ -94,6 +96,14 @@ open class PanelFragment : MediaFragment() {
         }
     }
 
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+        super.onSharedPreferenceChanged(sharedPreferences, key)
+
+        if (key == UserInterfacePreferences.SONG_LIST_SCROLL_STYLE) {
+            lastAlphabetBind?.invoke()
+        }
+    }
+
     private val alphabetScrollListener = object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
             syncAlphabetBarWithScroll(recyclerView)
@@ -143,6 +153,41 @@ open class PanelFragment : MediaFragment() {
         }
         syncAlphabetBarWithScroll(this)
         return bar
+    }
+
+    /**
+     * Draws the grid overlay scroller and, when [names] is not null, swaps the slider for the
+     * alphabet bar built from those names. Pass null to keep the default affordances.
+     */
+    private var lastAlphabetBind: (() -> Unit)? = null
+
+    protected fun RecyclerView.bindAlphabetBar(
+            names: List<String?>?,
+            header: AppHeader,
+            view: View,
+            fallback: () -> List<SectionedFastScroller.Position>) {
+        // The list rarely changes when only the scroll style does, so remember how the bar was
+        // built and rebuild it from the same names instead of waiting for a new data emission.
+        lastAlphabetBind = { bindAlphabetBar(names, header, view, fallback) }
+
+        val sections = names?.let {
+            AlphabetSections.forNames(it, UserInterfacePreferences.getSongListScrollStyle())
+        }
+
+        // In alphabet mode the grid overlay and the vertical bar share one set of buckets.
+        requireAttachedSectionScroller(
+                sections = sections?.map { SectionedFastScroller.Position(it.label, it.position) } ?: fallback(),
+                header = header,
+                view = view
+        )
+
+        if (sections != null) {
+            requireAttachedAlphabetBar(sections, header)
+            showSlideFastScroller(visible = false)
+        } else {
+            detachAlphabetBar()
+            showSlideFastScroller(visible = true)
+        }
     }
 
     protected fun RecyclerView.detachAlphabetBar() {

@@ -28,16 +28,25 @@ object AlphabetSections {
                  sort: Int,
                  style: Int
     ): List<Section>? {
-        if (style != UserInterfacePreferences.SONG_LIST_SCROLL_STYLE_ALPHABET_INDEX) return null
         if (sort != CommonPreferencesConstants.BY_TITLE) return null
+        return forNames(songs.map { it.title ?: it.name }, style)
+    }
+
+    /**
+     * Builds the bar cells for any panel that is already ordered by name, for example albums or
+     * genres. The caller decides whether its current sort produces names; this only deals with
+     * the buckets.
+     */
+    fun forNames(names: List<String?>, style: Int): List<Section>? {
+        if (style != UserInterfacePreferences.SONG_LIST_SCROLL_STYLE_ALPHABET_INDEX) return null
         if (!AlphabetIndex.isAvailable()) return null // trimmed ROM: fall back to the slider
 
         val labels = AlphabetIndex.labels() // length varies with the language
         if (labels.size < 2) return null
 
         val firstPosition = IntArray(labels.size) { -1 }
-        songs.forEachIndexed { position, song ->
-            val bucket = AlphabetIndex.bucketOf(song.title ?: song.name)
+        names.forEachIndexed { position, name ->
+            val bucket = AlphabetIndex.bucketOf(name)
             if (bucket in firstPosition.indices && firstPosition[bucket] < 0) {
                 firstPosition[bucket] = position
             }

@@ -10,7 +10,9 @@ object ComposerSort {
 
     fun List<Artist>.sortedComposers(): List<Artist> {
         return when (ComposerPreferences.getComposerSort()) {
-            CommonPreferencesConstants.BY_NAME -> when (ComposerPreferences.getSortingStyle()) {
+            CommonPreferencesConstants.BY_NAME -> if (AlphabetSort.isEnabled()) {
+                sortedByInitialLetter(ComposerPreferences.getSortingStyle() != CommonPreferencesConstants.DESCENDING) { it.name }
+            } else when (ComposerPreferences.getSortingStyle()) {
                 CommonPreferencesConstants.ASCENDING -> sortedBy { it.name?.lowercase() }
                 CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.name?.lowercase() }
                 else -> this

@@ -9,7 +9,9 @@ import app.simple.felicity.shared.R
 object FolderSort {
     fun List<Folder>.sorted(): List<Folder> {
         return when (FoldersPreferences.getSortStyle()) {
-            CommonPreferencesConstants.BY_NAME -> when (FoldersPreferences.getSortOrder()) {
+            CommonPreferencesConstants.BY_NAME -> if (AlphabetSort.isEnabled()) {
+                sortedByInitialLetter(FoldersPreferences.getSortOrder() != CommonPreferencesConstants.DESCENDING) { it.name }
+            } else when (FoldersPreferences.getSortOrder()) {
                 CommonPreferencesConstants.ASCENDING -> sortedBy { it.name.lowercase() }
                 CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.name.lowercase() }
                 else -> this

@@ -116,11 +116,10 @@ class Folders : BasePanelFragment() {
         }
 
         headerBinding.count.text = getString(R.string.x_folders, folders.size)
-        binding.recyclerView.requireAttachedSectionScroller(
-                sections = provideScrollPositionDataBasedOnSortStyle(folders),
+        binding.recyclerView.bindAlphabetBar(
+                names = folders.alphabetNames(),
                 header = binding.header,
-                view = headerBinding.scroll)
-
+                view = headerBinding.scroll) { provideScrollPositionDataBasedOnSortStyle(folders) }
         headerBinding.sortStyle.setCurrentSortStyle()
         headerBinding.scroll.hideOnUnfavorableSort(
                 sorts = listOf(
@@ -137,6 +136,18 @@ class Folders : BasePanelFragment() {
             FoldersPreferences.GRID_SIZE_PORTRAIT, FoldersPreferences.GRID_SIZE_LANDSCAPE -> {
                 applyGridSizeUpdate(binding.recyclerView, FoldersPreferences.getGridSize().spanCount)
             }
+        }
+    }
+
+    /**
+     * The bar only makes sense while the list is ordered by folder, which is when the first
+     * letter of every entry is contiguous.
+     */
+    private fun List<Folder>.alphabetNames(): List<String?>? {
+        return if (FoldersPreferences.getSortStyle() == CommonPreferencesConstants.BY_NAME) {
+            map { it.name }
+        } else {
+            null
         }
     }
 

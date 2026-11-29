@@ -111,11 +111,10 @@ class Albums : BasePanelFragment() {
         }
 
         headerBinding.count.text = getString(R.string.x_albums, albums.size)
-        binding.recyclerView.requireAttachedSectionScroller(
-                sections = provideScrollPositionDataBasedOnSortStyle(albums = albums),
+        binding.recyclerView.bindAlphabetBar(
+                names = albums.alphabetNames(),
                 header = binding.header,
-                view = headerBinding.scroll)
-
+                view = headerBinding.scroll) { provideScrollPositionDataBasedOnSortStyle(albums = albums) }
         headerBinding.sortStyle.setCurrentSortStyle()
         headerBinding.scroll.hideOnUnfavorableSort(
                 sorts = listOf(
@@ -134,6 +133,18 @@ class Albums : BasePanelFragment() {
             AlbumPreferences.GRID_SIZE_PORTRAIT, AlbumPreferences.GRID_SIZE_LANDSCAPE -> {
                 applyGridSizeUpdate(binding.recyclerView, AlbumPreferences.getGridSize().spanCount)
             }
+        }
+    }
+
+    /**
+     * The bar only makes sense while the list is ordered by album, which is when the first
+     * letter of every entry is contiguous.
+     */
+    private fun List<Album>.alphabetNames(): List<String?>? {
+        return if (AlbumPreferences.getAlbumSort() == CommonPreferencesConstants.BY_ALBUM_NAME) {
+            map { it.name }
+        } else {
+            null
         }
     }
 

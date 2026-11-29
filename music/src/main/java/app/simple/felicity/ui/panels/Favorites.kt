@@ -125,12 +125,10 @@ class Favorites : BasePanelFragment() {
             }
         }
 
-        binding.recyclerView.requireAttachedSectionScroller(
-                sections = provideScrollPositionDataBasedOnSortStyle(songs),
+        binding.recyclerView.bindAlphabetBar(
+                names = songs.alphabetNames(),
                 header = binding.appHeader,
-                view = headerBinding.scroll
-        )
-
+                view = headerBinding.scroll) { provideScrollPositionDataBasedOnSortStyle(songs) }
         headerBinding.count.text = getString(R.string.x_songs, songs.size)
         headerBinding.hours.text = songs.sumOf { it.duration }.toDynamicTimeString()
         headerBinding.sortStyle.setFavoritesSort()
@@ -140,6 +138,18 @@ class Favorites : BasePanelFragment() {
                     totalTime = songs.sumOf { it.duration },
                     count = songs.size
             )
+        }
+    }
+
+    /**
+     * The bar only makes sense while the list is ordered by song, which is when the first
+     * letter of every entry is contiguous.
+     */
+    private fun List<Audio>.alphabetNames(): List<String?>? {
+        return if (FavoritesPreferences.getSongSort() == CommonPreferencesConstants.BY_TITLE) {
+            map { it.title ?: it.name }
+        } else {
+            null
         }
     }
 

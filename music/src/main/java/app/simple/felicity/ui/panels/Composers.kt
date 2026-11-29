@@ -111,11 +111,10 @@ class Composers : BasePanelFragment() {
         }
 
         headerBinding.count.text = getString(R.string.x_composers, composers.size)
-        binding.recyclerView.requireAttachedSectionScroller(
-                sections = provideScrollPositions(composers),
+        binding.recyclerView.bindAlphabetBar(
+                names = composers.alphabetNames(),
                 header = binding.header,
-                view = headerBinding.scroll)
-
+                view = headerBinding.scroll) { provideScrollPositions(composers) }
         headerBinding.sortStyle.setCurrentSortStyle()
         headerBinding.scroll.hideOnUnfavorableSort(
                 sorts = listOf(CommonPreferencesConstants.BY_NAME),
@@ -127,6 +126,18 @@ class Composers : BasePanelFragment() {
      * Builds the fast-scroller section map when the list is sorted alphabetically by name.
      * Any other sort style returns an empty list so the scroller stays hidden.
      */
+    /**
+     * The bar only makes sense while the list is ordered by composer, which is when the first
+     * letter of every entry is contiguous.
+     */
+    private fun List<Artist>.alphabetNames(): List<String?>? {
+        return if (ComposerPreferences.getComposerSort() == CommonPreferencesConstants.BY_NAME) {
+            map { it.name }
+        } else {
+            null
+        }
+    }
+
     private fun provideScrollPositions(composers: List<Artist>): List<SectionedFastScroller.Position> {
         when (ComposerPreferences.getComposerSort()) {
             CommonPreferencesConstants.BY_NAME -> {

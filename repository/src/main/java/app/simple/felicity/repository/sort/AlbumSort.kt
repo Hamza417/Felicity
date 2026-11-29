@@ -10,7 +10,9 @@ object AlbumSort {
 
     fun List<Album>.sorted(): List<Album> {
         return when (AlbumPreferences.getAlbumSort()) {
-            CommonPreferencesConstants.BY_ALBUM_NAME -> when (AlbumPreferences.getSortingStyle()) {
+            CommonPreferencesConstants.BY_ALBUM_NAME -> if (AlphabetSort.isEnabled()) {
+                sortedByInitialLetter(AlbumPreferences.getSortingStyle() != CommonPreferencesConstants.DESCENDING) { it.name }
+            } else when (AlbumPreferences.getSortingStyle()) {
                 CommonPreferencesConstants.ASCENDING -> sortedBy { it.name?.lowercase() }
                 CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.name?.lowercase() }
                 else -> this
