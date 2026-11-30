@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -95,19 +94,6 @@ abstract class ScopedFragment : Fragment(), SharedPreferences.OnSharedPreference
         super.onResume()
         clearTransitions()
         applyFragmentTransition()
-
-        // Rapid pop/push cycles can interrupt a seekable enter transition and leave
-        // a restored fragment RESUMED and attached but measured at 0 height, so it
-        // draws nothing. Check the MEASURED height (not LayoutParams.height) after
-        // the transition has settled and force one more layout pass only when needed.
-        handler.postDelayed({
-            val v = view ?: return@postDelayed
-            if (v.parent != null && v.height == 0) {
-                Log.w(TAG, "Recovering zero-height view after resume in ${javaClass.simpleName}")
-                v.layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
-                v.requestLayout()
-            }
-        }, 700L)
     }
 
     override fun onDestroy() {
