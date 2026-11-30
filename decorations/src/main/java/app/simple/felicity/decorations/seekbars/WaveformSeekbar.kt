@@ -22,9 +22,11 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.OverScroller
 import app.simple.felicity.decoration.R
+import app.simple.felicity.decorations.seekbars.WaveformSeekbar.Companion.BAR_ANIM_DURATION_MS
 import app.simple.felicity.decorations.seekbars.WaveformSeekbar.Companion.BAR_YAW_STRENGTH
 import app.simple.felicity.decorations.seekbars.WaveformSeekbar.Companion.FULL_TRANSITION_ZONE_DP
 import app.simple.felicity.decorations.seekbars.WaveformSeekbar.Companion.HIGHLIGHT_MIN_ALPHA
@@ -432,6 +434,9 @@ class WaveformSeekbar @JvmOverloads constructor(
     private var fadeInFromIndex: Int = Int.MAX_VALUE
     private var fadeOutFromIndex: Int = Int.MAX_VALUE
 
+    // Per-bar eased progress of the current data swap; bars farther from the playhead lag behind.
+    private var barProgress: FloatArray = FloatArray(0)
+
     // Color crossfade animation — transitions played/unplayed/label colors on theme or accent change
     private var colorTransitionAnimator: ValueAnimator? = null
 
@@ -807,11 +812,14 @@ class WaveformSeekbar @JvmOverloads constructor(
      * in the new data fade in and bars that only existed in the old data fade out, instead of
      * popping in or being clipped at the array boundary.
      */
-    private fun transitionAlpha(index: Int): Float = when {
-        layoutCountT >= 1f -> 1f
-        index >= fadeOutFromIndex -> 1f - layoutCountT
-        index >= fadeInFromIndex -> layoutCountT
-        else -> 1f
+    private fun transitionAlpha(index: Int): Float {
+        if (layoutCountT >= 1f) return 1f
+        val local = if (index < barProgress.size) barProgress[index] else layoutCountT
+        return when {
+            index >= fadeOutFromIndex -> 1f - local
+            index >= fadeInFromIndex -> local
+            else -> 1f
+        }
     }
 
     /**
@@ -1702,6 +1710,20 @@ class WaveformSeekbar @JvmOverloads constructor(
         animStartAmplitudes = startHeights
         drawnAmplitudes = drawn
 
+        // Progressive wave: every bar starts a little later the farther it is from the playhead,
+        // so the new waveform ripples outward from the playhead instead of changing all at once.
+        // The delay is measured against the bars that fit in half the view, so the ripple looks
+        // the same in scrolling and full-track layouts.
+        val playheadIndex = if (durationMs > 0L && previousDrawn.isNotEmpty()) {
+            animatedProgressMs.toFloat().coerceIn(0f, durationMs.toFloat()) / durationMs.toFloat() * previousCount
+        } else 0f
+        val barStepPx = lerp(barWidthPx + barSpacingPx, width.toFloat() / size.coerceAtLeast(1), zoomProgress)
+        val halfVisibleBars = if (width > 0 && barStepPx > 0f) (width / 2f) / barStepPx else DEFAULT_HALF_VISIBLE_BARS
+        val delays = FloatArray(size) { i ->
+            (abs(i - playheadIndex) / halfVisibleBars).coerceAtMost(1f) * BAR_STAGGER_FRACTION
+        }
+        barProgress = FloatArray(size)
+
         // With nothing on screen yet there is no geometry to glide from, so adopt the final one.
         layoutCountFrom = if (previousDrawn.isEmpty()) normalizedData.size.toFloat() else previousCount
         layoutCountT = 0f
@@ -1710,13 +1732,16 @@ class WaveformSeekbar @JvmOverloads constructor(
 
         barAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = BAR_ANIM_DURATION_MS
-            interpolator = SMOOTH_INTERPOLATOR
+            interpolator = LinearInterpolator()
             var canceled = false
             addUpdateListener { anim ->
                 val t = anim.animatedValue as Float
-                layoutCountT = t
+                layoutCountT = SMOOTH_INTERPOLATOR.getInterpolation(t)
+                val span = 1f - BAR_STAGGER_FRACTION
                 for (i in 0 until size) {
-                    drawn[i] = startHeights[i] + (targetHeights[i] - startHeights[i]) * t
+                    val local = SMOOTH_INTERPOLATOR.getInterpolation(((t - delays[i]) / span).coerceIn(0f, 1f))
+                    barProgress[i] = local
+                    drawn[i] = startHeights[i] + (targetHeights[i] - startHeights[i]) * local
                 }
                 invalidate()
             }
@@ -2233,7 +2258,13 @@ class WaveformSeekbar @JvmOverloads constructor(
 
         // Animation durations in milliseconds
         private const val COLOR_TRANSITION_DURATION_MS = 300L
-        private const val BAR_ANIM_DURATION_MS = 500L
+        private const val BAR_ANIM_DURATION_MS = 1300L
+
+        /** Share of [BAR_ANIM_DURATION_MS] spent staggering the start of bars across the visible width. */
+        private const val BAR_STAGGER_FRACTION = 0.5f
+
+        /** Fallback half-view bar count used for the stagger before the view has been measured. */
+        private const val DEFAULT_HALF_VISIBLE_BARS = 40f
         private const val PROGRESS_ANIM_DURATION_MS = 520L
 
         /** Duration of the label scale animation triggered by drag start and drag end. */
