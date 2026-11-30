@@ -1572,6 +1572,11 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     private fun savePlaybackStateToDatabase() {
         serviceScope.launch(Dispatchers.Main.immediate) {
+            // The debounced job may fire after the session/player was torn down (e.g. the
+            // activity backgrounded while the timer was pending); saving nothing beats
+            // crashing the whole process in that window.
+            if (!isPlayerInitialized) return@launch
+
             val seek = player.currentPosition
 
             PlaybackStateManager.saveCurrentPlaybackState(
