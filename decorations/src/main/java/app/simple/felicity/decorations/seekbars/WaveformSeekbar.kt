@@ -22,6 +22,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.OverScroller
 import app.simple.felicity.decoration.R
 import app.simple.felicity.decorations.seekbars.WaveformSeekbar.Companion.BAR_YAW_STRENGTH
@@ -424,6 +425,13 @@ class WaveformSeekbar @JvmOverloads constructor(
     private var animStartAmplitudes: FloatArray = FloatArray(0)
     private var barAnimator: ValueAnimator? = null
 
+    // Eased [0..1] progress of the current data swap, the bar count it started from, and the
+    // index ranges that fade in/out. layoutCountT == 1 means no swap is in flight.
+    private var layoutCountT: Float = 1f
+    private var layoutCountFrom: Float = 0f
+    private var fadeInFromIndex: Int = Int.MAX_VALUE
+    private var fadeOutFromIndex: Int = Int.MAX_VALUE
+
     // Color crossfade animation — transitions played/unplayed/label colors on theme or accent change
     private var colorTransitionAnimator: ValueAnimator? = null
 
@@ -481,7 +489,7 @@ class WaveformSeekbar @JvmOverloads constructor(
             if (!isFling) return
             if (overScroller.computeScrollOffset()) {
                 val barStep = barWidthPx + barSpacingPx
-                val totalPx = amplitudes.size * barStep
+                val totalPx = layoutBarCount() * barStep
                 if (totalPx > 0f && durationMs > 0L) {
                     val newProgress = (overScroller.currX.toFloat() / totalPx * durationMs)
                         .toLong().coerceIn(0L, durationMs)
@@ -772,8 +780,38 @@ class WaveformSeekbar @JvmOverloads constructor(
         if (amplitudes.isEmpty() || width <= 0) return 1f
         val barStep = barWidthPx + barSpacingPx
         if (barStep <= 0f) return 1f
-        val fullBarStep = width.toFloat() / amplitudes.size
+        val fullBarStep = width.toFloat() / layoutBarCount().coerceAtLeast(1f)
         return fullBarStep / barStep
+    }
+
+    /**
+     * Bar count that drives every scroll/zoom geometry calculation. While new amplitude data is
+     * being animated in, this glides from the previous count to the new one in lockstep with
+     * the bar heights, so the playhead's pixel position never jumps when data arrives late.
+     */
+    private fun layoutBarCount(): Float {
+        val target = amplitudes.size.toFloat()
+        return if (layoutCountT >= 1f) target else lerp(layoutCountFrom, target, layoutCountT)
+    }
+
+    /** Marks the bar-count and edge-fade animation as finished so geometry follows [amplitudes] exactly. */
+    private fun settleLayoutCount() {
+        layoutCountT = 1f
+        layoutCountFrom = amplitudes.size.toFloat()
+        fadeInFromIndex = Int.MAX_VALUE
+        fadeOutFromIndex = Int.MAX_VALUE
+    }
+
+    /**
+     * Opacity multiplier for the bar at [index] while data is being swapped: bars that only exist
+     * in the new data fade in and bars that only existed in the old data fade out, instead of
+     * popping in or being clipped at the array boundary.
+     */
+    private fun transitionAlpha(index: Int): Float = when {
+        layoutCountT >= 1f -> 1f
+        index >= fadeOutFromIndex -> 1f - layoutCountT
+        index >= fadeInFromIndex -> layoutCountT
+        else -> 1f
     }
 
     /**
@@ -830,7 +868,7 @@ class WaveformSeekbar @JvmOverloads constructor(
         val progressFraction = displayProgress.toFloat().coerceIn(0f, durationMs.toFloat()) / durationMs.toFloat()
 
         // scrollOffset is in pixels: bar center at index i = i*barStep − scrollOffset + centerX
-        val totalScrollRange = amplitudes.size * barStep
+        val totalScrollRange = layoutBarCount() * barStep
         val scrollOffset = progressFraction * totalScrollRange
 
         // == Scrolling ⇄ full-track zoom geometry =================================
@@ -1006,7 +1044,7 @@ class WaveformSeekbar @JvmOverloads constructor(
             } else {
                 1f
             }
-            barPaint.alpha = (255 * spotlightAlpha * leftFadeAlpha).toInt()
+            barPaint.alpha = (255 * spotlightAlpha * leftFadeAlpha * transitionAlpha(i)).toInt()
 
             // Anchor point each bar rotates around: the fixed baseline it grows from, so the
             // tilt reads as the bar pivoting on the rim of the wheel rather than swinging its
@@ -1090,7 +1128,7 @@ class WaveformSeekbar @JvmOverloads constructor(
                     1f
                 }
                 // Multiply reflectionAlpha on top of the existing spotlight and left-fade factors
-                barPaint.alpha = (255 * spotlightAlpha * leftFadeAlpha * reflectionAlpha).toInt()
+                barPaint.alpha = (255 * spotlightAlpha * leftFadeAlpha * reflectionAlpha * transitionAlpha(ri)).toInt()
 
                 // Reflected bar grows downward from the top of the reflection area
                 val reflBarH = max(effMinBarHeightPx, amp * maxReflBarArea) * heightScale
@@ -1130,7 +1168,7 @@ class WaveformSeekbar @JvmOverloads constructor(
             bookmarkPaint.alpha = BOOKMARK_DOT_ALPHA
             for (timestampMs in bookmarks) {
                 val bookmarkFraction = timestampMs.toFloat().coerceIn(0f, durationMs.toFloat()) / durationMs.toFloat()
-                val bookmarkScrollOffset = bookmarkFraction * (amplitudes.size * barStep)
+                val bookmarkScrollOffset = bookmarkFraction * totalScrollRange
                 val bmRawOffset = bookmarkScrollOffset - scrollOffset
                 val dotX = focalScreenX + blendedOffset(bmRawOffset)
                 if (dotX + bookmarkDotRadius < 0f || dotX - bookmarkDotRadius > w) continue
@@ -1359,7 +1397,7 @@ class WaveformSeekbar @JvmOverloads constructor(
                         val barStep = barWidthPx + barSpacingPx
                         val deltaMs = if (amplitudes.isNotEmpty() && barStep > 0f) {
                             // Swiping left → seeking forward; swiping right → seeking backward
-                            (-deltaX / barStep * (durationMs.toFloat() / amplitudes.size)).roundToLong()
+                            (-deltaX / barStep * (durationMs.toFloat() / layoutBarCount())).roundToLong()
                         } else {
                             0L
                         }
@@ -1427,7 +1465,7 @@ class WaveformSeekbar @JvmOverloads constructor(
                     }
 
                     if (willFling) {
-                        val totalScrollPx = amplitudes.size * barStep
+                        val totalScrollPx = layoutBarCount() * barStep
                         val scrollPx = (animatedProgressMs.toFloat() / durationMs.toFloat() * totalScrollPx).toInt()
                         // Negate xVelocity: finger moving left (negative) → fling forward (positive scroll)
                         overScroller.fling(
@@ -1463,7 +1501,7 @@ class WaveformSeekbar @JvmOverloads constructor(
             return (x / width * durationMs).toLong().coerceIn(0L, durationMs)
         }
         val barStep = barWidthPx + barSpacingPx
-        val totalScrollRange = amplitudes.size * barStep
+        val totalScrollRange = layoutBarCount() * barStep
         val displayProgress = animatedProgressMs
         val progressFraction = displayProgress.toFloat().coerceIn(0f, durationMs.toFloat()) / durationMs.toFloat()
         val scrollOffset = progressFraction * totalScrollRange
@@ -1635,43 +1673,67 @@ class WaveformSeekbar @JvmOverloads constructor(
         barAnimator?.cancel()
         barAnimator = null
 
+        // Capture the geometry the user is currently looking at BEFORE swapping the data so the
+        // bar-count glide starts exactly where the last drawn frame left off.
+        val previousCount = layoutBarCount()
+        val previousDrawn = drawnAmplitudes
+
         amplitudes = normalizedData
 
         // In full layout mode the waveform is never trimmed, so the very first data set has
         // no previous bars to resize from. Draw the bars at their final heights immediately
         // instead of animating them up from zero; every later set resizes from the current
         // heights. Scrolling mode keeps the original grow-in behavior.
-        if (layoutMode == LAYOUT_MODE_FULL && drawnAmplitudes.isEmpty()) {
+        if ((layoutMode == LAYOUT_MODE_FULL && previousDrawn.isEmpty()) || normalizedData.isEmpty()) {
             animStartAmplitudes = normalizedData.copyOf()
             drawnAmplitudes = normalizedData.copyOf()
+            settleLayoutCount()
             invalidate()
             return
         }
 
-        // Align start array to new data length, padding with zeros when growing
-        if (animStartAmplitudes.size != normalizedData.size) {
-            animStartAmplitudes = FloatArray(normalizedData.size) { i ->
-                if (i < drawnAmplitudes.size) drawnAmplitudes[i] else 0f
-            }
-            drawnAmplitudes = animStartAmplitudes.copyOf()
-        } else {
-            for (i in normalizedData.indices) animStartAmplitudes[i] = drawnAmplitudes[i]
-        }
+        // Work on arrays long enough for both the old and the new bars. Surplus old bars
+        // shrink toward zero and fade out instead of being clipped, and new bars grow from zero.
+        val size = maxOf(previousDrawn.size, normalizedData.size)
+        val startHeights = FloatArray(size) { i -> if (i < previousDrawn.size) previousDrawn[i] else 0f }
+        val targetHeights = FloatArray(size) { i -> if (i < normalizedData.size) normalizedData[i] else 0f }
+        val drawn = startHeights.copyOf()
+
+        animStartAmplitudes = startHeights
+        drawnAmplitudes = drawn
+
+        // With nothing on screen yet there is no geometry to glide from, so adopt the final one.
+        layoutCountFrom = if (previousDrawn.isEmpty()) normalizedData.size.toFloat() else previousCount
+        layoutCountT = 0f
+        fadeInFromIndex = if (previousDrawn.size < normalizedData.size) previousDrawn.size else Int.MAX_VALUE
+        fadeOutFromIndex = if (previousDrawn.size > normalizedData.size) normalizedData.size else Int.MAX_VALUE
 
         barAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = BAR_ANIM_DURATION_MS
-            interpolator = DecelerateInterpolator(BAR_ANIM_DECELERATE)
+            interpolator = SMOOTH_INTERPOLATOR
+            var canceled = false
             addUpdateListener { anim ->
                 val t = anim.animatedValue as Float
-                for (i in normalizedData.indices) {
-                    drawnAmplitudes[i] = animStartAmplitudes[i] + (normalizedData[i] - animStartAmplitudes[i]) * t
+                layoutCountT = t
+                for (i in 0 until size) {
+                    drawn[i] = startHeights[i] + (targetHeights[i] - startHeights[i]) * t
                 }
                 invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    canceled = true
+                }
+
                 override fun onAnimationEnd(animation: Animator) {
-                    // Snap to exact target values to eliminate any floating-point drift
-                    for (i in normalizedData.indices) drawnAmplitudes[i] = normalizedData[i]
+                    // A canceled animator must leave the in-flight state untouched so the
+                    // animator that replaces it continues from exactly what is on screen.
+                    if (canceled) return
+                    // Snap to exact target values and drop the surplus bars of a longer old track.
+                    drawnAmplitudes = normalizedData.copyOf()
+                    animStartAmplitudes = normalizedData.copyOf()
+                    settleLayoutCount()
+                    invalidate()
                 }
             })
             start()
@@ -1812,6 +1874,7 @@ class WaveformSeekbar @JvmOverloads constructor(
             amplitudes = FloatArray(0)
             drawnAmplitudes = FloatArray(0)
             animStartAmplitudes = FloatArray(0)
+            settleLayoutCount()
             progressMs = 0L
             animatedProgressMs = 0L
             durationMs = newDurationMs
@@ -1822,14 +1885,14 @@ class WaveformSeekbar @JvmOverloads constructor(
         // Snapshot the current pivot index so the closure is self-contained even if the
         // outer state changes before the animation ends.
         val pivotFraction = progressMs.toFloat() / durationMs.toFloat()
-        val pivot = (pivotFraction * drawnAmplitudes.size).toInt().coerceIn(0, drawnAmplitudes.size)
+        val pivot = (pivotFraction * layoutBarCount()).toInt().coerceIn(0, drawnAmplitudes.size)
 
         leftFadePivotIndex = pivot
         leftFadeProgress = 0f
 
         leftFadeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = LEFT_FADE_DURATION_MS
-            interpolator = DecelerateInterpolator()
+            interpolator = SMOOTH_INTERPOLATOR
             addUpdateListener { anim ->
                 leftFadeProgress = anim.animatedValue as Float
                 invalidate()
@@ -1864,7 +1927,7 @@ class WaveformSeekbar @JvmOverloads constructor(
                     // if the pivot index (integer) does not perfectly align with the floating-point
                     // animated scroll offset.
                     val exactScrollBars = if (durationMs > 0L) {
-                        animatedProgressMs.toFloat() / durationMs.toFloat() * drawnAmplitudes.size
+                        animatedProgressMs.toFloat() / durationMs.toFloat() * layoutBarCount()
                     } else 0f
                     val pivot = exactScrollBars.toInt().coerceIn(0, drawnAmplitudes.size)
                     val residualFrac = (exactScrollBars - pivot).coerceAtLeast(0f)
@@ -1888,6 +1951,7 @@ class WaveformSeekbar @JvmOverloads constructor(
                     amplitudes = remaining.copyOf()
                     drawnAmplitudes = remaining
                     animStartAmplitudes = remaining.copyOf()
+                    settleLayoutCount()
 
                     progressMs = residualProgressMs
                     animatedProgressMs = residualProgressMs
@@ -1926,6 +1990,7 @@ class WaveformSeekbar @JvmOverloads constructor(
         amplitudes = FloatArray(0)
         drawnAmplitudes = FloatArray(0)
         animStartAmplitudes = FloatArray(0)
+        settleLayoutCount()
         pendingAmplitudesData = null
         progressMs = 0L
         animatedProgressMs = 0L
@@ -2168,7 +2233,7 @@ class WaveformSeekbar @JvmOverloads constructor(
 
         // Animation durations in milliseconds
         private const val COLOR_TRANSITION_DURATION_MS = 300L
-        private const val BAR_ANIM_DURATION_MS = 700L
+        private const val BAR_ANIM_DURATION_MS = 500L
         private const val PROGRESS_ANIM_DURATION_MS = 520L
 
         /** Duration of the label scale animation triggered by drag start and drag end. */
@@ -2189,8 +2254,11 @@ class WaveformSeekbar @JvmOverloads constructor(
         /** Units (pixels per interval) used when computing fling velocity from the tracker. */
         private const val FLING_VELOCITY_UNITS = 1000
 
-        /** Deceleration exponent passed to [DecelerateInterpolator] for bar height animation. */
-        private const val BAR_ANIM_DECELERATE = 3f
+        /**
+         * Ease-in-out curve (Material "emphasized" style) shared by the data-swap animations; it
+         * starts and ends gently, so retargeting new data never reads as a sudden kick.
+         */
+        private val SMOOTH_INTERPOLATOR = PathInterpolator(0.4f, 0f, 0.2f, 1f)
 
         /** Horizontal padding factor applied to [labelPaddingPx] to compute pill side inset. */
         private const val PILL_H_PAD_FACTOR = 0.72f
