@@ -90,12 +90,18 @@ class VisualizerMenu : MediaBottomDialogFragment() {
                     menuItems = listOf(
                             PopupMenuItem(title = R.string.bars, icon = R.drawable.ic_equalizer_16dp),
                             PopupMenuItem(title = R.string.wave, icon = R.drawable.ic_waves),
-                            PopupMenuItem(title = R.string.blocks, icon = R.drawable.ic_blocks_16dp)
+                            PopupMenuItem(title = R.string.blocks, icon = R.drawable.ic_blocks_16dp),
+                            PopupMenuItem(title = R.string.mirror, icon = R.drawable.ic_mirror_16dp),
+                            PopupMenuItem(title = R.string.dots, icon = R.drawable.ic_dots_16dp),
+                            PopupMenuItem(title = R.string.tracers, icon = R.drawable.ic_tracers_16dp)
                     ),
                     onMenuItemClick = {
                         val type = when (it) {
                             R.string.wave -> VisualizerPreferences.TYPE_WAVE
                             R.string.blocks -> VisualizerPreferences.TYPE_BLOCKS
+                            R.string.mirror -> VisualizerPreferences.TYPE_MIRROR
+                            R.string.dots -> VisualizerPreferences.TYPE_DOTS
+                            R.string.tracers -> VisualizerPreferences.TYPE_TRACERS
                             else -> VisualizerPreferences.TYPE_BARS
                         }
 
@@ -118,6 +124,9 @@ class VisualizerMenu : MediaBottomDialogFragment() {
         return when (type) {
             VisualizerPreferences.TYPE_WAVE -> R.string.wave
             VisualizerPreferences.TYPE_BLOCKS -> R.string.blocks
+            VisualizerPreferences.TYPE_MIRROR -> R.string.mirror
+            VisualizerPreferences.TYPE_DOTS -> R.string.dots
+            VisualizerPreferences.TYPE_TRACERS -> R.string.tracers
             else -> R.string.bars
         }
     }

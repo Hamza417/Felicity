@@ -16,6 +16,9 @@ import androidx.core.graphics.ColorUtils
 import app.simple.felicity.decoration.R
 import app.simple.felicity.decorations.views.FelicityVisualizer.Companion.HIT_DECAY
 import app.simple.felicity.decorations.views.FelicityVisualizer.Companion.PEAK_HOLD_FRAMES
+import app.simple.felicity.decorations.views.FelicityVisualizer.Companion.WAVE_ECHO_FALL
+import app.simple.felicity.decorations.views.FelicityVisualizer.Companion.WAVE_FALL
+import app.simple.felicity.decorations.views.FelicityVisualizer.Companion.WAVE_RISE
 import app.simple.felicity.decorations.views.FelicityVisualizer.Companion.WAVE_ZONE_COLORS
 import app.simple.felicity.decorations.views.FelicityVisualizer.Companion.ZONE_COLORS
 import app.simple.felicity.manager.SharedPreferences.registerListener
@@ -34,12 +37,14 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 /**
- * A custom audio spectrum visualizer with three rendering modes: vertical frequency bars
- * ([VisualizerMode.BARS]), a fluid water-wave fill ([VisualizerMode.WAVE]), and a retro
- * stack of rectangular blocks ([VisualizerMode.BLOCKS]), combined with four growth directions
- * ([VisualizerDirection]).
+ * A custom audio spectrum visualizer with six rendering modes: vertical frequency bars
+ * ([VisualizerMode.BARS]), a fluid water-wave fill ([VisualizerMode.WAVE]), a retro
+ * stack of rectangular blocks ([VisualizerMode.BLOCKS]), mirrored capsules
+ * ([VisualizerMode.MIRROR]), an LED dot matrix ([VisualizerMode.DOTS]), and shooting bars
+ * ([VisualizerMode.TRACERS]), combined with four growth directions ([VisualizerDirection]).
  *
  * Audio data arrives through a lock-free twin-buffer pair. [bufferA] and [bufferB] are
  * pre-allocated on this class, and [isBufferAFront] is an [AtomicBoolean] that tracks which
@@ -84,7 +89,23 @@ class FelicityVisualizer @JvmOverloads constructor(
         WAVE,
 
         /** Columns of discrete stacked square blocks, like the spectrum displays of old low-resolution devices. */
-        BLOCKS
+        BLOCKS,
+
+        /**
+         * Rounded capsules that grow outward in both directions from the center line, with a
+         * floating bubble above each tip. The direction only picks the orientation of the capsules.
+         */
+        MIRROR,
+
+        /** A glowing LED matrix of round dots, where lit dots follow the spectrum and leave a fading trail of shrinking dots behind. */
+        DOTS,
+
+        /**
+         * Bars shot from the anchor edge in every lane, like reverse piano tiles. Thin short
+         * tracers stream out continuously while a band is active, and each band hit fires a
+         * longer, wider, colored tracer that fades out as it flies toward its target point.
+         */
+        TRACERS
     }
 
     /**
@@ -291,6 +312,64 @@ class FelicityVisualizer @JvmOverloads constructor(
     /** Reusable [Path] for rendering both the primary and secondary wave shapes. */
     private val wavePathBuffer = Path()
 
+    /** Smoothed, eased height of the front wave per band in the range [0..1]. */
+    private val waveHeights = FloatArray(BAND_COUNT)
+
+    /** Height of the trailing echo wave per band; it rises with [waveHeights] and sinks slowly. */
+    private val waveEcho = FloatArray(BAND_COUNT)
+
+    /** Scratch buffer for blurring [currentBands] across neighboring bands. */
+    private val waveScratch = FloatArray(BAND_COUNT)
+
+    /** Reusable wave coordinates: band centers along the band axis, and the front and echo edges along the growth axis. */
+    private val waveAxis = FloatArray(BAND_COUNT)
+    private val waveFrontEdge = FloatArray(BAND_COUNT)
+    private val waveEchoEdge = FloatArray(BAND_COUNT)
+
+    /** Gap between each band's target and its current value this frame; large values mean the band was just hit. */
+    private val bandGaps = FloatArray(BAND_COUNT)
+
+    /** Glow of every dot in [VisualizerMode.DOTS], band-major. A lit dot is 1 and a dot the bar left behind fades toward 0. */
+    private var dotTrail = FloatArray(0)
+
+    /** Paint for [VisualizerMode.TRACERS]; it carries the accent gradient, or a per-tracer color with spectrum colors on. */
+    private val tracerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    private val tracerRandom = Random(TRACER_SEED)
+
+    /** Whether each pooled tracer is in flight. */
+    private val tracerAlive = BooleanArray(TRACER_POOL_SIZE)
+
+    /** Whether each pooled tracer was fired by a band hit rather than by steady activity. */
+    private val tracerIsHit = BooleanArray(TRACER_POOL_SIZE)
+
+    /** Lane (band index) of each pooled tracer. */
+    private val tracerLane = IntArray(TRACER_POOL_SIZE)
+
+    /** Leading-edge distance from the anchor edge of each tracer, as a fraction of the render length. */
+    private val tracerHead = FloatArray(TRACER_POOL_SIZE)
+
+    /** Body length of each tracer as a fraction of the render length. */
+    private val tracerLength = FloatArray(TRACER_POOL_SIZE)
+
+    /** Distance the leading edge moves per frame, as a fraction of the render length. */
+    private val tracerSpeed = FloatArray(TRACER_POOL_SIZE)
+
+    /** Leading-edge distance at which each tracer has faded out completely, as a fraction of the render length. */
+    private val tracerTarget = FloatArray(TRACER_POOL_SIZE)
+
+    /** Fractional number of steady tracers owed to each lane, accumulated from its band magnitude. */
+    private val tracerCredit = FloatArray(BAND_COUNT)
+
+    /** Frames left before a lane may fire another hit tracer. */
+    private val tracerCooldown = FloatArray(BAND_COUNT)
+
+    /** Timestamp of the previous tracer frame, or 0 before the first one. */
+    private var tracerLastFrameNanos = 0L
+
+    /** Slot where the next free-tracer search starts. */
+    private var tracerCursor = 0
+
     /**
      * Maximum bar or wave render length expressed as a fraction of the view's primary
      * growth dimension, in the range [0.0..1.0]. The primary dimension is the height for
@@ -316,6 +395,9 @@ class FelicityVisualizer @JvmOverloads constructor(
                 mode = when (getInt(R.styleable.FelicityVisualizer_vizMode, 0)) {
                     1 -> VisualizerMode.WAVE
                     2 -> VisualizerMode.BLOCKS
+                    3 -> VisualizerMode.MIRROR
+                    4 -> VisualizerMode.DOTS
+                    5 -> VisualizerMode.TRACERS
                     else -> VisualizerMode.BARS
                 }
                 direction = when (getInt(R.styleable.FelicityVisualizer_vizDirection, 0)) {
@@ -493,6 +575,7 @@ class FelicityVisualizer @JvmOverloads constructor(
             val speed = if (target > current) RISE_SPEED else FALL_SPEED
             val next = (current + (target - current) * speed).coerceIn(0f, 1f)
             currentBands[i] = next
+            bandGaps[i] = target - current
             if (abs(next - current) > IDLE_THRESHOLD) stillMoving = true
 
             if (spectrumColorsEnabled) {
@@ -511,6 +594,9 @@ class FelicityVisualizer @JvmOverloads constructor(
             VisualizerMode.BARS -> drawBars(canvas, stillMoving)
             VisualizerMode.WAVE -> drawWave(canvas, stillMoving)
             VisualizerMode.BLOCKS -> drawBlocks(canvas, stillMoving)
+            VisualizerMode.MIRROR -> drawMirror(canvas, stillMoving)
+            VisualizerMode.DOTS -> drawDots(canvas, stillMoving)
+            VisualizerMode.TRACERS -> drawTracers(canvas, stillMoving)
         }
 
         if (stillMoving) {
@@ -771,6 +857,279 @@ class FelicityVisualizer @JvmOverloads constructor(
     }
 
     /**
+     * Renders the mirrored capsule visualization. Each band is a rounded capsule that grows
+     * outward from the center line in both directions, and a small bubble floats above each tip
+     * following the peak. Vertical directions give vertical capsules centered in the height,
+     * horizontal directions give horizontal capsules centered in the width.
+     *
+     * @param canvas        Canvas to draw into.
+     * @param initialMoving Whether any band was already considered animating before this call.
+     * @return `true` if any element is still animating.
+     */
+    private fun drawMirror(canvas: Canvas, initialMoving: Boolean): Boolean {
+        val isHorizontal = direction == VisualizerDirection.LEFT_TO_RIGHT ||
+                direction == VisualizerDirection.RIGHT_TO_LEFT
+
+        val slotDim = (if (isHorizontal) height else width).toFloat() / BAND_COUNT
+        val primary = (if (isHorizontal) width else height).toFloat()
+        val center = primary / 2f
+        val thickness = slotDim * (1f - MIRROR_GAP_FRACTION)
+        val radius = thickness / 2f
+        val bubbleRadius = radius * MIRROR_BUBBLE_SCALE
+
+        // Leave room above the longest capsule for its bubble.
+        val maxHalf = (primary * maxRenderHeightFraction.coerceIn(0f, 1f) / 2f - thickness * MIRROR_BUBBLE_OFFSET - bubbleRadius)
+            .coerceAtLeast(radius)
+        var stillMoving = initialMoving
+        if (spectrumColorsEnabled) spectrumPaint.shader = null
+
+        for (i in 0 until BAND_COUNT) {
+            val next = currentBands[i]
+            val slotOffset = i * slotDim + (slotDim - thickness) / 2f
+            val halfLen = (next * maxHalf).coerceAtLeast(radius)
+
+            if (isHorizontal) {
+                drawRect.set(center - halfLen, slotOffset, center + halfLen, slotOffset + thickness)
+            } else {
+                drawRect.set(slotOffset, center - halfLen, slotOffset + thickness, center + halfLen)
+            }
+            if (barsEnabled) canvas.drawRoundRect(drawRect, radius, radius, bandPaint(i))
+
+            if (updatePeak(i, next)) stillMoving = true
+            if (peakBands[i] > 0.02f) {
+                val offset = (peakBands[i] * maxHalf).coerceAtLeast(radius) + thickness * MIRROR_BUBBLE_OFFSET + bubbleRadius
+                val cross = slotOffset + radius
+                val paint = peakPaint(i)
+                if (isHorizontal) {
+                    canvas.drawCircle(center - offset, cross, bubbleRadius, paint)
+                    canvas.drawCircle(center + offset, cross, bubbleRadius, paint)
+                } else {
+                    canvas.drawCircle(cross, center - offset, bubbleRadius, paint)
+                    canvas.drawCircle(cross, center + offset, bubbleRadius, paint)
+                }
+            }
+        }
+
+        return stillMoving
+    }
+
+    /**
+     * Renders the LED dot-matrix visualization. Every band is a column of round dots stacked from
+     * the anchor edge. Lit dots follow the band magnitude, a floating dot marks the peak, and the
+     * dots the bar has left fade out and shrink away, and relight if the bar rises over them again. All geometry adapts to the active [direction].
+     *
+     * @param canvas        Canvas to draw into.
+     * @param initialMoving Whether any band was already considered animating before this call.
+     * @return `true` if any element is still animating.
+     */
+    private fun drawDots(canvas: Canvas, initialMoving: Boolean): Boolean {
+        val isHorizontal = direction == VisualizerDirection.LEFT_TO_RIGHT ||
+                direction == VisualizerDirection.RIGHT_TO_LEFT
+
+        val slotDim = (if (isHorizontal) height else width).toFloat() / BAND_COUNT
+        val maxLength = (if (isHorizontal) width else height) * maxRenderHeightFraction.coerceIn(0f, 1f)
+        val rowCount = (maxLength / slotDim).toInt()
+        val dotRadius = slotDim * (1f - DOT_GAP_FRACTION) / 2f
+        if (rowCount < 1 || dotRadius <= 0f) return initialMoving
+
+        val viewBottom = height.toFloat()
+        val viewRight = width.toFloat()
+        var stillMoving = initialMoving
+        if (spectrumColorsEnabled) spectrumPaint.shader = null
+
+        if (dotTrail.size != BAND_COUNT * rowCount) dotTrail = FloatArray(BAND_COUNT * rowCount)
+
+        for (i in 0 until BAND_COUNT) {
+            val next = currentBands[i]
+            val cross = (i + 0.5f) * slotDim
+            val litCount = ceil(next * rowCount).toInt().coerceIn(1, rowCount)
+
+            if (updatePeak(i, next)) stillMoving = true
+            val peakRow = ceil(peakBands[i] * rowCount).toInt().coerceIn(0, rowCount)
+
+            for (row in 0 until rowCount) {
+                val isLit = row < litCount
+                val isPeak = row == peakRow - 1 && peakRow > litCount
+                val trailIndex = i * rowCount + row
+                if (isLit && !barsEnabled) continue
+
+                val along = (row + 0.5f) * slotDim
+                val x: Float
+                val y: Float
+                when (direction) {
+                    VisualizerDirection.BOTTOM_TO_TOP -> {
+                        x = cross; y = viewBottom - along
+                    }
+                    VisualizerDirection.TOP_TO_BOTTOM -> {
+                        x = cross; y = along
+                    }
+                    VisualizerDirection.LEFT_TO_RIGHT -> {
+                        x = along; y = cross
+                    }
+                    VisualizerDirection.RIGHT_TO_LEFT -> {
+                        x = viewRight - along; y = cross
+                    }
+                }
+
+                when {
+                    isLit -> {
+                        dotTrail[trailIndex] = 1f
+                        canvas.drawCircle(x, y, dotRadius, bandPaint(i))
+                    }
+                    isPeak -> {
+                        dotTrail[trailIndex] = 1f
+                        canvas.drawCircle(x, y, dotRadius, peakPaint(i))
+                    }
+                    dotTrail[trailIndex] > DOT_TRAIL_IDLE -> {
+                        // A dot the bar has left fades and shrinks until it disappears, and relights when the bar returns.
+                        val trail = dotTrail[trailIndex] * DOT_TRAIL_DECAY
+                        dotTrail[trailIndex] = trail
+                        stillMoving = true
+
+                        // The paint is shared, so the alpha is restored right after the dim dot.
+                        val paint = bandPaint(i)
+                        val alpha = paint.alpha
+                        paint.alpha = (alpha * DOT_GHOST_ALPHA * trail).toInt()
+                        canvas.drawCircle(x, y, dotRadius * (DOT_GHOST_SCALE + (1f - DOT_GHOST_SCALE) * trail), paint)
+                        paint.alpha = alpha
+                    }
+                    else -> dotTrail[trailIndex] = 0f
+                }
+            }
+        }
+
+        return stillMoving
+    }
+
+    /**
+     * Renders the shooting-bar visualization. Every band is a lane that fires tracers from the
+     * anchor edge. While a band is active it streams thin, short tracers at a rate that follows
+     * its magnitude. When the band jumps, it fires one long, wide, colored tracer that flies
+     * faster. Each tracer fades out as it nears its target point, which follows the band magnitude
+     * at the time it was fired. All geometry adapts to the active [direction].
+     *
+     * @param canvas        Canvas to draw into.
+     * @param initialMoving Whether any band was already considered animating before this call.
+     * @return `true` if any element is still animating.
+     */
+    private fun drawTracers(canvas: Canvas, initialMoving: Boolean): Boolean {
+        val isHorizontal = direction == VisualizerDirection.LEFT_TO_RIGHT ||
+                direction == VisualizerDirection.RIGHT_TO_LEFT
+
+        val slotDim = (if (isHorizontal) height else width).toFloat() / BAND_COUNT
+        val maxLength = (if (isHorizontal) width else height) * maxRenderHeightFraction.coerceIn(0f, 1f)
+        if (slotDim <= 0f || maxLength <= 0f) return initialMoving
+
+        // Tracer motion is timed in 60 fps frames, so it flies at the same speed on 90 and 120 Hz screens.
+        val now = System.nanoTime()
+        val step = if (tracerLastFrameNanos == 0L) 1f else ((now - tracerLastFrameNanos) / FRAME_NANOS).coerceIn(0.25f, 3f)
+        tracerLastFrameNanos = now
+
+        for (i in 0 until BAND_COUNT) {
+            val level = currentBands[i]
+            if (tracerCooldown[i] > 0f) tracerCooldown[i] -= step
+            if (bandGaps[i] > TRACER_HIT_GAP && tracerCooldown[i] <= 0f) {
+                spawnTracer(i, true, level)
+                tracerCooldown[i] = TRACER_HIT_COOLDOWN
+            }
+
+            if (level > TRACER_MIN_LEVEL) {
+                tracerCredit[i] += level * TRACER_RATE * step
+                while (tracerCredit[i] >= 1f) {
+                    tracerCredit[i] -= 1f
+                    spawnTracer(i, false, level)
+                }
+            } else {
+                tracerCredit[i] = 0f
+            }
+        }
+
+        val thinWidth = slotDim * TRACER_THIN_FRACTION
+        val wideWidth = slotDim * (1f - BAR_GAP_FRACTION)
+        val viewBottom = height.toFloat()
+        val viewRight = width.toFloat()
+        tracerPaint.shader = if (spectrumColorsEnabled) null else gradient
+        var anyAlive = false
+
+        // Thin tracers first so the wide hit tracers always sit on top of them.
+        for (pass in 0..1) {
+            val drawingHits = pass == 1
+            val barWidth = if (drawingHits) wideWidth else thinWidth
+            val cornerRadius = (cornerRadiusFraction * barWidth).coerceIn(0f, barWidth / 2f)
+
+            for (t in 0 until TRACER_POOL_SIZE) {
+                if (!tracerAlive[t] || tracerIsHit[t] != drawingHits) continue
+
+                tracerHead[t] += tracerSpeed[t] * step
+                val progress = tracerHead[t] / tracerTarget[t]
+                if (progress >= 1f) {
+                    tracerAlive[t] = false
+                    continue
+                }
+                anyAlive = true
+
+                val lane = tracerLane[t]
+                val fade = (1f - progress).pow(if (drawingHits) TRACER_HIT_FADE else TRACER_THIN_FADE)
+                val alpha = (fade * (if (drawingHits) 255f else TRACER_THIN_ALPHA)).toInt().coerceIn(0, 255)
+                val baseColor = when {
+                    !spectrumColorsEnabled -> Color.WHITE
+                    drawingHits -> zoneBandColors[lane]
+                    else -> baseBandColors[lane]
+                }
+                tracerPaint.color = ColorUtils.setAlphaComponent(baseColor, alpha)
+
+                val headPx = tracerHead[t] * maxLength
+                val tailPx = (headPx - tracerLength[t] * maxLength).coerceAtLeast(0f)
+                val crossStart = lane * slotDim + (slotDim - barWidth) / 2f
+                when (direction) {
+                    VisualizerDirection.BOTTOM_TO_TOP ->
+                        drawRect.set(crossStart, viewBottom - headPx, crossStart + barWidth, viewBottom - tailPx)
+                    VisualizerDirection.TOP_TO_BOTTOM ->
+                        drawRect.set(crossStart, tailPx, crossStart + barWidth, headPx)
+                    VisualizerDirection.LEFT_TO_RIGHT ->
+                        drawRect.set(tailPx, crossStart, headPx, crossStart + barWidth)
+                    VisualizerDirection.RIGHT_TO_LEFT ->
+                        drawRect.set(viewRight - headPx, crossStart, viewRight - tailPx, crossStart + barWidth)
+                }
+                canvas.drawRoundRect(drawRect, cornerRadius, cornerRadius, tracerPaint)
+            }
+        }
+
+        return anyAlive || initialMoving
+    }
+
+    /**
+     * Fires a tracer in [lane] if the pool has a free slot.
+     *
+     * @param lane  Band index the tracer flies along.
+     * @param isHit `true` for the long, wide, colored tracer fired by a band jump.
+     * @param level Current magnitude of the band, which sets how far the tracer flies.
+     */
+    private fun spawnTracer(lane: Int, isHit: Boolean, level: Float) {
+        for (step in 0 until TRACER_POOL_SIZE) {
+            val slot = (tracerCursor + step) % TRACER_POOL_SIZE
+            if (tracerAlive[slot]) continue
+
+            tracerAlive[slot] = true
+            tracerIsHit[slot] = isHit
+            tracerLane[slot] = lane
+            tracerHead[slot] = 0f
+            if (isHit) {
+                tracerLength[slot] = TRACER_HIT_LENGTH + tracerRandom.nextFloat() * TRACER_HIT_LENGTH_JITTER
+                tracerSpeed[slot] = TRACER_HIT_SPEED
+                tracerTarget[slot] = (level * TRACER_HIT_REACH + TRACER_HIT_REACH_BONUS).coerceAtMost(1f)
+            } else {
+                tracerLength[slot] = TRACER_THIN_LENGTH + tracerRandom.nextFloat() * TRACER_THIN_LENGTH_JITTER
+                tracerSpeed[slot] = TRACER_THIN_SPEED + tracerRandom.nextFloat() * TRACER_THIN_SPEED_JITTER
+                tracerTarget[slot] = (level * (TRACER_THIN_REACH_MIN + tracerRandom.nextFloat() * (TRACER_THIN_REACH_MAX - TRACER_THIN_REACH_MIN)))
+                    .coerceIn(TRACER_MIN_TARGET, 1f)
+            }
+            tracerCursor = (slot + 1) % TRACER_POOL_SIZE
+            return
+        }
+    }
+
+    /**
      * Returns the paint used to fill the bar or block of [band]. With [spectrumColorsEnabled]
      * this is [spectrumPaint] set to the band's current color, otherwise the shared [barPaint].
      */
@@ -806,9 +1165,10 @@ class FelicityVisualizer @JvmOverloads constructor(
     /**
      * Renders the fluid wave visualization using two stacked filled paths.
      *
-     * A primary wave is drawn at full opacity and a secondary wave at
-     * [WAVE_SECONDARY_SCALE] amplitude with reduced opacity, creating a layered
-     * water-depth effect. Both waves adapt to the active [direction].
+     * The front wave follows the spectrum but is smoothed across neighboring bands and eased over
+     * time, so it flows like liquid instead of twitching band by band. Behind it, a translucent
+     * echo wave rises with the front wave but sinks much slower, leaving a soft trail of the
+     * recent loudness. Both waves adapt to the active [direction].
      *
      * @param canvas        Canvas to draw into.
      * @param initialMoving Whether any band was already considered animating before this call.
@@ -817,67 +1177,81 @@ class FelicityVisualizer @JvmOverloads constructor(
     private fun drawWave(canvas: Canvas, initialMoving: Boolean): Boolean {
         val viewBottom = height.toFloat()
         val viewRight = width.toFloat()
+        val stillMoving = updateWaveHeights() || initialMoving
 
         applyWavePaints()
-        val primaryPaint = if (spectrumColorsEnabled) spectrumPaint else barPaint
-        val secondaryPaint = if (spectrumColorsEnabled) spectrumSecondaryPaint else secondaryWavePaint
+        val frontPaint = if (spectrumColorsEnabled) spectrumPaint else barPaint
+        val echoPaint = if (spectrumColorsEnabled) spectrumSecondaryPaint else secondaryWavePaint
 
+        val fraction = maxRenderHeightFraction.coerceIn(0f, 1f)
         when (direction) {
-            VisualizerDirection.BOTTOM_TO_TOP -> {
-                val maxH = height * maxRenderHeightFraction.coerceIn(0f, 1f)
+            VisualizerDirection.BOTTOM_TO_TOP, VisualizerDirection.TOP_TO_BOTTOM -> {
+                val fromBottom = direction == VisualizerDirection.BOTTOM_TO_TOP
+                val anchor = if (fromBottom) viewBottom else 0f
+                val sign = if (fromBottom) -1f else 1f
+                val maxH = height * fraction
                 val slotW = viewRight / BAND_COUNT
-                val bx = FloatArray(BAND_COUNT) { i -> (i + 0.5f) * slotW }
-                val by = FloatArray(BAND_COUNT) { i -> viewBottom - currentBands[i] * maxH }
-                val byS = FloatArray(BAND_COUNT) { i -> viewBottom - currentBands[i] * maxH * WAVE_SECONDARY_SCALE }
-                buildWavePath(wavePathBuffer, bx, by, viewBottom)
-                canvas.drawPath(wavePathBuffer, primaryPaint)
-                buildWavePath(wavePathBuffer, bx, byS, viewBottom)
-                canvas.drawPath(wavePathBuffer, secondaryPaint)
+                for (i in 0 until BAND_COUNT) {
+                    waveAxis[i] = (i + 0.5f) * slotW
+                    waveFrontEdge[i] = anchor + sign * waveHeights[i] * maxH
+                    waveEchoEdge[i] = anchor + sign * waveEcho[i] * maxH
+                }
+                buildWavePath(wavePathBuffer, waveAxis, waveEchoEdge, anchor)
+                canvas.drawPath(wavePathBuffer, echoPaint)
+                buildWavePath(wavePathBuffer, waveAxis, waveFrontEdge, anchor)
+                canvas.drawPath(wavePathBuffer, frontPaint)
             }
-            VisualizerDirection.TOP_TO_BOTTOM -> {
-                val maxH = height * maxRenderHeightFraction.coerceIn(0f, 1f)
-                val slotW = viewRight / BAND_COUNT
-                val bx = FloatArray(BAND_COUNT) { i -> (i + 0.5f) * slotW }
-                // The wave grows downward from the top, so the anchor stays at y = 0.
-                val by = FloatArray(BAND_COUNT) { i -> currentBands[i] * maxH }
-                val byS = FloatArray(BAND_COUNT) { i -> currentBands[i] * maxH * WAVE_SECONDARY_SCALE }
-                buildWavePath(wavePathBuffer, bx, by, 0f)
-                canvas.drawPath(wavePathBuffer, primaryPaint)
-                buildWavePath(wavePathBuffer, bx, byS, 0f)
-                canvas.drawPath(wavePathBuffer, secondaryPaint)
-            }
-            VisualizerDirection.LEFT_TO_RIGHT -> {
-                val maxW = width * maxRenderHeightFraction.coerceIn(0f, 1f)
+            else -> {
+                val fromLeft = direction == VisualizerDirection.LEFT_TO_RIGHT
+                val anchor = if (fromLeft) 0f else viewRight
+                val sign = if (fromLeft) 1f else -1f
+                val maxW = width * fraction
                 val slotH = viewBottom / BAND_COUNT
-                val by = FloatArray(BAND_COUNT) { i -> (i + 0.5f) * slotH }
-                val bx = FloatArray(BAND_COUNT) { i -> currentBands[i] * maxW }
-                val bxS = FloatArray(BAND_COUNT) { i -> currentBands[i] * maxW * WAVE_SECONDARY_SCALE }
-                buildWavePathHorizontal(wavePathBuffer, bx, by, 0f, viewBottom)
-                canvas.drawPath(wavePathBuffer, primaryPaint)
-                buildWavePathHorizontal(wavePathBuffer, bxS, by, 0f, viewBottom)
-                canvas.drawPath(wavePathBuffer, secondaryPaint)
-            }
-            VisualizerDirection.RIGHT_TO_LEFT -> {
-                val maxW = width * maxRenderHeightFraction.coerceIn(0f, 1f)
-                val slotH = viewBottom / BAND_COUNT
-                val by = FloatArray(BAND_COUNT) { i -> (i + 0.5f) * slotH }
-                val bx = FloatArray(BAND_COUNT) { i -> viewRight - currentBands[i] * maxW }
-                val bxS = FloatArray(BAND_COUNT) { i -> viewRight - currentBands[i] * maxW * WAVE_SECONDARY_SCALE }
-                buildWavePathHorizontal(wavePathBuffer, bx, by, viewRight, viewBottom)
-                canvas.drawPath(wavePathBuffer, primaryPaint)
-                buildWavePathHorizontal(wavePathBuffer, bxS, by, viewRight, viewBottom)
-                canvas.drawPath(wavePathBuffer, secondaryPaint)
+                for (i in 0 until BAND_COUNT) {
+                    waveAxis[i] = (i + 0.5f) * slotH
+                    waveFrontEdge[i] = anchor + sign * waveHeights[i] * maxW
+                    waveEchoEdge[i] = anchor + sign * waveEcho[i] * maxW
+                }
+                buildWavePathHorizontal(wavePathBuffer, waveEchoEdge, waveAxis, anchor, viewBottom)
+                canvas.drawPath(wavePathBuffer, echoPaint)
+                buildWavePathHorizontal(wavePathBuffer, waveFrontEdge, waveAxis, anchor, viewBottom)
+                canvas.drawPath(wavePathBuffer, frontPaint)
             }
         }
 
-        var stillMoving = initialMoving
-        for (i in 0 until BAND_COUNT) {
-            if (currentBands[i] > IDLE_THRESHOLD) {
-                stillMoving = true
-                break
+        return stillMoving
+    }
+
+    /**
+     * Advances [waveHeights] and [waveEcho] by one frame. The front heights come from
+     * [currentBands] blurred twice with a 1-2-1 kernel, which removes single-band spikes, and are
+     * then eased toward that target at [WAVE_RISE] and [WAVE_FALL]. The echo jumps up with the
+     * front wave and relaxes down at [WAVE_ECHO_FALL].
+     *
+     * @return `true` if any height is still moving.
+     */
+    private fun updateWaveHeights(): Boolean {
+        for (i in 0 until BAND_COUNT) waveScratch[i] = currentBands[i]
+        repeat(WAVE_BLUR_PASSES) {
+            var previous = waveScratch[0]
+            for (i in 0 until BAND_COUNT) {
+                val current = waveScratch[i]
+                val following = waveScratch[min(i + 1, BAND_COUNT - 1)]
+                waveScratch[i] = (previous + 2f * current + following) * 0.25f
+                previous = current
             }
         }
-        return stillMoving
+
+        var moving = false
+        for (i in 0 until BAND_COUNT) {
+            val target = (waveScratch[i] * WAVE_GAIN).coerceAtMost(1f)
+            val height = waveHeights[i]
+            val next = height + (target - height) * if (target > height) WAVE_RISE else WAVE_FALL
+            waveHeights[i] = next
+            waveEcho[i] = if (next > waveEcho[i]) next else waveEcho[i] + (next - waveEcho[i]) * WAVE_ECHO_FALL
+            if (waveEcho[i] > IDLE_THRESHOLD) moving = true
+        }
+        return moving
     }
 
     /**
@@ -982,6 +1356,9 @@ class FelicityVisualizer @JvmOverloads constructor(
         mode = when (VisualizerPreferences.getVisualizerType()) {
             VisualizerPreferences.TYPE_WAVE -> VisualizerMode.WAVE
             VisualizerPreferences.TYPE_BLOCKS -> VisualizerMode.BLOCKS
+            VisualizerPreferences.TYPE_MIRROR -> VisualizerMode.MIRROR
+            VisualizerPreferences.TYPE_DOTS -> VisualizerMode.DOTS
+            VisualizerPreferences.TYPE_TRACERS -> VisualizerMode.TRACERS
             else -> VisualizerMode.BARS
         }
     }
@@ -1126,6 +1503,30 @@ class FelicityVisualizer @JvmOverloads constructor(
          */
         private const val BLOCK_PITCH_FRACTION = 0.6f
 
+        /** Fraction of each band slot left empty between adjacent capsules in [VisualizerMode.MIRROR]. */
+        private const val MIRROR_GAP_FRACTION = 0.35f
+
+        /** Radius of the floating peak bubble in [VisualizerMode.MIRROR] relative to the capsule radius. */
+        private const val MIRROR_BUBBLE_SCALE = 0.8f
+
+        /** Gap between a capsule tip and its peak bubble in [VisualizerMode.MIRROR], in capsule widths. */
+        private const val MIRROR_BUBBLE_OFFSET = 0.5f
+
+        /** Fraction of each band slot left empty between adjacent dots in [VisualizerMode.DOTS]. */
+        private const val DOT_GAP_FRACTION = 0.3f
+
+        /** Opacity multiplier of a freshly left dot in [VisualizerMode.DOTS], before it fades away. */
+        private const val DOT_GHOST_ALPHA = 0.4f
+
+        /** Radius multiplier a left-behind dot shrinks to in [VisualizerMode.DOTS] as it fades out. */
+        private const val DOT_GHOST_SCALE = 0.45f
+
+        /** Per-frame multiplier of a left-behind dot's glow in [VisualizerMode.DOTS]. */
+        private const val DOT_TRAIL_DECAY = 0.92f
+
+        /** Glow below which a left-behind dot in [VisualizerMode.DOTS] is gone. */
+        private const val DOT_TRAIL_IDLE = 0.03f
+
         /** Lerp factor per frame when a bar is rising toward a louder target. */
         private const val RISE_SPEED = 0.25f
 
@@ -1172,9 +1573,80 @@ class FelicityVisualizer @JvmOverloads constructor(
          */
         const val CORNER_RADIUS_FACTOR = 1.5f
 
-        /**
-         * Amplitude scale factor for the secondary (depth) wave layer in [VisualizerMode.WAVE].
-         */
-        const val WAVE_SECONDARY_SCALE = 0.6f
+        /** Number of 1-2-1 blur passes that spread each band over its neighbors in [VisualizerMode.WAVE]. */
+        private const val WAVE_BLUR_PASSES = 2
+
+        /** Gain that restores the height lost to blurring, so the wave still reaches the top on loud peaks. */
+        private const val WAVE_GAIN = 1.2f
+
+        /** Fraction of the gap the wave closes per frame while rising. */
+        private const val WAVE_RISE = 0.22f
+
+        /** Fraction of the gap the wave closes per frame while falling. */
+        private const val WAVE_FALL = 0.12f
+
+        /** Fraction of the gap the trailing echo wave closes per frame while sinking. */
+        private const val WAVE_ECHO_FALL = 0.025f
+
+        /** Number of tracers that can be in flight at once in [VisualizerMode.TRACERS]. */
+        private const val TRACER_POOL_SIZE = 800
+
+        /** Duration of one 60 fps frame in nanoseconds, the unit of tracer motion. */
+        private const val FRAME_NANOS = 16_666_667f
+
+        /** Fixed seed so the tracer spread looks the same on every start. */
+        private const val TRACER_SEED = 417L
+
+        /** Band magnitude below which a lane stops streaming steady tracers. */
+        private const val TRACER_MIN_LEVEL = 0.05f
+
+        /** Steady tracers fired per frame by a lane at full magnitude. */
+        private const val TRACER_RATE = 0.15f
+
+        /** Band-to-target gap that counts as a hit and fires a hit tracer. */
+        private const val TRACER_HIT_GAP = 0.1f
+
+        /** Frames a lane waits between hit tracers, so one long jump does not fire a burst. */
+        private const val TRACER_HIT_COOLDOWN = 6f
+
+        /** Fraction of the band slot taken by a thin tracer. */
+        private const val TRACER_THIN_FRACTION = 0.26f
+
+        /** Length of a thin tracer, as a fraction of the render length, plus up to the jitter. */
+        private const val TRACER_THIN_LENGTH = 0.05f
+        private const val TRACER_THIN_LENGTH_JITTER = 0.05f
+
+        /** Per-frame travel of a thin tracer, as a fraction of the render length, plus up to the jitter. */
+        private const val TRACER_THIN_SPEED = 0.021f
+        private const val TRACER_THIN_SPEED_JITTER = 0.006f
+
+        /** Smallest share of the band magnitude that a thin tracer flies to; the rest is random per tracer. */
+        private const val TRACER_THIN_REACH_MIN = 0.8f
+
+        /** Largest share of the band magnitude that a thin tracer flies to; above 1 it overshoots the bar height. */
+        private const val TRACER_THIN_REACH_MAX = 1.25f
+
+        /** Shortest distance a thin tracer flies, as a fraction of the render length. */
+        private const val TRACER_MIN_TARGET = 0.08f
+
+        /** Peak opacity of a thin tracer on the 0 to 255 scale. */
+        private const val TRACER_THIN_ALPHA = 190f
+
+        /** Exponent of the thin tracer fade; higher values fade sooner. */
+        private const val TRACER_THIN_FADE = 1f
+
+        /** Length of a hit tracer, as a fraction of the render length, plus up to the jitter. */
+        private const val TRACER_HIT_LENGTH = 0.2f
+        private const val TRACER_HIT_LENGTH_JITTER = 0.08f
+
+        /** Per-frame travel of a hit tracer, as a fraction of the render length. */
+        private const val TRACER_HIT_SPEED = 0.022f
+
+        /** A hit tracer flies to the band magnitude times this factor, plus the bonus. */
+        private const val TRACER_HIT_REACH = 1.1f
+        private const val TRACER_HIT_REACH_BONUS = 0.3f
+
+        /** Exponent of the hit tracer fade; higher values make it fade out quicker after emitting. */
+        private const val TRACER_HIT_FADE = 1.5f
     }
 }

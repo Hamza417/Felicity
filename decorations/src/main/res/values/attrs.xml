@@ -506,6 +506,9 @@
             <enum name="bars" value="0" />
             <enum name="wave" value="1" />
             <enum name="blocks" value="2" />
+            <enum name="mirror" value="3" />
+            <enum name="dots" value="4" />
+            <enum name="tracers" value="5" />
         </attr>
         <!--
             Controls the direction from which bars and waves emerge.
