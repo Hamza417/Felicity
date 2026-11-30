@@ -196,6 +196,7 @@ class FelicityPager @JvmOverloads constructor(
 
         private const val REMOVAL_ZOOM_OUT_MS = 280L
         private const val REMOVAL_SLIDE_IN_MS = 520L
+        private const val MAX_FRAME_DELTA_MS = 33L
     }
 
     /**
@@ -1445,6 +1446,12 @@ class FelicityPager @JvmOverloads constructor(
     private var animTo = 0f
     private var animFromUser = false
     private var animPosted = false
+
+    /** True for programmatic scrolls that begin at rest, so they ease in instead of lurching. */
+    private var animSoftStart = false
+    private var animLastFrameMs = 0L
+    private var animElapsedMs = 0L
+    private val softStartInterpolator = PathInterpolator(0.25f, 0f, 0f, 1f)
     private val choreographer: Choreographer by lazy { Choreographer.getInstance() }
 
     private val frameCallback = Choreographer.FrameCallback { frameTimeNanos ->
@@ -1465,8 +1472,10 @@ class FelicityPager @JvmOverloads constructor(
      * @param fromUser       `true` when the scroll was initiated by a user gesture.
      */
     private fun smoothScrollTo(targetPx: Float, durationOverrideMs: Long?, fromUser: Boolean) {
-        animFromUser = fromUser
         val clamped = if (canInfiniteScroll()) targetPx else targetPx.coerceIn(0f, maxScrollPx())
+        // Already heading there: restarting would reset the easing curve and cause a visible hitch.
+        if (animating && clamped == animTo) return
+        animFromUser = fromUser
         if (scrollPx == clamped && !animating) {
             dispatchPageSelected(pageForPx(clamped), fromUser)
             dispatchStateChanged(SCROLL_STATE_IDLE)
@@ -1485,6 +1494,8 @@ class FelicityPager @JvmOverloads constructor(
             animTo = clamped
             animDuration = newDuration
             animStartTime = -1L   // latch fresh on next vsync frame
+            // The page is already moving, so keep the punchy curve to preserve its velocity.
+            animSoftStart = false
             // Animation loop is already running — no need to re-queue.
             return
         }
@@ -1493,6 +1504,7 @@ class FelicityPager @JvmOverloads constructor(
         animFrom = scrollPx
         animTo = clamped
         animStartTime = -1L
+        animSoftStart = !fromUser
         animating = true
         queueFrame()
     }
@@ -1525,10 +1537,19 @@ class FelicityPager @JvmOverloads constructor(
             cancelAnimation()
             return
         }
-        if (animStartTime == -1L) animStartTime = nowMs
-        val elapsed = (nowMs - animStartTime).coerceAtLeast(0L)
-        val tRaw = if (animDuration > 0L) (elapsed.toFloat() / animDuration).coerceIn(0f, 1f) else 1f
-        scrollPx = animFrom + (animTo - animFrom) * easeOutCubic(tRaw)
+        if (animStartTime == -1L) {
+            animStartTime = nowMs
+            animLastFrameMs = nowMs
+            animElapsedMs = 0L
+        } else {
+            // Cap each frame's contribution so a main-thread hitch (e.g. from a song change)
+            // delays the animation instead of making it skip ahead abruptly.
+            animElapsedMs += (nowMs - animLastFrameMs).coerceIn(0L, MAX_FRAME_DELTA_MS)
+            animLastFrameMs = nowMs
+        }
+        val tRaw = if (animDuration > 0L) (animElapsedMs.toFloat() / animDuration).coerceIn(0f, 1f) else 1f
+        val eased = if (animSoftStart) softStartInterpolator.getInterpolation(tRaw) else easeOutCubic(tRaw)
+        scrollPx = animFrom + (animTo - animFrom) * eased
         applyTranslations()
         ensurePages()
         dispatchScrolled()
