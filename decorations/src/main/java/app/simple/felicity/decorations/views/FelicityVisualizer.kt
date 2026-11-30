@@ -92,8 +92,8 @@ class FelicityVisualizer @JvmOverloads constructor(
         BLOCKS,
 
         /**
-         * Rounded capsules that grow outward in both directions from the center line, with a
-         * floating bubble above each tip. The direction only picks the orientation of the capsules.
+         * The spectrum mirrored across the band axis, with the highest bands in the middle and the
+         * lowest at both edges, drawn as rounded capsules with a floating bubble above each tip.
          */
         MIRROR,
 
@@ -857,10 +857,11 @@ class FelicityVisualizer @JvmOverloads constructor(
     }
 
     /**
-     * Renders the mirrored capsule visualization. Each band is a rounded capsule that grows
-     * outward from the center line in both directions, and a small bubble floats above each tip
-     * following the peak. Vertical directions give vertical capsules centered in the height,
-     * horizontal directions give horizontal capsules centered in the width.
+     * Renders the mirrored capsule visualization. The spectrum is laid out symmetrically across
+     * the band axis with the highest bands in the middle and the lowest at both edges, so every
+     * band is drawn twice as a rounded capsule. Like the other styles, the capsules grow from the
+     * anchor edge according to [direction], and a small bubble floats above each tip following
+     * the peak.
      *
      * @param canvas        Canvas to draw into.
      * @param initialMoving Whether any band was already considered animating before this call.
@@ -870,47 +871,69 @@ class FelicityVisualizer @JvmOverloads constructor(
         val isHorizontal = direction == VisualizerDirection.LEFT_TO_RIGHT ||
                 direction == VisualizerDirection.RIGHT_TO_LEFT
 
-        val slotDim = (if (isHorizontal) height else width).toFloat() / BAND_COUNT
-        val primary = (if (isHorizontal) width else height).toFloat()
-        val center = primary / 2f
+        val groupSize = BAND_COUNT / MIRROR_LANES_PER_SIDE
+        val laneCount = MIRROR_LANES_PER_SIDE * 2
+        val slotDim = (if (isHorizontal) height else width).toFloat() / laneCount
         val thickness = slotDim * (1f - MIRROR_GAP_FRACTION)
         val radius = thickness / 2f
         val bubbleRadius = radius * MIRROR_BUBBLE_SCALE
+        val bubbleGap = thickness * MIRROR_BUBBLE_OFFSET
 
-        // Leave room above the longest capsule for its bubble.
-        val maxHalf = (primary * maxRenderHeightFraction.coerceIn(0f, 1f) / 2f - thickness * MIRROR_BUBBLE_OFFSET - bubbleRadius)
-            .coerceAtLeast(radius)
+        // Leave room past the longest capsule for its bubble.
+        val primary = (if (isHorizontal) width else height) * maxRenderHeightFraction.coerceIn(0f, 1f)
+        val maxLength = (primary - bubbleGap - bubbleRadius * 2f).coerceAtLeast(thickness)
         var stillMoving = initialMoving
         if (spectrumColorsEnabled) spectrumPaint.shader = null
 
-        for (i in 0 until BAND_COUNT) {
-            val next = currentBands[i]
-            val slotOffset = i * slotDim + (slotDim - thickness) / 2f
-            val halfLen = (next * maxHalf).coerceAtLeast(radius)
+        for (band in 0 until BAND_COUNT) {
+            if (updatePeak(band, currentBands[band])) stillMoving = true
+        }
 
-            if (isHorizontal) {
-                drawRect.set(center - halfLen, slotOffset, center + halfLen, slotOffset + thickness)
-            } else {
-                drawRect.set(slotOffset, center - halfLen, slotOffset + thickness, center + halfLen)
+        for (lane in 0 until laneCount) {
+            val group = if (lane < MIRROR_LANES_PER_SIDE) lane else laneCount - 1 - lane
+            // Each lane represents a group of neighbouring bands, so show its strongest one.
+            var band = group * groupSize
+            for (candidate in band + 1 until band + groupSize) {
+                if (currentBands[candidate] > currentBands[band]) band = candidate
             }
-            if (barsEnabled) canvas.drawRoundRect(drawRect, radius, radius, bandPaint(i))
+            val crossStart = lane * slotDim + (slotDim - thickness) / 2f
 
-            if (updatePeak(i, next)) stillMoving = true
-            if (peakBands[i] > 0.02f) {
-                val offset = (peakBands[i] * maxHalf).coerceAtLeast(radius) + thickness * MIRROR_BUBBLE_OFFSET + bubbleRadius
-                val cross = slotOffset + radius
-                val paint = peakPaint(i)
-                if (isHorizontal) {
-                    canvas.drawCircle(center - offset, cross, bubbleRadius, paint)
-                    canvas.drawCircle(center + offset, cross, bubbleRadius, paint)
-                } else {
-                    canvas.drawCircle(cross, center - offset, bubbleRadius, paint)
-                    canvas.drawCircle(cross, center + offset, bubbleRadius, paint)
-                }
+            var peak = peakBands[band]
+            for (candidate in group * groupSize until (group + 1) * groupSize) {
+                if (peakBands[candidate] > peak) peak = peakBands[candidate]
+            }
+
+            if (barsEnabled) {
+                val length = (currentBands[band] * maxLength).coerceAtLeast(thickness)
+                setAnchoredRect(crossStart, thickness, 0f, length)
+                canvas.drawRoundRect(drawRect, radius, radius, bandPaint(band))
+            }
+
+            if (peak > 0.02f) {
+                val tip = (peak * maxLength).coerceAtLeast(thickness) + bubbleGap
+                setAnchoredRect(crossStart + radius - bubbleRadius, bubbleRadius * 2f, tip, tip + bubbleRadius * 2f)
+                canvas.drawRoundRect(drawRect, bubbleRadius, bubbleRadius, peakPaint(band))
             }
         }
 
         return stillMoving
+    }
+
+    /**
+     * Sets [drawRect] to a rectangle that spans [crossSize] across the band axis from [crossStart],
+     * and runs from [alongStart] to [alongEnd] measured outward from the anchor edge of [direction].
+     */
+    private fun setAnchoredRect(crossStart: Float, crossSize: Float, alongStart: Float, alongEnd: Float) {
+        when (direction) {
+            VisualizerDirection.BOTTOM_TO_TOP ->
+                drawRect.set(crossStart, height - alongEnd, crossStart + crossSize, height - alongStart)
+            VisualizerDirection.TOP_TO_BOTTOM ->
+                drawRect.set(crossStart, alongStart, crossStart + crossSize, alongEnd)
+            VisualizerDirection.LEFT_TO_RIGHT ->
+                drawRect.set(alongStart, crossStart, alongEnd, crossStart + crossSize)
+            VisualizerDirection.RIGHT_TO_LEFT ->
+                drawRect.set(width - alongEnd, crossStart, width - alongStart, crossStart + crossSize)
+        }
     }
 
     /**
@@ -1503,8 +1526,11 @@ class FelicityVisualizer @JvmOverloads constructor(
          */
         private const val BLOCK_PITCH_FRACTION = 0.6f
 
-        /** Fraction of each band slot left empty between adjacent capsules in [VisualizerMode.MIRROR]. */
-        private const val MIRROR_GAP_FRACTION = 0.35f
+        /** Number of capsules on each side of the centre in [VisualizerMode.MIRROR]; must divide [BAND_COUNT]. */
+        private const val MIRROR_LANES_PER_SIDE = 20
+
+        /** Fraction of each lane left empty between adjacent capsules in [VisualizerMode.MIRROR]. */
+        private const val MIRROR_GAP_FRACTION = 0.3f
 
         /** Radius of the floating peak bubble in [VisualizerMode.MIRROR] relative to the capsule radius. */
         private const val MIRROR_BUBBLE_SCALE = 0.8f
