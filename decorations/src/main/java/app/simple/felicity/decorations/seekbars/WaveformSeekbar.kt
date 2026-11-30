@@ -1392,10 +1392,14 @@ class WaveformSeekbar @JvmOverloads constructor(
                     }
 
                     if (isFullyInFullLayout()) {
-                        // Full-track layout: the whole timeline maps directly across the width,
-                        // so touch position translates straight to a playback timestamp exactly
-                        // like a conventional (non-scrolling) seekbar.
-                        dragCurrentProgressMs = xToMs(event.x)
+                        // Full-track layout: relative seeking. The playhead moves by the same
+                        // fraction of the track that the finger travels across the width, starting
+                        // from where the playhead was at touch-down, so pressing anywhere never
+                        // makes the position jump.
+                        val deltaMs = if (width > 0) {
+                            ((event.x - dragStartX) / width * durationMs).roundToLong()
+                        } else 0L
+                        dragCurrentProgressMs = (dragStartProgressMs + deltaMs).coerceIn(0L, durationMs)
                     } else {
                         // Map both touch positions back into flat-waveform space first, so the
                         // seek distance always matches the bar the finger is actually grabbing
