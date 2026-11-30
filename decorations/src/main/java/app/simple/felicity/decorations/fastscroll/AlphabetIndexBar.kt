@@ -149,6 +149,9 @@ class AlphabetIndexBar @JvmOverloads constructor(
         invalidate()
     }
 
+    /** The strip's top inset, so callers can align the "current" row with the readable area. */
+    val contentTopInset: Int get() = topInset
+
     /**
      * Splits the usable height between the cells, capped so a page that only has a handful of
      * buckets shows a compact strip instead of a few letters spread over the whole screen.
