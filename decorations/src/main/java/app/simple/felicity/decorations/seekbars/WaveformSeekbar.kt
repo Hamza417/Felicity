@@ -1649,10 +1649,9 @@ class WaveformSeekbar @JvmOverloads constructor(
      * the waveform always uses the full available vertical space regardless of
      * whether the track is uniformly loud or uniformly quiet.
      *
-     * Bar heights animate from wherever they currently are (zero on first load, previous
-     * values on subsequent loads), so the transition is never abrupt — except in
-     * [LAYOUT_MODE_FULL], where the first data set is drawn immediately at its final
-     * heights without any animation and only later sets resize the bars.
+     * Bar heights animate from wherever they currently are on subsequent loads, so the
+     * transition is never abrupt. The very first data set, when no bars are on screen yet,
+     * is drawn immediately at its final heights in every layout mode without any animation.
      *
      * @param data raw amplitude array, one value per second (any non-negative range)
      */
@@ -1692,11 +1691,10 @@ class WaveformSeekbar @JvmOverloads constructor(
 
         amplitudes = normalizedData
 
-        // In full layout mode the waveform is never trimmed, so the very first data set has
-        // no previous bars to resize from. Draw the bars at their final heights immediately
-        // instead of animating them up from zero; every later set resizes from the current
-        // heights. Scrolling mode keeps the original grow-in behavior.
-        if ((layoutMode == LAYOUT_MODE_FULL && previousDrawn.isEmpty()) || normalizedData.isEmpty()) {
+        // With nothing on screen yet there are no previous bars to resize from, so the very
+        // first data set (e.g. when the player screen opens) is drawn at its final heights
+        // immediately in every layout mode. Only later sets animate from the current heights.
+        if (previousDrawn.isEmpty() || normalizedData.isEmpty()) {
             animStartAmplitudes = normalizedData.copyOf()
             drawnAmplitudes = normalizedData.copyOf()
             settleLayoutCount()
@@ -1718,7 +1716,7 @@ class WaveformSeekbar @JvmOverloads constructor(
         // so the new waveform ripples outward from the playhead instead of changing all at once.
         // The delay is measured against the bars that fit in half the view, so the ripple looks
         // the same in scrolling and full-track layouts.
-        val playheadIndex = if (durationMs > 0L && previousDrawn.isNotEmpty()) {
+        val playheadIndex = if (durationMs > 0L) {
             animatedProgressMs.toFloat().coerceIn(0f, durationMs.toFloat()) / durationMs.toFloat() * previousCount
         } else 0f
         val barStepPx = lerp(barWidthPx + barSpacingPx, width.toFloat() / size.coerceAtLeast(1), zoomProgress)
@@ -1728,8 +1726,7 @@ class WaveformSeekbar @JvmOverloads constructor(
         }
         barProgress = FloatArray(size)
 
-        // With nothing on screen yet there is no geometry to glide from, so adopt the final one.
-        layoutCountFrom = if (previousDrawn.isEmpty()) normalizedData.size.toFloat() else previousCount
+        layoutCountFrom = previousCount
         layoutCountT = 0f
         fadeInFromIndex = if (previousDrawn.size < normalizedData.size) previousDrawn.size else Int.MAX_VALUE
         fadeOutFromIndex = if (previousDrawn.size > normalizedData.size) normalizedData.size else Int.MAX_VALUE
