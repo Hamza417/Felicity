@@ -53,7 +53,12 @@ add_library(felicity_milkdrop SHARED
 
 set_target_properties(felicity_milkdrop PROPERTIES
     CXX_STANDARD          17
-    CXX_STANDARD_REQUIRED ON)
+    CXX_STANDARD_REQUIRED ON
+    # ProjectMBridge calls System.loadLibrary("felicity_milkdrop"), so the debug
+    # variant must not be renamed to libfelicity_milkdropd.so. DEBUG_POSTFIX is
+    # captured when the target is created, hence setting it here on the target
+    # rather than via CMAKE_DEBUG_POSTFIX after add_library.
+    DEBUG_POSTFIX         "")
 
 target_include_directories(felicity_milkdrop PRIVATE
     ${projectm_SOURCE_DIR}/src/libprojectM
@@ -77,5 +82,3 @@ target_link_options(felicity_milkdrop
     PRIVATE
     "-Wl,--build-id=none"
 )
-
-set(CMAKE_DEBUG_POSTFIX "")
