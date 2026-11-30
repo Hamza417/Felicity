@@ -1,5 +1,8 @@
 package app.simple.felicity.decorations.pager
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -20,6 +23,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import androidx.core.content.withStyledAttributes
 import app.simple.felicity.decoration.R
@@ -189,6 +193,9 @@ class FelicityPager @JvmOverloads constructor(
 
         /** The pager is animating toward a resting page position. */
         const val SCROLL_STATE_SETTLING = 2
+
+        private const val REMOVAL_ZOOM_OUT_MS = 280L
+        private const val REMOVAL_SLIDE_IN_MS = 520L
     }
 
     /**
@@ -944,7 +951,8 @@ class FelicityPager @JvmOverloads constructor(
      */
     private fun applyTranslationTo(view: View, position: Int, w: Int = width) {
         if (w <= 0) return
-        val offset = position * pageStepPx() - scrollPx + carouselInsetPx()
+        val shift = if (position >= removalShiftFromKey) removalShiftPx else 0f
+        val offset = position * pageStepPx() - scrollPx + carouselInsetPx() + shift
         if (slideDirection == SlideDirection.VERTICAL) {
             view.translationY = offset
             view.translationX = 0f
@@ -1144,6 +1152,7 @@ class FelicityPager @JvmOverloads constructor(
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (pendingRemoval != null) return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 initialMotionX = ev.x
@@ -1204,6 +1213,8 @@ class FelicityPager @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // Swallow touches while the removed page is still zooming out.
+        if (pendingRemoval != null) return true
         // When the user is already doing a vertical drag to close the panel, we don't want
         // the gesture detector to secretly build up fling velocity on the horizontal axis.
         // If we let it run, it fires onFling() on finger-up and flips the page at the same
@@ -1552,7 +1563,126 @@ class FelicityPager @JvmOverloads constructor(
             dispatchStateChanged(SCROLL_STATE_IDLE)
         }
         cancelWrapAnimation()
+        cancelRemovalShift()
     }
+
+    /**
+     * Removes the currently selected page with a zoom-out animation, then slides the page that
+     * takes its place into the center.
+     *
+     * Call this when the item backing the visible page has been deleted. Once the zoom-out
+     * finishes, [updateAdapter] is invoked so the caller can shrink the adapter's data set;
+     * the pager then reloads its pages and slides in the neighbour that should now be current:
+     * the next page when one exists, otherwise the previous one.
+     *
+     * Falls back to an instant refresh when the pager is not laid out or the page is not loaded.
+     *
+     * @param newItem       Adapter position that must be selected once the removal has finished.
+     * @param updateAdapter Applies the data change to the adapter (must not call [notifyDataSetChanged]).
+     */
+    fun removeCurrentPageAnimated(newItem: Int, updateAdapter: () -> Unit) {
+        finishPendingRemoval()
+        cancelAnimation()
+        val removedPage = currentPage
+        val view = activePages[if (canInfiniteScroll()) scrollVirtualCenter() else removedPage]
+        if (view == null || width <= 0 || !isShown) {
+            updateAdapter()
+            notifyDataSetChanged()
+            setCurrentItem(newItem, smoothScroll = false)
+            return
+        }
+
+        pendingRemoval = {
+            view.animate().cancel()
+            view.scaleX = 1f
+            view.scaleY = 1f
+            view.alpha = 1f
+            updateAdapter()
+            reloadAfterRemoval(removedPage, newItem)
+        }
+
+        view.animate()
+            .scaleX(0.6f)
+            .scaleY(0.6f)
+            .alpha(0f)
+            .setDuration(REMOVAL_ZOOM_OUT_MS)
+            .setInterpolator(PathInterpolator(0.4f, 0f, 0.2f, 1f))
+            .withEndAction { finishPendingRemoval() }
+            .start()
+    }
+
+    /**
+     * Immediately completes a removal started by [removeCurrentPageAnimated] that is still
+     * zooming out, so callers can safely mutate the data set again.
+     */
+    fun finishPendingRemoval() {
+        val action = pendingRemoval ?: return
+        pendingRemoval = null
+        action()
+    }
+
+    /**
+     * Rebuilds the pages for the shrunken data set and animates the neighbour that replaced the
+     * removed page into the center. Pages after the removed one slide in from the end side;
+     * when the last page was removed the previous page slides in from the start side.
+     */
+    private fun reloadAfterRemoval(removedPage: Int, newItem: Int) {
+        cancelAnimation()
+        recycleAllPages()
+        val count = pageCount()
+        if (count == 0) {
+            scrollPx = 0f
+            dispatchScrolled()
+            return
+        }
+
+        val target = newItem.coerceIn(0, count - 1)
+        val forward = target >= removedPage
+        val step = pageStepPx()
+        scrollPx = target * step
+        removalShiftPx = if (forward) step else -step
+        removalShiftFromKey = if (forward) target else Int.MIN_VALUE
+        ensurePages()
+        applyTranslations()
+        dispatchScrolled()
+        dispatchPageSelected(target, fromUser = false)
+
+        removalAnimator = ValueAnimator.ofFloat(removalShiftPx, 0f).apply {
+            duration = REMOVAL_SLIDE_IN_MS
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener {
+                removalShiftPx = it.animatedValue as Float
+                applyTranslations()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (removalAnimator === animation) cancelRemovalShift()
+                }
+            })
+            start()
+        }
+    }
+
+    /** Stops the slide-in of a removal animation and snaps every page to its resting position. */
+    private fun cancelRemovalShift() {
+        removalAnimator?.let {
+            removalAnimator = null
+            it.cancel()
+        }
+        if (removalShiftPx != 0f || removalShiftFromKey != Int.MAX_VALUE) {
+            removalShiftPx = 0f
+            removalShiftFromKey = Int.MAX_VALUE
+            if (width > 0) applyTranslations()
+        }
+    }
+
+    /** Pending removal waiting for its zoom-out to finish; non-null while the zoom-out runs. */
+    private var pendingRemoval: (() -> Unit)? = null
+
+    /** Extra offset applied to pages whose key is at least [removalShiftFromKey] during a removal slide-in. */
+    private var removalShiftPx = 0f
+    private var removalShiftFromKey = Int.MAX_VALUE
+    private var removalAnimator: ValueAnimator? = null
 
     /**
      * Cubic ease-out interpolator: starts fast and decelerates toward `t = 1`.
@@ -1792,6 +1922,13 @@ class FelicityPager @JvmOverloads constructor(
         stopAutoSlide()
         cancelAnimation()
         cancelWrapAnimation()
+        pendingRemoval = null
+        for (page in activePages.values) {
+            page.animate().cancel()
+            page.scaleX = 1f
+            page.scaleY = 1f
+            page.alpha = 1f
+        }
         if (isActivityAlive()) {
             recycleAllPages()
         } else {
