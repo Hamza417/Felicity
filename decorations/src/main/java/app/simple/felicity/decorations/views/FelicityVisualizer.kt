@@ -59,9 +59,10 @@ import kotlin.math.sqrt
  * (height for vertical directions, width for horizontal) is available for bar or wave growth.
  *
  * Colors default to the current theme accent and update automatically on accent changes.
- * When [spectrumColorsEnabled] is on, every frequency zone owns a color: purple for bass, then
- * yellow, red for the mids, green, and blue for treble. Each band sits on its accent color,
- * flashes into its zone color when it jumps, and relaxes back as the hit fades.
+ * When [spectrumColorsEnabled] is on, bands are colored along the light spectrum, from red for
+ * bass through yellow and green to blue and violet for treble, interpolated smoothly across bands.
+ * Each band sits on its accent color, flashes into its spectrum color when it jumps, bleeds
+ * softly into its neighbors, and relaxes back as the hit fades.
  * The active rendering mode, direction, and enabled state are read from
  * [PlayerPreferences] and [VisualizerPreferences], and react to live preference changes
  * while the view is attached.
@@ -220,6 +221,9 @@ class FelicityVisualizer @JvmOverloads constructor(
 
     /** Strength multiplier of a hit by band distance, used to spread hit colors across the wave. */
     private val waveSpreadFalloff = FloatArray(WAVE_SPREAD_RADIUS + 1) { d -> WAVE_SPREAD_FALLOFF.pow(d) }
+
+    /** Same as [waveSpreadFalloff] but narrower, so bars and blocks blend softly into their neighbors. */
+    private val barSpreadFalloff = FloatArray(BAR_SPREAD_RADIUS + 1) { d -> BAR_SPREAD_FALLOFF.pow(d) }
 
     /** Per-band color flash strength from 0 to 1. It jumps when the band jumps and then decays. */
     private val hitEnergies = FloatArray(BAND_COUNT)
@@ -522,19 +526,17 @@ class FelicityVisualizer @JvmOverloads constructor(
      * washes of color instead of narrow spikes.
      */
     private fun updateSpectrumColors() {
-        if (mode == VisualizerMode.WAVE) {
-            for (i in 0 until BAND_COUNT) {
-                var spread = 0f
-                for (j in maxOf(0, i - WAVE_SPREAD_RADIUS)..minOf(BAND_COUNT - 1, i + WAVE_SPREAD_RADIUS)) {
-                    val reach = punchyWeight(hitEnergies[j]) * waveSpreadFalloff[abs(i - j)]
-                    if (reach > spread) spread = reach
-                }
-                spectrumBandColors[i] = ColorUtils.blendARGB(baseBandColors[i], waveZoneBandColors[i], spread)
-            }
-            return
-        }
+        val isWave = mode == VisualizerMode.WAVE
+        val radius = if (isWave) WAVE_SPREAD_RADIUS else BAR_SPREAD_RADIUS
+        val falloff = if (isWave) waveSpreadFalloff else barSpreadFalloff
+        val zoneColors = if (isWave) waveZoneBandColors else zoneBandColors
         for (i in 0 until BAND_COUNT) {
-            spectrumBandColors[i] = ColorUtils.blendARGB(baseBandColors[i], zoneBandColors[i], punchyWeight(hitEnergies[i]))
+            var spread = 0f
+            for (j in maxOf(0, i - radius)..minOf(BAND_COUNT - 1, i + radius)) {
+                val reach = punchyWeight(hitEnergies[j]) * falloff[abs(i - j)]
+                if (reach > spread) spread = reach
+            }
+            spectrumBandColors[i] = ColorUtils.blendARGB(baseBandColors[i], zoneColors[i], spread)
         }
     }
 
@@ -1019,14 +1021,14 @@ class FelicityVisualizer @JvmOverloads constructor(
     }
 
     /**
-     * Samples [palette] so that each zone holds its pure color across most of its width
-     * and only blends with its neighbor in a narrow band around the boundary.
+     * Samples [palette] with a smoothstep blend across each full segment, so neighboring bands
+     * always differ slightly and the colors flow into each other without flat plateaus.
      */
     private fun sampleZoneColor(palette: IntArray, fraction: Float): Int {
         val scaled = fraction.coerceIn(0f, 1f) * (palette.size - 1)
         val index = scaled.toInt().coerceAtMost(palette.size - 2)
-        val edge = ((scaled - index - ZONE_BLEND_START) / (1f - 2f * ZONE_BLEND_START)).coerceIn(0f, 1f)
-        return ColorUtils.blendARGB(palette[index], palette[index + 1], edge * edge * (3f - 2f * edge))
+        val t = scaled - index
+        return ColorUtils.blendARGB(palette[index], palette[index + 1], t * t * (3f - 2f * t))
     }
 
     companion object {
@@ -1037,36 +1039,39 @@ class FelicityVisualizer @JvmOverloads constructor(
         private val SPECTRUM_POSITIONS = FloatArray(BAND_COUNT) { i -> (i + 0.5f) / BAND_COUNT }
 
         /**
-         * Colors of the frequency zones, spread evenly from the lowest band to the highest:
-         * purple for bass, yellow, red for the mids, green, and blue for treble. Bands between
-         * two zone centers take an interpolated color, but only near the boundary, so each zone
-         * stays solid. The shades are bold, fully saturated arcade tones that do not wash out
-         * on light or dark themes.
+         * Colors of the frequency spectrum, spread evenly from the lowest band to the highest in
+         * the order of the visible light spectrum: warm red for the heavy bass, through orange and
+         * yellow for the low mids and mids, green for the upper mids, then cyan, blue and violet
+         * for the treble. Every band takes a smoothly interpolated color between two stops.
          */
         private val ZONE_COLORS = intArrayOf(
-                0xFFA100FF.toInt(),
-                0xFFFFE600.toInt(),
-                0xFFFF0A2A.toInt(),
-                0xFF00FF4C.toInt(),
-                0xFF0A4DFF.toInt()
+                0xFFFF1744.toInt(),
+                0xFFFF7A00.toInt(),
+                0xFFFFD600.toInt(),
+                0xFF00E676.toInt(),
+                0xFF00E5FF.toInt(),
+                0xFF2979FF.toInt(),
+                0xFF9D4DFF.toInt()
         )
 
         /** Square-rooted hit energy at which a band starts to leave the accent color. */
-        private const val PUNCH_START = 0.2f
+        private const val PUNCH_START = 0.12f
 
         /** Square-rooted hit energy at which a band shows the pure zone color. */
-        private const val PUNCH_END = 0.6f
+        private const val PUNCH_END = 0.75f
 
         /**
          * Zone colors used in [VisualizerMode.WAVE], in the same order as [ZONE_COLORS]. They are
          * bold pastel tones: saturated enough to read clearly, soft enough to suit a filled curve.
          */
         private val WAVE_ZONE_COLORS = intArrayOf(
-                0xFFC77DFF.toInt(),
-                0xFFFFE066.toInt(),
                 0xFFFF6B81.toInt(),
+                0xFFFFA45C.toInt(),
+                0xFFFFE066.toInt(),
                 0xFF5CF2A0.toInt(),
-                0xFF5AA9FF.toInt()
+                0xFF5CE1FF.toInt(),
+                0xFF5AA9FF.toInt(),
+                0xFFC77DFF.toInt()
         )
 
         /** Number of neighboring bands on each side that a hit color spreads to in the wave. */
@@ -1075,8 +1080,11 @@ class FelicityVisualizer @JvmOverloads constructor(
         /** Strength kept by the hit color for each band of distance from the band that was hit. */
         private const val WAVE_SPREAD_FALLOFF = 0.78f
 
-        /** Fraction of the span between two zone centers over which a zone holds its pure color before blending. */
-        private const val ZONE_BLEND_START = 0.35f
+        /** Number of neighboring bands on each side that a hit color spreads to in bars and blocks. */
+        private const val BAR_SPREAD_RADIUS = 3
+
+        /** Strength kept by the hit color per band of distance in bars and blocks. */
+        private const val BAR_SPREAD_FALLOFF = 0.65f
 
         /**
          * Smallest per-frame jump of a band that starts to tint it. Smaller changes are treated

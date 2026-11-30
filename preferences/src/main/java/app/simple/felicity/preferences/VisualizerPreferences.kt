@@ -97,6 +97,6 @@ object VisualizerPreferences {
     /** Returns whether intensity-driven spectrum coloring is enabled; off by default. */
     fun isSpectrumColorsEnabled(): Boolean {
         return SharedPreferences.getSharedPreferences()
-            .getBoolean(SPECTRUM_COLORS_ENABLED, false)
+            .getBoolean(SPECTRUM_COLORS_ENABLED, true)
     }
 }
