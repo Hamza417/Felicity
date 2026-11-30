@@ -197,6 +197,7 @@ class FelicityPager @JvmOverloads constructor(
         private const val REMOVAL_ZOOM_OUT_MS = 280L
         private const val REMOVAL_SLIDE_IN_MS = 520L
         private const val MAX_FRAME_DELTA_MS = 33L
+        private const val RECYCLE_AFTER_DETACH_MS = 150L
     }
 
     /**
@@ -1922,9 +1923,25 @@ class FelicityPager @JvmOverloads constructor(
         cancelWrapAnimation()
     }
 
+    /**
+     * Recycling is deferred after a detach so that transient detach/attach cycles (fragment
+     * transitions moving the view through an overlay, cancelled predictive back, etc.) keep
+     * the already bound pages instead of dropping and reloading every image.
+     */
+    private val recycleAfterDetachRunnable = Runnable {
+        if (isAttachedToWindow) return@Runnable
+        if (isActivityAlive()) {
+            recycleAllPages()
+        } else {
+            activePages.clear()
+            recyclePool.clear()
+            removeAllViews()
+        }
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        mainHandler.removeCallbacks(recycleAfterDetachRunnable)
         if (width > 0) {
             ensurePages()
             applyTranslations()
@@ -1951,7 +1968,8 @@ class FelicityPager @JvmOverloads constructor(
             page.alpha = 1f
         }
         if (isActivityAlive()) {
-            recycleAllPages()
+            mainHandler.removeCallbacks(recycleAfterDetachRunnable)
+            mainHandler.postDelayed(recycleAfterDetachRunnable, RECYCLE_AFTER_DETACH_MS)
         } else {
             // Activity is destroyed or finishing; skip adapter callbacks to avoid
             // triggering Glide (or any other loader) against a dead context. Just
