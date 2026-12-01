@@ -98,4 +98,12 @@ object PlayerPreferences {
     fun getSleepTimerAction(): Int {
         return SharedPreferences.getSharedPreferences().getInt(SLEEP_TIMER_ACTION, SLEEP_TIMER_ACTION_PAUSE)
     }
+
+    fun isQueueLocked(): Boolean {
+        return SharedPreferences.getSharedPreferences().getBoolean("queue_locked", false)
+    }
+
+    fun setQueueLocked(value: Boolean) {
+        SharedPreferences.getSharedPreferences().edit { putBoolean("queue_locked", value) }
+    }
 }

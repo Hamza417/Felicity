@@ -66,6 +66,8 @@ class AdapterPlayingQueue(initial: List<Audio>) : FastScrollAdapter<AdapterPlayi
     private var isDragInProgress = false
     private var pendingList: List<Audio>? = null
 
+    private var queueLocked: Boolean = false
+
     init {
         songs.addAll(initial)
     }
@@ -107,6 +109,10 @@ class AdapterPlayingQueue(initial: List<Audio>) : FastScrollAdapter<AdapterPlayi
             holder.itemView.alpha = if (position < currentPosition) PAST_SONG_ALPHA else 1f
             return true
         }
+        if (payloads.contains(QUEUE_LOCKED_PAYLOAD_TAG)) {
+            holder.binding.container.enableDragHandle = !queueLocked
+            return true
+        }
         return super.onBindPayload(holder, position, payloads)
     }
 
@@ -144,6 +150,15 @@ class AdapterPlayingQueue(initial: List<Audio>) : FastScrollAdapter<AdapterPlayi
         val end = maxOf(old, newPosition).coerceAtMost(songs.size - 1)
         if (start <= end) {
             notifyItemRangeChanged(start, end - start + 1, ALPHA_PAYLOAD_TAG)
+        }
+    }
+
+    fun setQueueLocked(locked: Boolean) {
+        if (queueLocked != locked) {
+            queueLocked = locked
+            if (songs.isNotEmpty()) {
+                notifyItemRangeChanged(0, songs.size, QUEUE_LOCKED_PAYLOAD_TAG)
+            }
         }
     }
 
@@ -204,13 +219,13 @@ class AdapterPlayingQueue(initial: List<Audio>) : FastScrollAdapter<AdapterPlayi
             binding.secondaryDetail.setTextOrUnknown(audio.getProperArtists())
             binding.tertiaryDetail.setTextOrUnknown(audio.album)
             binding.title.addAudioQualityIcon(audio)
-            binding.container.enableDragHandle = true
+            binding.container.enableDragHandle = !queueLocked
             bindSelectionState(audio)
 
             // Start a drag whenever the finger lands inside the drawn drag-handle region
             // on the right edge of the row — no extra view needed in the layout.
             binding.container.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+                if (!queueLocked && event.actionMasked == MotionEvent.ACTION_DOWN &&
                         binding.container.isDragHandleRegion(event.x)) {
                     itemTouchHelper?.startDrag(this)
                 }
@@ -250,12 +265,14 @@ class AdapterPlayingQueue(initial: List<Audio>) : FastScrollAdapter<AdapterPlayi
         private var dragToPosition = -1
         private var isDragging = false
 
-        override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int = makeMovementFlags(
-                ItemTouchHelper.UP or ItemTouchHelper.DOWN,
-                ItemTouchHelper.START or ItemTouchHelper.END
-        )
+        override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
+            val swipeFlags = ItemTouchHelper.START or ItemTouchHelper.END
+            val dragFlags = if (queueLocked) 0 else ItemTouchHelper.UP or ItemTouchHelper.DOWN
+            return makeMovementFlags(dragFlags, swipeFlags)
+        }
 
         override fun onMove(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
+            if (queueLocked) return false
             val from = viewHolder.bindingAdapterPosition
             val to = target.bindingAdapterPosition
             if (from < 0 || to < 0 || from >= songs.size || to >= songs.size) return false
@@ -384,5 +401,6 @@ class AdapterPlayingQueue(initial: List<Audio>) : FastScrollAdapter<AdapterPlayi
         private const val PAST_SONG_ALPHA = 0.38f
 
         private const val ALPHA_PAYLOAD_TAG = "ALPHA_UPDATE"
+        private const val QUEUE_LOCKED_PAYLOAD_TAG = "QUEUE_LOCKED_UPDATE"
     }
 }
