@@ -15,6 +15,7 @@ import app.simple.felicity.repository.scanners.SAFFile
 import app.simple.felicity.shared.utils.ProcessUtils.checkNotMainThread
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.text.Normalizer
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -109,8 +110,8 @@ class PlaylistDatabaseLoader @Inject constructor(private val context: Context) {
 
             for (audio in allAudio) {
                 val docId = docIdOf(audio.uri) ?: continue
-                val parentDocId = docId.substringBeforeLast('/', missingDelimiterValue = "")
-                val filename = docId.substringAfterLast('/').lowercase()
+                val parentDocId = docId.substringBeforeLast('/', missingDelimiterValue = "").matchKey()
+                val filename = docId.substringAfterLast('/').matchKey()
                 if (filename.isEmpty()) continue
 
                 audioByDirAndName
@@ -175,7 +176,7 @@ class PlaylistDatabaseLoader @Inject constructor(private val context: Context) {
             for ((index, entry) in parsed.entries.withIndex()) {
                 // Normalize Windows-style backslashes — common when M3U files are made on a PC.
                 val entryPath = entry.path.replace('\\', '/')
-                val entryFilename = entryPath.substringAfterLast('/').lowercase()
+                val entryFilename = entryPath.substringAfterLast('/').matchKey()
 
                 val resolved = resolveEntry(
                         entryFilename = entryFilename,
@@ -262,14 +263,14 @@ class PlaylistDatabaseLoader @Inject constructor(private val context: Context) {
 
         // Strategy 1 — same directory as the M3U file itself.
         if (m3uParentDocId != null) {
-            audioByDirAndName[m3uParentDocId]?.get(entryFilename)?.let { return it }
+            audioByDirAndName[m3uParentDocId.matchKey()]?.get(entryFilename)?.let { return it }
         }
 
         // Strategy 2 — relative path with a sub-folder segment, e.g. "Rock/song.mp3".
         // We append the sub-folder to the M3U's parent doc ID and look there.
         if (m3uParentDocId != null && !entryPath.startsWith('/') && entryPath.contains('/')) {
             val relativeDir = entryPath.substringBeforeLast('/')
-            val resolvedParent = "$m3uParentDocId/$relativeDir"
+            val resolvedParent = "$m3uParentDocId/$relativeDir".matchKey()
             audioByDirAndName[resolvedParent]?.get(entryFilename)?.let { return it }
         }
 
@@ -289,6 +290,21 @@ class PlaylistDatabaseLoader @Inject constructor(private val context: Context) {
     private fun docIdOf(uri: String?): String? {
         if (uri.isNullOrBlank()) return null
         return runCatching { DocumentsContract.getDocumentId(uri.toUri()) }.getOrNull()
+    }
+
+    /**
+     * Folds a document ID or a playlist entry into the form used for matching.
+     *
+     * <p>Names have to be compared composed (NFC) because the same file can be spelled two
+     * ways: macOS-authored playlists store accents decomposed ("e" + U+0301) while the
+     * storage layer reports them composed ("é", U+00E9). Comparing the raw strings made
+     * such an entry miss its own file, which is how tracks were silently dropped from
+     * imported playlists. Case folding is applied on top, as before.</p>
+     *
+     * @return The NFC-composed, lowercased form of this path fragment.
+     */
+    private fun String.matchKey(): String {
+        return Normalizer.normalize(this, Normalizer.Form.NFC).lowercase()
     }
 
 
