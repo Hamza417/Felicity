@@ -589,8 +589,10 @@ class FelicityPager @JvmOverloads constructor(
      */
     private fun obtainView(position: Int): View {
         val ad = adapter!!
-        return recyclePool.removeLastOrNull()?.also { ad.onBindView(position, it) }
-            ?: ad.onCreateView(position, this).also { ad.onBindView(position, it) }
+        val i = recyclePool.indexOfLast { it.parent == null }
+        val v = if (i >= 0) recyclePool.removeAt(i) else ad.onCreateView(position, this)
+        ad.onBindView(position, v)
+        return v
     }
 
     /**
@@ -1772,11 +1774,9 @@ class FelicityPager @JvmOverloads constructor(
         val wrapPx = wrapPos * pageStepPx()
 
         // Load the real page 0 and position it at the wrap slot.
-        adapter?.let { ad ->
+        adapter?.let {
             if (!activePages.containsKey(WRAP_PAGE_KEY)) {
-                val v = recyclePool.removeLastOrNull()
-                    ?.also { ad.onBindView(0, it) }
-                    ?: ad.onCreateView(0, this).also { ad.onBindView(0, it) }
+                val v = obtainView(0)
                 activePages[WRAP_PAGE_KEY] = v
                 addView(v)
                 if (width > 0 && height > 0) {

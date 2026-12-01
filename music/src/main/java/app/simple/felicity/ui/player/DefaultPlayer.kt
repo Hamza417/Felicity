@@ -111,6 +111,7 @@ class DefaultPlayer : BasePlayerFragment() {
         if (animate) {
             val transition = AutoTransition()
             transition.duration = 500L
+            transition.excludeChildren(binding.pager, true)
             TransitionManager.beginDelayedTransition(binding.root, transition)
         }
 
