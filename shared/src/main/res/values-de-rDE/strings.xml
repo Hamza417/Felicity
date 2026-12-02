@@ -481,4 +481,8 @@
     <string name="stack_media_controls_summary">Mediensteuerung mit Wellenform stapeln, um mehr vertikalen Platz zu schaffen.</string>
     <string name="timer_position">Timer-Position</string>
     <string name="waveform_menu">Wellenform-Menü</string>
+    <string name="alphabet_index_when_title_sorted">Alphabetindexleiste</string>
+    <string name="alphabet_index_when_title_sorted_summary">Nur bei Sortierung nach Titel. Titel werden nach Anfangsbuchstaben gruppiert, Zifferntitel rutschen hinter Z.</string>
+    <string name="scroll_style_slider">Schieber</string>
+    <string name="scroll_style_index">Index</string>
 </resources>

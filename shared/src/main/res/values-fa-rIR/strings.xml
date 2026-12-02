@@ -495,4 +495,8 @@
     <string name="reduce_animations">کاهش انیمیشن‌ها</string>
     <string name="reduce_animations_summary">برخی از انیمیشن‌های غیرضروری را در سراسر برنامه غیرفعال کنید. ممکن است عملکرد برنامه را در برخی دستگاه‌ها بهبود بخشد.\n\nبرای غیرفعال کردن انیمیشن‌های انتقال، به پنل %1$s بروید.</string>
     <string name="animations">انیمیشن‌ها</string>
+    <string name="alphabet_index_when_title_sorted">نوار نمایه الفبا</string>
+    <string name="alphabet_index_when_title_sorted_summary">فقط هنگام مرتب‌سازی بر اساس عنوان. آهنگ‌ها بر پایه حرف اول گروه‌بندی می‌شوند، پس عنوان‌های عددی بعد از Z می‌آیند.</string>
+    <string name="scroll_style_slider">لغزنده</string>
+    <string name="scroll_style_index">نمایه</string>
 </resources>

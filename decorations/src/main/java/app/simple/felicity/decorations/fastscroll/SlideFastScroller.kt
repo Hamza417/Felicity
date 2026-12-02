@@ -131,6 +131,17 @@ class SlideFastScroller @JvmOverloads constructor(
     private var bottomPaddingPx = 0f
 
     /**
+     * Explicit insets requested through [setTrackTopPadding] / [setTrackBottomPadding].
+     *
+     * Kept separate from [topPaddingPx] / [bottomPaddingPx] because those are recomputed from the
+     * item decorations on every layout pass: without this the host's value would be overwritten by
+     * the next global-layout callback and the thumb would slide under the status bar or mini player.
+     * A decoration, when present, still wins.
+     */
+    private var manualTopPaddingPx: Float? = null
+    private var manualBottomPaddingPx: Float? = null
+
+    /**
      * Listener registered on the attached [RecyclerView]'s [ViewTreeObserver] so that decoration
      * heights (header, footer) are re-read after every layout pass in the activity window.
      * This covers all deferred [View.post] chains that settle asynchronously — e.g. the status-bar
@@ -337,19 +348,25 @@ class SlideFastScroller @JvmOverloads constructor(
         // should be thumb_height / 4 so that we keep a padding between header/footer
         val extraPadding = thumbHalfHeightPx / 4f
 
-        var newTop = topPaddingPx + extraPadding
-        var newBottom = bottomPaddingPx + extraPadding
+        // Derive both insets from scratch: seeding them from the current values made each side grow
+        // by two steps on every global layout when no decoration was present (detail pages carry
+        // none), which shrank the track until the thumb vanished.
+        var decorTop: Float? = null
+        var decorBottom: Float? = null
 
         for (i in 0 until rv.itemDecorationCount) {
             when (val dec = rv.getItemDecorationAt(i)) {
-                is HeaderSpacingItemDecoration -> newTop = dec.headerHeight.toFloat()
-                is FooterSpacingItemDecoration -> newBottom = dec.footerHeight.toFloat()
+                is HeaderSpacingItemDecoration -> decorTop = dec.headerHeight.toFloat()
+                is FooterSpacingItemDecoration -> decorBottom = dec.footerHeight.toFloat()
             }
         }
 
+        val newTop = (decorTop ?: manualTopPaddingPx ?: 0f) + extraPadding
+        val newBottom = (decorBottom ?: manualBottomPaddingPx ?: 0f) + extraPadding
+
         if (newTop != topPaddingPx || newBottom != bottomPaddingPx) {
-            topPaddingPx = newTop + extraPadding
-            bottomPaddingPx = newBottom + extraPadding
+            topPaddingPx = newTop
+            bottomPaddingPx = newBottom
             invalidate()
         }
     }
@@ -654,11 +671,8 @@ class SlideFastScroller @JvmOverloads constructor(
      */
     @Suppress("unused")
     fun setTrackTopPadding(px: Int) {
-        val clamped = px.coerceAtLeast(0).toFloat()
-        if (topPaddingPx != clamped) {
-            topPaddingPx = clamped
-            invalidate()
-        }
+        manualTopPaddingPx = px.coerceAtLeast(0).toFloat()
+        syncPaddingFromDecorations()
     }
 
     /**
@@ -676,11 +690,8 @@ class SlideFastScroller @JvmOverloads constructor(
      */
     @Suppress("unused")
     fun setTrackBottomPadding(px: Int) {
-        val clamped = px.coerceAtLeast(0).toFloat()
-        if (bottomPaddingPx != clamped) {
-            bottomPaddingPx = clamped
-            invalidate()
-        }
+        manualBottomPaddingPx = px.coerceAtLeast(0).toFloat()
+        syncPaddingFromDecorations()
     }
 
     /** Show the fast scroller, with optional animation. */
@@ -952,6 +963,9 @@ class SlideFastScroller @JvmOverloads constructor(
         val trackTop = topPaddingPx + halfH
         val trackBottom = h - bottomPaddingPx - halfH
         val centerY = trackTop + (trackBottom - trackTop) * percent
+        // A relayout can briefly make the scroller shorter than its own paddings; an inverted
+        // track has nothing to draw and coerceIn would throw on the empty range.
+        if (trackBottom < trackTop) return
         val clampedCY = centerY.coerceIn(trackTop, trackBottom)
 
         // Keep a comfortable margin from the right edge of the screen.
@@ -975,7 +989,8 @@ class SlideFastScroller @JvmOverloads constructor(
         val trackTop = topPaddingPx
         val trackBottom = h - bottomPaddingPx
         val available = (trackBottom - trackTop - intrinsicH).coerceAtLeast(1f)
-        val top = (trackTop + percent * available).coerceIn(trackTop, trackBottom - intrinsicH)
+        val lastTop = (trackBottom - intrinsicH).coerceAtLeast(trackTop)
+        val top = (trackTop + percent * available).coerceIn(trackTop, lastTop)
         val left = w - intrinsicW // flush to right edge
         drawable.setBounds(left.toInt(), top.toInt(), w.toInt(), (top + intrinsicH).toInt())
         drawable.draw(canvas)
@@ -1117,7 +1132,8 @@ class SlideFastScroller @JvmOverloads constructor(
             val trackTop = topPaddingPx
             val trackBottom = height.toFloat() - bottomPaddingPx
             val available = (trackBottom - trackTop - intrinsicH).coerceAtLeast(1f)
-            val top = (trackTop + percent * available).coerceIn(trackTop, trackBottom - intrinsicH)
+            val lastTop = (trackBottom - intrinsicH).coerceAtLeast(trackTop)
+            val top = (trackTop + percent * available).coerceIn(trackTop, lastTop)
             val rect = RectF(w - intrinsicW - touchExtra, top - touchExtra, w + touchExtra, top + intrinsicH + touchExtra)
             return rect.contains(x, y)
         }
@@ -1126,6 +1142,7 @@ class SlideFastScroller @JvmOverloads constructor(
         val trackTop = topPaddingPx + halfH
         val trackBottom = height.toFloat() - bottomPaddingPx - halfH
         val centerY = trackTop + (trackBottom - trackTop) * percent
+        if (trackBottom < trackTop) return false
         val cy = centerY.coerceIn(trackTop, trackBottom)
         val cx = w - halfW - thumbMarginRightPx
         val rect = RectF(cx - halfW - touchExtra, cy - halfH - touchExtra, cx + halfW + touchExtra, cy + halfH + touchExtra)
@@ -1152,7 +1169,7 @@ class SlideFastScroller @JvmOverloads constructor(
             val trackTop = topPaddingPx + halfH
             val trackBottom = h - bottomPaddingPx - halfH
             val available = (trackBottom - trackTop).coerceAtLeast(1f)
-            val clampedY = y.coerceIn(trackTop, trackBottom)
+            val clampedY = if (trackBottom <= trackTop) trackTop else y.coerceIn(trackTop, trackBottom)
             (clampedY - trackTop) / available
         }
 

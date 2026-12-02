@@ -488,4 +488,8 @@
     <string name="reduce_animations">Зменшити анімації</string>
     <string name="reduce_animations_summary">Вимикає деякі другорядні анімації в застосунку. Може підвищити продуктивність на деяких пристроях.\n\nЩоб вимкнути анімації переходів, перейдіть у панель «%1$s».</string>
     <string name="animations">Анімації</string>
+    <string name="alphabet_index_when_title_sorted">Абетковий покажчик</string>
+    <string name="alphabet_index_when_title_sorted_summary">Лише при сортуванні за назвою. Пісні гуртуються за першою літерою, тому назви з цифрами потрапляють після Z.</string>
+    <string name="scroll_style_slider">Повзунок</string>
+    <string name="scroll_style_index">Покажчик</string>
 </resources>

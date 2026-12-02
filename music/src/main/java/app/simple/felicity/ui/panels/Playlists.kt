@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.viewModels
 import app.simple.felicity.adapters.ui.lists.AdapterPlaylists
+import app.simple.felicity.constants.CommonPreferencesConstants
 import app.simple.felicity.databinding.FragmentPlaylistsBinding
 import app.simple.felicity.databinding.HeaderPlaylistsBinding
 import app.simple.felicity.decorations.views.AppHeader
@@ -55,6 +56,7 @@ class Playlists : BasePanelFragment() {
         binding.recyclerView.requireAttachedMiniPlayer()
         binding.appHeader.setContentView(headerBinding.root)
         binding.appHeader.attachTo(binding.recyclerView, AppHeader.ScrollMode.HIDE_ON_SCROLL)
+        binding.recyclerView.attachSlideFastScroller()
 
         binding.recyclerView.setupGridLayoutManager(PlaylistPreferences.getGridSize().spanCount)
 
@@ -110,8 +112,25 @@ class Playlists : BasePanelFragment() {
             }
         }
 
+        binding.recyclerView.bindAlphabetBar(
+                names = playlists.alphabetNames(),
+                header = binding.appHeader,
+                view = headerBinding.scroll) { emptyList() }
+
         headerBinding.count.text = playlists.size.toString()
         headerBinding.sortStyle.setPlaylistSort()
+    }
+
+    /**
+     * The bar only makes sense while the playlists are ordered by name, which is when the first
+     * letter of every entry is contiguous.
+     */
+    private fun List<PlaylistWithSongs>.alphabetNames(): List<String?>? {
+        return if (PlaylistPreferences.getSongSort() == CommonPreferencesConstants.BY_NAME) {
+            map { it.playlist.name }
+        } else {
+            null
+        }
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {

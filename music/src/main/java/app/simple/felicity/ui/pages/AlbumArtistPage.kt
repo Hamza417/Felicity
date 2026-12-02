@@ -32,6 +32,7 @@ import app.simple.felicity.viewmodels.viewer.AlbumArtistViewerViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
 import kotlinx.coroutines.launch
+import app.simple.felicity.preferences.PagePreferences
 
 @AndroidEntryPoint
 class AlbumArtistPage : BasePageFragment() {
@@ -60,6 +61,7 @@ class AlbumArtistPage : BasePageFragment() {
      * which shows the artist name, album count, and song count at the top of the list.
      */
     override val pageType: PageAdapter.PageType by lazy { PageAdapter.PageType.ArtistPage(albumArtist) }
+
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         binding = FragmentPageAlbumArtistBinding.inflate(inflater, container, false)
@@ -96,6 +98,9 @@ class AlbumArtistPage : BasePageFragment() {
      *
      * @param view The anchor [View] for the popup.
      */
+    /** The bar only makes sense while this page's songs are ordered by name. */
+    override fun pageSongSortField(): Int = PagePreferences.getArtistSort()
+
     override fun onMenuClicked(view: View) {
         viewLifecycleOwner.lifecycleScope.launch {
             val currentData = albumArtistViewerViewModel.data.value ?: return@launch
