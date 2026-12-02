@@ -510,4 +510,13 @@
     <string name="animations">Animacje</string>
     <string name="miniplayer_width">Szerokość miniodtwarzacza</string>
     <string name="miniplayer_width_summary">Dostosuj poziomą szerokość miniodtwarzacza w trybie poziomej orientacji.</string>
+    <string name="mixes_blacklist">Czarna lista Mixes</string>
+    <string name="mixes_blacklist_desc">Foldery wykluczone z Polecane, Odkrywaj i Losowe utwory.</string>
+    <string name="mixes_blacklist_screen_summary">Utwory w wybranych folderach nigdy nie pojawią się w miksach.</string>
+    <string name="mixes_blacklist_count">Wykluczono %1$d folderów</string>
+    <string name="mixes_blacklist_none">Nie wykluczono żadnych folderów</string>
+    <string name="mixes_blacklist_clear_all">Wyczyść wszystko</string>
+    <string name="mixes_blacklist_excluded_by_parent">Już wykluczone przez folder nadrzędny</string>
+    <string name="mixes_blacklist_no_folders">Nie ma jeszcze folderów z muzyką. Dodaj jeden w opcji Zarządzaj folderami z muzyką.</string>
+    <string name="mixes_blacklist_cleared">Wyczyszczono czarną listę Mixes</string>
 </resources>

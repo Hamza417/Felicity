@@ -481,4 +481,13 @@
     <string name="stack_media_controls_summary">Impila i controlli multimediali con la forma d\'onda per creare più spazio verticale.</string>
     <string name="timer_position">Posizione del timer</string>
     <string name="waveform_menu">Menu forma d\'onda</string>
+    <string name="mixes_blacklist">Lista nera dei Mixes</string>
+    <string name="mixes_blacklist_desc">Cartelle escluse da Consigliato, Scopri e Scelta casuale.</string>
+    <string name="mixes_blacklist_screen_summary">Le canzoni nelle cartelle selezionate non appariranno mai nei mix.</string>
+    <string name="mixes_blacklist_count">%1$d cartelle escluse</string>
+    <string name="mixes_blacklist_none">Nessuna cartella esclusa</string>
+    <string name="mixes_blacklist_clear_all">Cancella tutto</string>
+    <string name="mixes_blacklist_excluded_by_parent">Già esclusa da una cartella padre</string>
+    <string name="mixes_blacklist_no_folders">Nessuna cartella musicale. Aggiungine una da Gestisci cartelle musicali.</string>
+    <string name="mixes_blacklist_cleared">Lista nera dei Mixes cancellata</string>
 </resources>

@@ -497,4 +497,13 @@
 
 Чтобы отключить анимации переходов, перейдите в панель «%1$s».</string>
     <string name="animations">Анимации</string>
+    <string name="mixes_blacklist">Чёрный список Mixes</string>
+    <string name="mixes_blacklist_desc">Папки, исключённые из «Рекомендовано», «Открыть» и «Случайный выбор».</string>
+    <string name="mixes_blacklist_screen_summary">Песни в выбранных папках никогда не появятся в миксах.</string>
+    <string name="mixes_blacklist_count">Исключено папок: %1$d</string>
+    <string name="mixes_blacklist_none">Нет исключённых папок</string>
+    <string name="mixes_blacklist_clear_all">Очистить всё</string>
+    <string name="mixes_blacklist_excluded_by_parent">Уже исключено родительской папкой</string>
+    <string name="mixes_blacklist_no_folders">Пока нет папок с музыкой. Добавьте её в «Управление папками с музыкой».</string>
+    <string name="mixes_blacklist_cleared">Чёрный список Mixes очищен</string>
 </resources>
