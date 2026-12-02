@@ -20,4 +20,8 @@
         <item quantity="one">%d Marcador</item>
         <item quantity="other">%d Marcadores</item>
     </plurals>
+    <plurals name="best_matches">
+        <item quantity="one">%d mejor coincidencia</item>
+        <item quantity="other">%d mejores coincidencias</item>
+    </plurals>
 </resources>

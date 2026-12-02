@@ -20,4 +20,8 @@
         <item quantity="one">%d Yer İşareti</item>
         <item quantity="other">%d Yer İşareti</item>
     </plurals>
+    <plurals name="best_matches">
+        <item quantity="one">%d en iyi eşleşme</item>
+        <item quantity="other">%d en iyi eşleşme</item>
+    </plurals>
 </resources>
