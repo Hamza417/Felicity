@@ -127,6 +127,7 @@ If translations are managed exclusively in Crowdin, use only `analyze.py` and
 ```
 tools/i18n/
 ├── README.md                    this file
+├── AI_USAGE.md                  tool-agnostic guide for AI assistants
 ├── i18n_common.py               shared paths, parsing, validation, whitelist
 ├── analyze.py                   read-only analysis + batching
 ├── apply.py                     validate / backup / diff / write
