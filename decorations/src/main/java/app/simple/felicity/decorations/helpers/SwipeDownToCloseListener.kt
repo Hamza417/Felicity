@@ -42,14 +42,14 @@ class SwipeDownToCloseListener(
                 val deltaY = event.rawY - initialY
 
                 if (deltaY > dismissThreshold) {
-                    // Threshold met: Animate off-screen and close fragment
+                    // Threshold met: commit the pop first so the screen underneath is restored
+                    // and laid out while this one slides away. Popping afterwards leaves the
+                    // window empty for the whole exit animation, because the restored screen
+                    // does not exist yet when the player is already off screen.
+                    fragment.parentFragmentManager.popBackStack()
                     view.animate()
                         .translationY(view.height.toFloat())
-                        .alpha(0f)
                         .setDuration(200)
-                        .withEndAction {
-                            fragment.parentFragmentManager.popBackStack()
-                        }
                         .start()
                 } else {
                     // Threshold not met: Snap back to original position
@@ -106,13 +106,12 @@ class SwipeDownToCloseListener(
         val deltaY = finalRawY - initialY
 
         if (deltaY > dismissThreshold) {
+            // See onTouch(ACTION_UP): pop before animating so the restored screen is already
+            // there while this one slides away.
+            fragment.parentFragmentManager.popBackStack()
             view.animate()
                 .translationY(view.height.toFloat())
-                .alpha(0f)
                 .setDuration(200)
-                .withEndAction {
-                    fragment.parentFragmentManager.popBackStack()
-                }
                 .start()
         } else {
             view.animate()
