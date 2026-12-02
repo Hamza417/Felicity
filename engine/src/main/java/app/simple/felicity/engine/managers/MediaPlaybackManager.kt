@@ -158,8 +158,26 @@ object MediaPlaybackManager {
      * The most recently emitted playback state constant from [notifyPlaybackState].
      * Initialized to [MediaConstants.PLAYBACK_STOPPED] so callers can safely query it
      * before the service has started.
+     *
+     * <p>Note: this reflects the *instantaneous* player state and is rewritten to
+     * [MediaConstants.PLAYBACK_BUFFERING] on every track change. It must NOT be used as
+     * a proxy for the user's play/pause intent — see [userWantsPlayback].</p>
      */
     private var lastKnownPlaybackState: Int = MediaConstants.PLAYBACK_STOPPED
+
+    /**
+     * Independent record of what the user actually asked for: play or pause.
+     *
+     * <p>Unlike [lastKnownPlaybackState], this flag is only written by explicit
+     * user actions ([play], [pause], [flipState], [playCurrent], [playSong],
+     * [updatePosition] with forcePlay, and queue loads with autoPlay). Transient
+     * engine states such as BUFFERING / READY / track transitions never touch it.
+     * That makes it the correct signal to consult when the engine is rebuilt for a
+     * decoder swap or an FFmpeg fallback, where the active player may be an unstarted
+     * crossfade preroll slot with playWhenReady == false.</p>
+     */
+    @Volatile
+    private var userWantsPlayback: Boolean = false
 
     /**
      * Returns `true` when the player has reached [MediaConstants.PLAYBACK_READY],
@@ -174,16 +192,29 @@ object MediaPlaybackManager {
     }
 
     /**
-     * Returns `true` while the user expects audio to be coming out — i.e. the last reported
-     * state is [MediaConstants.PLAYBACK_PLAYING].
+     * Returns `true` while the user expects audio to be coming out.
      *
-     * <p>This is the intent, not the instantaneous state. It therefore stays `true` while
-     * the player is momentarily stopped for a decoder swap or an aborted crossfade, which
-     * makes it the right thing to consult when rebuilding the engine: the freshly built
-     * player must resume playing because the user never asked it to stop.</p>
+     * <p>This is backed by [userWantsPlayback], an intent flag driven only by explicit
+     * play/pause actions. It deliberately does NOT read [lastKnownPlaybackState]:
+     * a track change pushes that state to [MediaConstants.PLAYBACK_BUFFERING], which used
+     * to make every decoder-rebuild point read "not playing" and rebuild into a paused
+     * engine — the user had never asked to pause. Keeping the intent independent makes
+     * the freshly built player resume playing after a decoder swap or aborted crossfade.</p>
      */
     fun isPlaybackActive(): Boolean {
-        return lastKnownPlaybackState == MediaConstants.PLAYBACK_PLAYING
+        return userWantsPlayback
+    }
+
+    /**
+     * Records an explicit user play/pause decision. Only call from real user-facing
+     * operations; engine callbacks (BUFFERING, READY, track transitions) must not call
+     * this, otherwise the flag degrades back into a mirror of the instantaneous state.
+     */
+    fun setUserWantsPlayback(wants: Boolean) {
+        if (userWantsPlayback != wants) {
+            Log.d(TAG, "userWantsPlayback: $userWantsPlayback -> $wants")
+        }
+        userWantsPlayback = wants
     }
 
     private val listeners = mutableSetOf<MediaStateListener>()
@@ -396,6 +427,7 @@ object MediaPlaybackManager {
                 }
 
                 if (autoPlay) {
+                    setUserWantsPlayback(true)
                     controller.play()
                 }
             } else {
@@ -621,6 +653,7 @@ object MediaPlaybackManager {
             mediaController?.seekTo(currentSongPosition, 0L)
         }
         // Just play. If we are already there, this resumes perfectly.
+        setUserWantsPlayback(true)
         mediaController?.play()
         startSeekPositionUpdates()
     }
@@ -637,6 +670,7 @@ object MediaPlaybackManager {
     }
 
     fun pause() {
+        setUserWantsPlayback(false)
         mediaController?.pause()
         // Stop seek updates when paused to reduce unnecessary processing
         // UI will get the final position from the playback state change
@@ -656,6 +690,7 @@ object MediaPlaybackManager {
                 TAG,
                 "play() called: currentPosition=$currentSongPosition, mediaItemCount=${mediaController?.mediaItemCount}"
         )
+        setUserWantsPlayback(true)
         mediaController?.play()
         startSeekPositionUpdates()
     }
@@ -667,6 +702,7 @@ object MediaPlaybackManager {
     }
 
     fun stop() {
+        setUserWantsPlayback(false)
         mediaController?.stop()
         stopSeekPositionUpdates()
     }
@@ -934,6 +970,7 @@ object MediaPlaybackManager {
                 }
                 if (forcePlay) {
                     // Explicit user tap: always start playback regardless of prior pause state.
+                    setUserWantsPlayback(true)
                     mediaController?.play()
                     startSeekPositionUpdates()
                 } else if (mediaController?.isPlaying == true) {
@@ -946,6 +983,7 @@ object MediaPlaybackManager {
         } else {
             // Same position: resume only when the user explicitly tapped and player is paused.
             if (forcePlay && mediaController?.isPlaying == false) {
+                setUserWantsPlayback(true)
                 mediaController?.play()
                 startSeekPositionUpdates()
             }
@@ -1088,6 +1126,7 @@ object MediaPlaybackManager {
     fun handleQueueEnded() {
         // For REPEAT_OFF, ExoPlayer has no repeat so STATE_ENDED means the queue truly finished.
         // Seek to position 0 and pause.
+        setUserWantsPlayback(false)
         mediaController?.seekTo(0, 0L)
         mediaController?.pause()
         currentSongPosition = 0
@@ -1334,6 +1373,7 @@ object MediaPlaybackManager {
                     .build()
                 mediaController?.addMediaItem(insertAt, mediaItem)
                 mediaController?.seekTo(insertAt, 0L)
+                setUserWantsPlayback(true)
                 mediaController?.play()
                 startSeekPositionUpdates()
             }

@@ -972,6 +972,11 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
             if (isPlaying) {
                 MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_PLAYING)
+                // Audio is actually flowing, so the user's intent must be "play" regardless
+                // of how playback started (cold-start restore, notification, headset, ...).
+                // Only the positive direction is safe to infer here: isPlaying=false also
+                // occurs during BUFFERING, which must NOT be treated as a user pause.
+                MediaPlaybackManager.setUserWantsPlayback(true)
                 startPeriodicStateSaving()
                 startSnapshotPulse() // internally calls buildAndPushSnapshot() immediately, no need to call it again here
                 broadcastWidgetUpdate()
@@ -985,6 +990,15 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // A system play command (notification / headset / lock-screen) reaches the
+            // player through MediaSession without going through MediaPlaybackManager.
+            // Sync the intent in the positive direction only: playWhenReady=false also
+            // fires when the crossfade engine aborts a fade for a track change, which is
+            // NOT a user pause. Explicit user pauses are recorded by MediaPlaybackManager.
+            if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                MediaPlaybackManager.setUserWantsPlayback(true)
+            }
+
             if (!playWhenReady) {
                 // Silence the active native route (AAudio/Oboe) right now, on this thread,
                 // instead of waiting for the internal playback thread to get around to its
