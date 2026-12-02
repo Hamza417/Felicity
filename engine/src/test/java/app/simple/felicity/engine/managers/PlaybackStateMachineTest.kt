@@ -14,9 +14,11 @@ import org.robolectric.RobolectricTestRunner
  * verify by ear. No player, decoder or media file is involved: the only signal
  * under test is the state the service reports to [MediaPlaybackManager].
  *
- * The fallback rebuild reads [MediaPlaybackManager.isPlaybackActive] because a
- * failing player's own `playWhenReady` is unreliable while an aborted crossfade
- * leaves the prerolled slot active. These tests pin that contract.
+ * Every rebuild path (decoder switch, audio-mode switch, FFmpeg fallback, decoder
+ * restore) asks [MediaPlaybackManager.resolvePlayWhenReady] because a failing
+ * player's own `playWhenReady` is unreliable while an aborted crossfade leaves the
+ * prerolled slot active. The tests below pin both that intent and the rebuild
+ * decision the service actually consults at those call sites.
  */
 @RunWith(RobolectricTestRunner::class)
 class PlaybackStateMachineTest {
@@ -40,12 +42,29 @@ class PlaybackStateMachineTest {
     }
 
     @Test
-    fun `crossfade abort does not change playback intent`() {
+    fun `rebuild resumes when intent is playing even if the old player reports paused`() {
+        // The #191 regression: after an aborted crossfade the outgoing slot's
+        // playWhenReady is false, but the user never paused. The rebuild decision the
+        // service consults must therefore resume.
         MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_PLAYING)
 
-        // A crossfade abort tears down the media items but deliberately reports no
-        // new state, so the intent must survive the transition.
-        assertTrue(MediaPlaybackManager.isPlaybackActive())
+        assertTrue(MediaPlaybackManager.resolvePlayWhenReady(playerPlayWhenReady = false))
+    }
+
+    @Test
+    fun `rebuild stays paused when the user paused and the old player reports paused`() {
+        MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_PAUSED)
+
+        assertFalse(MediaPlaybackManager.resolvePlayWhenReady(playerPlayWhenReady = false))
+    }
+
+    @Test
+    fun `rebuild honours an explicit play request from the old player`() {
+        // playWhenReady on the outgoing player wins even if the last reported state is
+        // stale, so an in-flight start is never dropped by the rebuild.
+        MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_PAUSED)
+
+        assertTrue(MediaPlaybackManager.resolvePlayWhenReady(playerPlayWhenReady = true))
     }
 
     @Test
