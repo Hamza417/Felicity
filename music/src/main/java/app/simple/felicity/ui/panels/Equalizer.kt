@@ -190,6 +190,7 @@ class Equalizer : MediaFragment() {
         setupEqKnobs(state)
         setupSpeakerKnobs(state)
         setupReverbKnobs(state)
+        updateRadar()
     }
 
     /**
@@ -506,6 +507,7 @@ class Equalizer : MediaFragment() {
                 val db = knobValueToBassDb(value)
                 EqualizerPreferences.setBassDb(db)
                 Log.d(TAG, "Bass gain updated: ${db}dB")
+                updateRadar()
             }
 
             override fun onLabel(value: Float): String {
@@ -531,6 +533,7 @@ class Equalizer : MediaFragment() {
                 val db = knobValueToTrebleDb(value)
                 EqualizerPreferences.setTrebleDb(db)
                 Log.d(TAG, "Treble gain updated: ${db}dB")
+                updateRadar()
             }
 
             override fun onLabel(value: Float): String {
@@ -566,6 +569,7 @@ class Equalizer : MediaFragment() {
                 val width = knobValueToWidth(value)
                 EqualizerPreferences.setStereoWidth(width)
                 Log.d(TAG, "Stereo width updated: width=$width")
+                updateRadar()
             }
 
             override fun onLabel(value: Float): String {
@@ -591,6 +595,7 @@ class Equalizer : MediaFragment() {
                 val drive = knobValueToDrive(value)
                 EqualizerPreferences.setTapeSaturationDrive(drive)
                 Log.d(TAG, "Tape saturation drive updated: drive=$drive")
+                updateRadar()
             }
 
             override fun onLabel(value: Float): String {
@@ -604,6 +609,15 @@ class Equalizer : MediaFragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(SCREEN_STATE_KEY, binding.viewFlipper.displayedChild)
+    }
+
+    private fun updateRadar() {
+        binding.speakerScreen.speakersRadar.setState(
+                bass = EqualizerPreferences.getBassDb(),
+                treble = EqualizerPreferences.getTrebleDb(),
+                stereoWidth = EqualizerPreferences.getStereoWidth(),
+                tapeSaturation = EqualizerPreferences.getTapeSaturationDrive()
+        )
     }
 
     // -------------------------------------------------------------------------
