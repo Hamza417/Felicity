@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 class VolumeKnob : ScopedBottomSheetFragment() {
@@ -94,8 +95,8 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         startCloseRunnable()
         setVolumeKnobPosition()
         setVolumeKnobGravity()
-        
-        binding.dotsIndicator.setCount(2)
+
+        binding.dotsIndicator.setCount(3)
         binding.dotsIndicator.setCurrentPage(0)
         binding.dotsIndicator.useThemeColors = true
         binding.dotsIndicator.springStiffness = SpringForce.STIFFNESS_LOW
@@ -192,6 +193,98 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 }
             }
         })
+
+        // Pitch knob — shifts the perceived musical pitch up or down by up to one full octave.
+        // Knob 0 = -12 semitones (one octave down), center = 0 st (concert pitch), 100 = +12 st (one octave up).
+        // The center snap makes returning to concert pitch effortless — you will spend 99 % of your time there.
+        binding.speedKnobLayout.pitchKnob.centerSnapEnabled = true
+        binding.speedKnobLayout.pitchKnob.setTickTexts("-12", "+12")
+        binding.speedKnobLayout.pitchKnob.divisionCount = 24  // one division per semitone across the full range
+        binding.speedKnobLayout.pitchKnob.setKnobPosition(pitchSemitonesToKnobValue(EqualizerPreferences.getPitch()), animate = false)
+        binding.speedKnobLayout.pitchKnob.setListener(object : FelicityKnobListener {
+            override fun onIncrement(value: Float) {}
+
+            override fun onRotate(value: Float) {
+                // The player cannot handle rapid-fire PlaybackParameters updates without
+                // stuttering, so we wait for the user to finish dragging before committing.
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                val semitones = knobValueToPitchSemitones(value)
+                EqualizerPreferences.setPitch(semitones)
+                Log.d(TAG, "Pitch updated: $semitones st → ×${"%.3f".format(pitchSemitonesToMultiplier(semitones))}")
+
+                // When locked, mirror pitch to speed using the natural tape-speed relationship:
+                // going up an octave doubles the speed, going down halves it.
+                if (EqualizerPreferences.isPitchSpeedLocked()) {
+                    val linkedSpeed = pitchSemitonesToMultiplier(semitones)
+                    EqualizerPreferences.setPlaybackSpeed(linkedSpeed)
+                    binding.speedKnobLayout.speedKnob.setKnobPosition(speedToKnobValue(linkedSpeed), animate = true)
+                    Log.d(TAG, "Pitch lock → speed synced to ${linkedSpeed}x")
+                }
+            }
+
+            override fun onLabel(value: Float): String {
+                val st = knobValueToPitchSemitones(value)
+                return when {
+                    st > 0.05f -> "+${"%.1f".format(st)} st"
+                    st < -0.05f -> "${"%.1f".format(st)} st"
+                    else -> getString(app.simple.felicity.R.string.normal)
+                }
+            }
+        })
+
+        // Speed knob — speeds up or slows down playback without altering pitch.
+        // Knob 0 = 0.5x (half speed), center = 1.0x (normal), 100 = 2.0x (double speed).
+        // Like the pitch knob, the value is committed only when the user lifts their finger.
+        binding.speedKnobLayout.speedKnob.centerSnapEnabled = true
+        binding.speedKnobLayout.speedKnob.setTickTexts("0.5x", "2x")
+        binding.speedKnobLayout.speedKnob.divisionCount = 100
+        binding.speedKnobLayout.speedKnob.setKnobPosition(speedToKnobValue(EqualizerPreferences.getPlaybackSpeed()), animate = false)
+        binding.speedKnobLayout.speedKnob.setListener(object : FelicityKnobListener {
+            override fun onIncrement(value: Float) {}
+
+            override fun onRotate(value: Float) {
+                // Same reason as the pitch knob — we let the user finish before flushing.
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                val speed = knobValueToSpeed(value)
+                EqualizerPreferences.setPlaybackSpeed(speed)
+                Log.d(TAG, "Playback speed updated: ${speed}x")
+
+                // When locked, derive the matching pitch from the speed so they always
+                // stay in the tape-speed relationship (pitch = log2(speed) * 12 semitones).
+                if (EqualizerPreferences.isPitchSpeedLocked()) {
+                    val linkedSemitones = kotlin.math.log2(speed.toDouble()).toFloat() * 12f
+                    EqualizerPreferences.setPitch(linkedSemitones)
+                    binding.speedKnobLayout.pitchKnob.setKnobPosition(pitchSemitonesToKnobValue(linkedSemitones), animate = true)
+                    Log.d(TAG, "Speed lock → pitch synced to $linkedSemitones st")
+                }
+            }
+
+            override fun onLabel(value: Float): String {
+                val speed = knobValueToSpeed(value)
+                return when {
+                    speed in 0.99f..1.01f -> getString(app.simple.felicity.R.string.normal)
+                    else -> "${"%.2f".format(speed)}x"
+                }
+            }
+        })
+
+        // Lock button — sits between the speed and pitch knobs. Tapping it toggles whether
+        // both knobs move together following the tape-speed relationship (faster = higher pitch).
+        val lockButton = binding.speedKnobLayout.lockPitchSpeedButton
+        lockButton.setImageResource(
+                if (EqualizerPreferences.isPitchSpeedLocked()) app.simple.felicity.R.drawable.ic_locked_16dp else app.simple.felicity.R.drawable.ic_unlocked_16dp
+        )
+
+        lockButton.setOnClickListener {
+            val nowLocked = !EqualizerPreferences.isPitchSpeedLocked()
+            EqualizerPreferences.setPitchSpeedLocked(nowLocked)
+            lockButton.setImageResource(if (nowLocked) app.simple.felicity.R.drawable.ic_locked_16dp else app.simple.felicity.R.drawable.ic_unlocked_16dp)
+            Log.d(TAG, "Pitch/speed lock toggled: $nowLocked")
+        }
 
         binding.viewFlipper.setOnScreenChangedListener {
             stopCloseRunnable()
@@ -415,6 +508,44 @@ class VolumeKnob : ScopedBottomSheetFragment() {
 
         /** Maps treble gain [-12..+12] dB to knob position [0..100]. */
         fun trebleDbToKnobValue(db: Float): Float = ((db / 12f * 50f) + 50f).coerceIn(0f, 100f)
+
+        /**
+         * Maps knob position [0..100] to a pitch offset in semitones [-12..+12].
+         *
+         * The mapping is intentionally linear so each physical degree of rotation
+         * corresponds to the same number of semitones — musicians think in semitones,
+         * so a linear feel here is actually the most intuitive choice.
+         */
+        fun knobValueToPitchSemitones(knobValue: Float): Float =
+            ((knobValue - 50f) / 50f * 12f).coerceIn(-12f, 12f)
+
+        /** Maps a pitch offset in semitones [-12..+12] to knob position [0..100]. */
+        fun pitchSemitonesToKnobValue(semitones: Float): Float =
+            ((semitones / 12f) * 50f + 50f).coerceIn(0f, 100f)
+
+        /**
+         * Converts a semitone offset to a raw pitch multiplier using the standard formula
+         * multiplier = 2^(n/12). This is what ExoPlayer's PlaybackParameters actually wants.
+         *
+         * Examples: -12 st → 0.5x (one octave down), 0 st → 1.0x, +12 st → 2.0x.
+         */
+        fun pitchSemitonesToMultiplier(semitones: Float): Float =
+            (2f).pow(semitones / 12f).coerceIn(0.5f, 2.0f)
+
+        /**
+         * Maps knob position [0..100] to a playback speed multiplier [0.5..2.0].
+         *
+         * A logarithmic curve is used so the knob feels balanced — the center (50)
+         * lands precisely at 1.0x, the left half covers 0.5x–1.0x, and the right half
+         * covers 1.0x–2.0x, giving equal perceived "distance" on each side.
+         * Formula: speed = 2^((knob - 50) / 50)
+         */
+        fun knobValueToSpeed(knobValue: Float): Float =
+            (2f).pow((knobValue - 50f) / 50f).coerceIn(0.5f, 2.0f)
+
+        /** Maps a speed multiplier [0.5..2.0] to knob position [0..100]. */
+        fun speedToKnobValue(speed: Float): Float =
+            (kotlin.math.ln(speed.toDouble()) / kotlin.math.ln(2.0) * 50.0 + 50.0).toFloat().coerceIn(0f, 100f)
 
         interface VolumeListener {
 

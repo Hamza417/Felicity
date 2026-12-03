@@ -32,6 +32,10 @@
                 android:id="@+id/tone_knob_layout"
                 layout="@layout/sub_layout_tone_knob" />
 
+            <include
+                android:id="@+id/speed_knob_layout"
+                layout="@layout/sub_layout_speed_knob" />
+
         </app.simple.felicity.decorations.views.FelicityViewFlipper>
 
     </app.simple.felicity.decorations.corners.DynamicCornerLinearLayout>
