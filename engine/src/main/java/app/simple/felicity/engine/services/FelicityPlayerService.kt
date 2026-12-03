@@ -1704,7 +1704,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         // Track metadata from the compressed source format
-        val trackFormat = mimeTypeToFormatString(inputFormat?.sampleMimeType)
+        val trackFormat = mimeTypeToFormatString(inputFormat?.containerMimeType ?: inputFormat?.sampleMimeType)
         val bitDepth = when {
             inputFormat?.pcmEncoding != null && inputFormat.pcmEncoding != Format.NO_VALUE -> {
                 pcmEncodingToBitDepth(inputFormat.pcmEncoding)
@@ -1897,6 +1897,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         mimeType.contains("wav") || mimeType.contains("wave") -> "WAV"
         mimeType.contains("alac") -> "ALAC"
         mimeType.contains("aiff") -> "AIFF"
+        mimeType.contains("aifc") -> "AIFC"
         mimeType.contains("wma") -> "WMA"
         mimeType.contains("raw") -> "PCM"
         mimeType.contains("dsd") || mimeType.contains("dsf") -> "DSD"

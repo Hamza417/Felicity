@@ -376,6 +376,7 @@ class AiffExtractor : Extractor {
 
         trackOutput.format(
                 Format.Builder()
+                    .setContainerMimeType(if (isAifc) "audio/aifc" else "audio/aiff")
                     .setSampleMimeType(MimeTypes.AUDIO_RAW)
                     .setChannelCount(channels)
                     .setSampleRate(sampleRate)
