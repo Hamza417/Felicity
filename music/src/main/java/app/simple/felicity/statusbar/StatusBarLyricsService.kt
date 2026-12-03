@@ -60,7 +60,14 @@ class StatusBarLyricsService : Service(), SharedPreferences.OnSharedPreferenceCh
         private const val TAG = "StatusBarLyricsService"
 
         private const val FADE_DURATION_MS = 300L
-        private const val FALLBACK_STATUS_BAR_DP = 24f
+
+        /**
+         * InputDispatcher refuses to deliver touches through an overlay whose alpha is
+         * >= InputManager.getMaximumObscuringOpacityForTouch(). WindowManager stores
+         * alpha as an 8-bit value, so use a margin larger than one quantization step
+         * (1/255) to reliably stay below the threshold.
+         */
+        private const val TOUCH_ALPHA_SAFETY_MARGIN = 0.01f
 
         /**
          * Starts the overlay only when the user enabled it and granted the overlay
@@ -241,15 +248,16 @@ class StatusBarLyricsService : Service(), SharedPreferences.OnSharedPreferenceCh
         }
 
         /*
-         * Use a transparent full-screen host instead of a small window whose
-         * WindowManager.LayoutParams.y carries the offset. Some OEM ROMs clamp that
-         * y for APPLICATION_OVERLAY windows, which keeps the lyric pinned to the top
-         * no matter what the preference says. Moving the child view inside a stable
-         * full-screen window is reliable and still touch-through.
+         * The host is sized to the lyric strip in applyGeometry(). It must never be
+         * full-screen: a non-trusted overlay from a different UID that covers the
+         * touch point marks the window below as WINDOW_IS_OBSCURED even when the
+         * overlay is FLAG_NOT_TOUCHABLE, which breaks apps using
+         * filterTouchesWhenObscured. FLAG_LAYOUT_NO_LIMITS lets the compact window
+         * follow the vertical-offset preference without being clamped.
          */
         val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -268,13 +276,20 @@ class StatusBarLyricsService : Service(), SharedPreferences.OnSharedPreferenceCh
             }
 
             /*
-             * Android 12+ blocks touches that pass through an overlay whose opacity is
-             * above this threshold. Staying at the maximum allowed opacity keeps the
-             * status bar gestures usable.
+             * On Android 12+ InputDispatcher blocks touches that pass through an overlay
+             * whose alpha is >= InputManager.getMaximumObscuringOpacityForTouch(). Stay
+             * strictly below that threshold so touches still reach the app underneath.
+             * WindowManager quantizes alpha to 8 bits, so a small margin is required;
+             * using the threshold itself is not enough on real devices.
+             *
+             * This is separate from WINDOW_IS_OBSCURED: that flag is set whenever a
+             * visible non-trusted overlay from another UID covers the touch point. The
+             * compact window sized in applyGeometry() is what avoids that flag.
              */
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val inputManager = getSystemService(InputManager::class.java)
-                alpha = inputManager?.maximumObscuringOpacityForTouch ?: 0.8f
+                val maximumObscuringAlpha = inputManager?.maximumObscuringOpacityForTouch ?: 0.8f
+                alpha = (maximumObscuringAlpha - TOUCH_ALPHA_SAFETY_MARGIN).coerceIn(0f, 1f)
             }
         }
 
@@ -446,7 +461,7 @@ class StatusBarLyricsService : Service(), SharedPreferences.OnSharedPreferenceCh
      */
     private fun applyGeometry() {
         val view = lyricsView ?: return
-        val root = container ?: return
+        val container = container ?: return
         val params = windowParams ?: return
 
         val displayMetrics = windowContext?.resources?.displayMetrics ?: resources.displayMetrics
@@ -461,7 +476,6 @@ class StatusBarLyricsService : Service(), SharedPreferences.OnSharedPreferenceCh
         )
 
         val heightPx = max(view.requiredHeightPx(), view.measuredHeight)
-        val statusBarHeight = statusBarHeightPx()
 
         val childParams = view.layoutParams as FrameLayout.LayoutParams
         if (childParams.width != widthPx || childParams.height != heightPx) {
@@ -491,27 +505,19 @@ class StatusBarLyricsService : Service(), SharedPreferences.OnSharedPreferenceCh
         }
 
         /*
-         * The host window itself is shifted up by statusBarHeight, so add the same
-         * amount to the child translation. The two cancel out: relativeY = 0 lands
-         * on the physical top, relativeY = maxY lands on the physical bottom.
+         * Keep the window strictly around the lyric text. A full-screen overlay from
+         * a different UID marks every app below it as WINDOW_IS_OBSCURED regardless of
+         * its alpha. Apps that enable filterTouchesWhenObscured (GitHub, banking apps)
+         * then discard every touch. A compact window only obscures its own strip.
          */
-        val y = statusBarHeight + relativeY
+        view.translationX = 0f
+        view.translationY = 0f
+        params.width = widthPx
+        params.height = heightPx
+        params.x = x
+        params.y = relativeY
 
-        view.translationX = x.toFloat()
-        view.translationY = y.toFloat()
-
-        /*
-         * The window manager may place a MATCH_PARENT overlay below the status bar.
-         * Shift the whole host up by the status bar height and grow it by the same
-         * amount so translationY = 0 really means the physical top of the screen,
-         * while the bottom still reaches the physical bottom.
-         */
-        params.width = WindowManager.LayoutParams.MATCH_PARENT
-        params.height = screenHeight + statusBarHeight
-        params.x = 0
-        params.y = -statusBarHeight
-
-        runCatching { windowManager.updateViewLayout(root, params) }
+        runCatching { windowManager.updateViewLayout(container, params) }
     }
 
     private fun buildConfig(): StatusBarLyricsView.Config {
@@ -546,16 +552,6 @@ class StatusBarLyricsService : Service(), SharedPreferences.OnSharedPreferenceCh
         }
 
         return result
-    }
-
-    private fun statusBarHeightPx(): Int {
-        val contextResources = windowContext?.resources ?: resources
-        val resourceId = contextResources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (resourceId > 0) {
-            contextResources.getDimensionPixelSize(resourceId)
-        } else {
-            dp(FALLBACK_STATUS_BAR_DP).roundToInt()
-        }
     }
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
