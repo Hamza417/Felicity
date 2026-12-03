@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -300,6 +301,9 @@ class CrossfadePlayerManager(
                 decoderReuseEvaluation: DecoderReuseEvaluation?
         ) {
             slot.formatEvent = FormatEvent(eventTime, format, decoderReuseEvaluation)
+            if (format.sampleMimeType == MimeTypes.AUDIO_RAW) {
+                slot.decoderEvent = null
+            }
             if (!released && slot === active) {
                 analyticsListener?.onAudioInputFormatChanged(eventTime, format, decoderReuseEvaluation)
             }
@@ -414,6 +418,8 @@ class CrossfadePlayerManager(
             val inn = idle.player
             inn.stop()
             inn.clearMediaItems()
+            idle.decoderEvent = null
+            idle.formatEvent = null
         }
     }
 
@@ -557,6 +563,8 @@ class CrossfadePlayerManager(
         if (slot !== active) {
             slot.player.stop()
             slot.player.clearMediaItems()
+            slot.decoderEvent = null
+            slot.formatEvent = null
         }
     }
 
