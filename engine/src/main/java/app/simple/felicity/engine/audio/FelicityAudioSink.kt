@@ -19,7 +19,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import app.simple.felicity.engine.processors.AaudioOutputProcessor
+import app.simple.felicity.engine.processors.AAudioOutputProcessor
 import app.simple.felicity.engine.processors.NativeDspAudioProcessor
 import app.simple.felicity.engine.processors.OboeOutputProcessor
 import app.simple.felicity.engine.processors.VisualizerProcessor
@@ -178,7 +178,7 @@ class FelicityAudioSink(
      * signal, even though [DefaultAudioSink]'s processor chain is not involved.
      */
     private inner class AaudioNativeSink(
-            val stream: AaudioOutputProcessor,
+            val stream: AAudioOutputProcessor,
             private val channelCount: Int
     ) : InternalSink {
         override val isReady get() = stream.isReady
@@ -1076,7 +1076,7 @@ class FelicityAudioSink(
         SinkType.AAUDIO -> {
             val useSafeBuffers = isBluetoothOutputActive()
             if (useSafeBuffers) Log.i(TAG, "Bluetooth detected — opening AAudio stream in safe-buffer mode")
-            val stream = AaudioOutputProcessor(sr, ch, useSafeBuffers)
+            val stream = AAudioOutputProcessor(sr, ch, useSafeBuffers)
             if (stream.isReady) {
                 currentStreamSafeBufferMode = useSafeBuffers
                 isAAudioStreamActive = true
