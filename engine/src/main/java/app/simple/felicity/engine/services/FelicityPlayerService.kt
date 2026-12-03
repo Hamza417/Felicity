@@ -19,6 +19,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -1236,7 +1237,9 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             // the new song's favorite state straight away, without any extra user interaction.
             val isFavorite = MediaPlaybackManager.getCurrentSong()?.isFavorite ?: false
             val repeatMode = PlayerPreferences.getRepeatMode()
-            mediaSession?.setCustomLayout(listOf(buildRepeatCommandButton(repeatMode), buildFavoriteCommandButton(isFavorite)))
+
+            mediaSession?.setCustomLayout(
+                    listOf(buildRepeatCommandButton(repeatMode), buildFavoriteCommandButton(isFavorite)))
         }
 
         override fun onPositionDiscontinuity(
@@ -1305,6 +1308,13 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 decoderReuseEvaluation: DecoderReuseEvaluation?
         ) {
             currentAudioInputFormat = format
+
+            if (format.sampleMimeType == MimeTypes.AUDIO_RAW) {
+                currentDecoderName = "PCM Bypass (Direct)"
+            } else if (currentDecoderName == "PCM Bypass (Direct)") {
+                currentDecoderName = "Unknown"
+            }
+
             Log.d(TAG, "Audio input format changed: ${format.sampleMimeType} @ ${format.sampleRate}Hz")
             buildAndPushSnapshot()
         }
@@ -1694,7 +1704,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         // Track metadata from the compressed source format
-        val trackFormat = mimeTypeToFormatString(inputFormat?.sampleMimeType)
+        val trackFormat = mimeTypeToFormatString(inputFormat?.containerMimeType ?: inputFormat?.sampleMimeType)
         val bitDepth = when {
             inputFormat?.pcmEncoding != null && inputFormat.pcmEncoding != Format.NO_VALUE -> {
                 pcmEncodingToBitDepth(inputFormat.pcmEncoding)
@@ -1896,6 +1906,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         mimeType.contains("wav") || mimeType.contains("wave") -> "WAV"
         mimeType.contains("alac") -> "ALAC"
         mimeType.contains("aiff") -> "AIFF"
+        mimeType.contains("aifc") -> "AIFC"
         mimeType.contains("wma") -> "WMA"
         mimeType.contains("raw") -> "PCM"
         mimeType.contains("dsd") || mimeType.contains("dsf") -> "DSD"

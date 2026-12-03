@@ -33,6 +33,7 @@ object FileConstants {
             "pcm" to "Pulse-Code Modulation",
             "aiff" to "Audio Interchange File Format",
             "aif" to "Audio Interchange File Format",
+            "aifc" to "Audio Interchange File Format",
             "ape" to "Monkey's Audio",
 
             // Mobile / Speech / Telephony Formats

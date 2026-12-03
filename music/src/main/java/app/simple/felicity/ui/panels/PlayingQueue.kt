@@ -22,6 +22,7 @@ import app.simple.felicity.dialogs.queue.QueueLabel.Companion.openQueueLabel
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.engine.managers.PlaybackStateManager
 import app.simple.felicity.extensions.fragments.BasePanelFragment
+import app.simple.felicity.preferences.PlayerPreferences
 import app.simple.felicity.preferences.QueueLabelPreferences
 import app.simple.felicity.repository.managers.SelectionManager
 import app.simple.felicity.repository.models.Audio
@@ -58,6 +59,7 @@ class PlayingQueue : BasePanelFragment() {
         binding.recyclerView.setupGridLayoutManager(1)
 
         updateQueueHeaderLabel()
+        updateLockQueueButton()
         setupHeaderClicks()
 
         // Keep the header label in sync whenever the active queue slot changes.
@@ -138,6 +140,13 @@ class PlayingQueue : BasePanelFragment() {
             shuffleMediaItems(MediaPlaybackManager.getSongs())
         }
 
+        headerBinding.dragLock.setOnClickListener {
+            val isLocked = PlayerPreferences.isQueueLocked()
+            PlayerPreferences.setQueueLocked(!isLocked)
+            updateLockQueueButton()
+            adapterPlayingQueue?.setQueueLocked(!isLocked)
+        }
+
         headerBinding.clearQueue.setOnClickListener {
             withSureDialog {
                 if (it) {
@@ -158,6 +167,17 @@ class PlayingQueue : BasePanelFragment() {
             getString(R.string.current_queue, n)
         }
         headerBinding.currentQueue.text = label
+    }
+
+    private fun updateLockQueueButton() {
+        val isLocked = PlayerPreferences.isQueueLocked()
+        if (isLocked) {
+            headerBinding.dragLock.setUseAccentColor(true)
+            headerBinding.dragLock.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_locked_16dp, 0, 0, 0)
+        } else {
+            headerBinding.dragLock.setUseAccentColor(false)
+            headerBinding.dragLock.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_unlocked_16dp, 0, 0, 0)
+        }
     }
 
     private fun updateQueueList(songs: List<Audio>) {
@@ -183,7 +203,7 @@ class PlayingQueue : BasePanelFragment() {
                     // If we reach this point, the user tapped the currently playing song.
                     // Decide where to navigate them.
                     val cameFromPlayer = requireArguments().getBoolean(FROM_PLAYER_KEY, false)
-                    
+
                     if (cameFromPlayer) {
                         goBack()
                     } else {
@@ -199,6 +219,8 @@ class PlayingQueue : BasePanelFragment() {
             adapterPlayingQueue?.setOnItemSwipedCallback { position ->
                 MediaPlaybackManager.removeQueueItemSilently(position)
             }
+
+            adapterPlayingQueue?.setQueueLocked(PlayerPreferences.isQueueLocked())
 
             binding.recyclerView.adapter = adapterPlayingQueue
         } else {

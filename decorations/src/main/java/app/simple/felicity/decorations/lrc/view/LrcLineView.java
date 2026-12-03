@@ -22,6 +22,7 @@ import java.util.List;
 import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 import app.simple.felicity.decorations.lrc.model.LrcData;
 import app.simple.felicity.decorations.lrc.model.LrcEntry;
 import app.simple.felicity.decorations.lrc.model.WordEntry;
@@ -464,7 +465,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
             }
             // Use the dimmer normal color for the fallback text — it's not important enough
             // to fight for attention with the album art
-            textPaint.setColor(normalColor);
+            textPaint.setColor(getUnsungWordColor());
             text = emptyText;
         }
         
@@ -499,15 +500,18 @@ public class LrcLineView extends View implements ThemeChangedListener {
         
         if (!entry.hasWordSync()) {
             // Plain line mode — use the theme's primary text color, nothing fancy
-            textPaint.setColor(highlightColor);
+            textPaint.setColor(getLineColor());
             return entry.getText();
         }
         
         List <WordEntry> words = entry.getWords();
         if (words.isEmpty()) {
-            textPaint.setColor(highlightColor);
+            textPaint.setColor(getLineColor());
             return entry.getText();
         }
+        
+        @ColorInt int sungColor = getSungWordColor();
+        @ColorInt int unsungColor = getUnsungWordColor();
         
         // Word-by-word karaoke mode — sung words get the accent color, upcoming
         // words stay dimmer so the active word is impossible to miss
@@ -518,13 +522,49 @@ public class LrcLineView extends View implements ThemeChangedListener {
             builder.append(wordText);
             int end = builder.length();
             
-            @ColorInt int color = (i <= currentWordIndex) ? accentColor : normalColor;
+            @ColorInt int color = (i <= currentWordIndex) ? sungColor : unsungColor;
             builder.setSpan(new ForegroundColorSpan(color), start, end,
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         
-        textPaint.setColor(accentColor);
+        textPaint.setColor(sungColor);
         return builder;
+    }
+    
+    /**
+     * The fill drawn behind the text when the background is on.
+     */
+    @ColorInt
+    private int getBackgroundFillColor() {
+        return pillFillPaint.getColor();
+    }
+    
+    /**
+     * Picks black or white, whichever reads better on the background fill. The accent
+     * fill can be light or dark depending on the theme, so the theme's text color
+     * (white in dark mode) can't be trusted to be readable on it.
+     */
+    @ColorInt
+    private int getOnBackgroundColor() {
+        int fill = ColorUtils.setAlphaComponent(getBackgroundFillColor(), 255);
+        return ColorUtils.calculateLuminance(fill) > 0.5 ? Color.BLACK : Color.WHITE;
+    }
+    
+    @ColorInt
+    private int getLineColor() {
+        return showBackground ? getOnBackgroundColor() : highlightColor;
+    }
+    
+    @ColorInt
+    private int getSungWordColor() {
+        return showBackground ? getOnBackgroundColor() : accentColor;
+    }
+    
+    @ColorInt
+    private int getUnsungWordColor() {
+        return showBackground
+                ? ColorUtils.setAlphaComponent(getOnBackgroundColor(), 140)
+                : normalColor;
     }
     
     /**
@@ -596,6 +636,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
      */
     public void setShowBackground(boolean show) {
         this.showBackground = show;
+        invalidateCache();
         invalidate();
     }
     

@@ -73,6 +73,9 @@ import kotlinx.coroutines.launch
 abstract class BasePlayerFragment : MediaFragment() {
 
     private var imagePageAdapter: ImagePageAdapter? = null
+
+    /** Song IDs in the order the pager's pages currently represent them. */
+    private var pagerSongIds: List<Long> = emptyList()
     private var swipeDownListener: SwipeDownToCloseListener? = null
 
     /** ViewModel that decodes and exposes the per-second waveform amplitude data. */
@@ -273,6 +276,7 @@ abstract class BasePlayerFragment : MediaFragment() {
         // Using smoothScroll=false so the correct page (and its cover art) is shown
         // from the very first frame, even when position == 0.
         val initialPosition = MediaPlaybackManager.getCurrentSongPosition()
+        pagerSongIds = MediaPlaybackManager.getSongs().map { it.id }
         pager.setCurrentItem(initialPosition, smoothScroll = false)
         count.text = buildString {
             append(initialPosition + 1)
@@ -658,11 +662,28 @@ abstract class BasePlayerFragment : MediaFragment() {
     override fun onSongListChanged(songs: List<Audio>) {
         super.onSongListChanged(songs)
         val adapter = imagePageAdapter ?: return
+        // A previous removal may still be zooming out; settle it so the adapter and the
+        // song snapshot below are consistent before handling this change.
+        pager.finishPendingRemoval()
+        val previousIds = pagerSongIds
+        pagerSongIds = songs.map { it.id }
         val currentPos = MediaPlaybackManager.getCurrentSongPosition()
-        adapter.updateCount(songs.size)
-        pager.notifyDataSetChanged()
-        // Keep the pager on the correct page after the list shrinks or reorders.
-        pager.setCurrentItem(currentPos, smoothScroll = false)
+        val shownId = previousIds.getOrNull(pager.getCurrentItem())
+        val shownPageRemoved = shownId != null &&
+                songs.isNotEmpty() &&
+                previousIds.size == songs.size + 1 &&
+                songs.none { it.id == shownId }
+
+        if (shownPageRemoved) {
+            // The song on screen was deleted: zoom its page out, then bring in the next
+            // song (or the previous one if it was the last) as the current page.
+            pager.removeCurrentPageAnimated(currentPos) { adapter.updateCount(songs.size) }
+        } else {
+            adapter.updateCount(songs.size)
+            pager.notifyDataSetChanged()
+            // Keep the pager on the correct page after the list shrinks or reorders.
+            pager.setCurrentItem(currentPos, smoothScroll = false)
+        }
         count.text = buildString {
             append(currentPos + 1)
             append("/")
@@ -673,8 +694,11 @@ abstract class BasePlayerFragment : MediaFragment() {
     override fun onPositionChanged(position: Int) {
         super.onPositionChanged(position)
         Log.i(LOG_TAG, "Position changed to $position")
+        // When the queue has already shrunk, the list update that follows moves the pager
+        // (animating the removal), so a smooth scroll here would fight that animation.
+        val removalPending = MediaPlaybackManager.getSongs().size < (imagePageAdapter?.getCount() ?: 0)
         // Never move the pager while the user's finger is on it — that would fight the gesture.
-        if (pager.currentScrollState != FelicityPager.SCROLL_STATE_DRAGGING) {
+        if (!removalPending && pager.currentScrollState != FelicityPager.SCROLL_STATE_DRAGGING) {
             if (pager.getCurrentItem() != position) {
                 pager.setCurrentItem(position, true)
             }

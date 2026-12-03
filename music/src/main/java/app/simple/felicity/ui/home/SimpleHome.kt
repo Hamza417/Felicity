@@ -43,10 +43,6 @@ import java.util.Calendar
 /**
  * Simple home screen that displays all library panels in a scrollable list or grid.
  *
- * The header is managed by [AppHeader] and hides on downward scroll. The layout type
- * (list vs. grid) and grid span count are driven by [HomePreferences] and update live
- * when the user changes them through [SimpleHomeMenu].
- *
  * @author Hamza417
  */
 @AndroidEntryPoint
@@ -120,7 +116,7 @@ class SimpleHome : BaseHomeFragment() {
                     onMenuItemClick = { titleRes ->
                         when (titleRes) {
                             R.string.grid -> HomePreferences.setHomeLayoutType(CommonPreferencesConstants.GRID_TYPE_GRID)
-                            R.string.list_style -> HomePreferences.setHomeLayoutType(CommonPreferencesConstants.GRID_TYPE_LIST)
+                            R.string.list -> HomePreferences.setHomeLayoutType(CommonPreferencesConstants.GRID_TYPE_LIST)
                         }
                     },
                     onDismiss = {
@@ -294,7 +290,7 @@ class SimpleHome : BaseHomeFragment() {
                 headerBinding.gridType.setStartDrawable(R.drawable.ic_grid_16dp)
             }
             CommonPreferencesConstants.GRID_TYPE_LIST -> {
-                headerBinding.gridType.text = getString(R.string.list_style)
+                headerBinding.gridType.text = getString(R.string.list)
                 headerBinding.gridType.setStartDrawable(R.drawable.ic_list_16dp)
             }
         }

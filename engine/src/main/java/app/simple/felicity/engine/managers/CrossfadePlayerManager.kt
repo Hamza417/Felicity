@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -21,8 +22,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.simple.felicity.engine.audio.SharedAudioMixer
 import app.simple.felicity.engine.audio.VirtualAudioSink
+import app.simple.felicity.engine.factories.AppExtractorsFactory
 import app.simple.felicity.preferences.AudioPreferences
 
 /**
@@ -94,6 +97,7 @@ class CrossfadePlayerManager(
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val extractorsFactory = AppExtractorsFactory()
     private val audioAttributes = AudioAttributes.Builder()
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
         .setUsage(C.USAGE_MEDIA)
@@ -182,8 +186,6 @@ class CrossfadePlayerManager(
 
     private fun buildSlot(handleAudioFocus: Boolean): Slot {
         val sink = VirtualAudioSink(sharedMixer)
-        // Every call builds new processor instances. Sharing one between the slots would let the
-        // pre-rolling idle player flush the state of the one that is playing.
         sink.setAudioProcessors(audioProcessorManager.getPreMixProcessors())
 
         val renderersFactory = object : DefaultRenderersFactory(context) {
@@ -197,6 +199,7 @@ class CrossfadePlayerManager(
         renderersFactory.setEnableDecoderFallback(true)
 
         val player = ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context, extractorsFactory))
             .setAudioAttributes(audioAttributes, handleAudioFocus)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -298,6 +301,9 @@ class CrossfadePlayerManager(
                 decoderReuseEvaluation: DecoderReuseEvaluation?
         ) {
             slot.formatEvent = FormatEvent(eventTime, format, decoderReuseEvaluation)
+            if (format.sampleMimeType == MimeTypes.AUDIO_RAW) {
+                slot.decoderEvent = null
+            }
             if (!released && slot === active) {
                 analyticsListener?.onAudioInputFormatChanged(eventTime, format, decoderReuseEvaluation)
             }
@@ -412,6 +418,8 @@ class CrossfadePlayerManager(
             val inn = idle.player
             inn.stop()
             inn.clearMediaItems()
+            idle.decoderEvent = null
+            idle.formatEvent = null
         }
     }
 
@@ -555,6 +563,8 @@ class CrossfadePlayerManager(
         if (slot !== active) {
             slot.player.stop()
             slot.player.clearMediaItems()
+            slot.decoderEvent = null
+            slot.formatEvent = null
         }
     }
 

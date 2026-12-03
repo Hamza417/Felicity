@@ -843,6 +843,8 @@ public class Audio implements Parcelable {
                 || mt.contains("wav")
                 || mt.contains("alac")
                 || mt.contains("aiff")
+                || mt.contains("aif")
+                || mt.contains("aifc")
                 || mt.contains("ape")
                 || mt.contains("dsf")
                 || mt.contains("dsd");

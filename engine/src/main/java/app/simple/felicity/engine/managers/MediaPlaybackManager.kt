@@ -536,6 +536,9 @@ object MediaPlaybackManager {
         // Update internal position before ExoPlayer removal so listeners see correct state
         currentSongPosition = newCurrentPosition
 
+        // Capture the play intent before the removal so a paused player stays paused.
+        val shouldKeepPlaying = mediaController?.playWhenReady == true
+
         // Surgically remove item in ExoPlayer — no setMediaItems, no prepare, no gap.
         // ExoPlayer will automatically advance to the next item when the current item is removed.
         mediaController?.removeMediaItem(index)
@@ -549,10 +552,12 @@ object MediaPlaybackManager {
                     _playbackStateFlow.emit(MediaConstants.PLAYBACK_STOPPED)
                     _songSeekPositionFlow.emit(0L)
                 } else {
-                    // ExoPlayer auto-advances; force seek to confirm correct item and ensure
-                    // playback continues even if we were in a buffering state.
+                    // ExoPlayer auto-advances; force seek to confirm the correct item and keep
+                    // playing only if playback was active before the removal.
                     mediaController?.seekTo(newCurrentPosition, 0L)
-                    mediaController?.play()
+                    if (shouldKeepPlaying) {
+                        mediaController?.play()
+                    }
                 }
                 _songPositionFlow.emit(newCurrentPosition)
             }
