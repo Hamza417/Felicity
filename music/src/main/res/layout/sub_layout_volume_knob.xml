@@ -1,72 +1,78 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:gravity="center_horizontal"
-    android:orientation="vertical">
+    android:layout_gravity="center_vertical"
+    android:layout_marginBottom="@dimen/padding_15">
 
-    <LinearLayout
+    <!--
+        Two knobs, one half of the sheet each. The previous version was a horizontal LinearLayout
+        with fixed sizes (150dp + 20dp margin + 175dp = 345dp), which overflows any sheet narrower
+        than 345dp and clips both knobs. Constraining each knob to its half with a 1:1 ratio and a
+        150dp cap keeps them square and inside the sheet at every width.
+    -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/volume_mid_guideline"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:gravity="bottom"
-        android:baselineAligned="false"
-        android:orientation="horizontal">
+        android:orientation="vertical"
+        app:layout_constraintGuide_percent="0.5" />
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center_horizontal"
-            android:layout_gravity="center_vertical"
-            android:layout_marginEnd="@dimen/padding_20"
-            android:orientation="vertical">
+    <app.simple.felicity.decorations.knobs.FelicityKnobView
+        android:id="@+id/balanceKnob"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginEnd="@dimen/padding_10"
+        app:layout_constraintDimensionRatio="1:1"
+        app:layout_constraintEnd_toStartOf="@+id/volume_mid_guideline"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_max="@dimen/optimal_knob_dimension" />
 
-            <app.simple.felicity.decorations.knobs.FelicityKnobView
-                android:id="@+id/balanceKnob"
-                android:layout_width="@dimen/optimal_knob_dimension"
-                android:layout_height="@dimen/optimal_knob_dimension" />
+    <app.simple.felicity.decorations.typeface.TypeFaceTextView
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/padding_10"
+        android:ellipsize="marquee"
+        android:gravity="center"
+        android:maxLines="1"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:singleLine="true"
+        android:text="@string/balance"
+        android:textSize="@dimen/text_size_12"
+        app:appFontStyle="bold"
+        app:layout_constraintEnd_toStartOf="@+id/volume_mid_guideline"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/balanceKnob"
+        app:textColorStyle="heading" />
 
-            <app.simple.felicity.decorations.typeface.TypeFaceTextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textSize="@dimen/text_size_12"
-                android:text="@string/balance"
-                android:gravity="center"
-                android:ellipsize="marquee"
-                android:layout_marginTop="@dimen/padding_10"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:marqueeRepeatLimit="marquee_forever"
-                app:appFontStyle="bold"
-                app:textColorStyle="heading" />
-        </LinearLayout>
+    <app.simple.felicity.decorations.knobs.FelicityKnobView
+        android:id="@+id/volumeKnob"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginStart="@dimen/padding_10"
+        app:layout_constraintDimensionRatio="1:1"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@+id/volume_mid_guideline"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_max="@dimen/optimal_knob_dimension" />
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
+    <app.simple.felicity.decorations.typeface.TypeFaceTextView
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/padding_10"
+        android:ellipsize="marquee"
+        android:gravity="center"
+        android:maxLines="1"
+        android:marqueeRepeatLimit="marquee_forever"
+        android:singleLine="true"
+        android:text="@string/volume"
+        android:textSize="@dimen/text_size_12"
+        app:appFontStyle="bold"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@+id/volume_mid_guideline"
+        app:layout_constraintTop_toBottomOf="@+id/volumeKnob"
+        app:textColorStyle="heading" />
 
-            <app.simple.felicity.decorations.knobs.FelicityKnobView
-                android:id="@+id/volumeKnob"
-                android:layout_width="@dimen/volume_knob_dimension"
-                android:layout_height="@dimen/volume_knob_dimension" />
-
-            <app.simple.felicity.decorations.typeface.TypeFaceTextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textSize="@dimen/text_size_12"
-                android:text="@string/volume"
-                android:gravity="center"
-                android:ellipsize="marquee"
-                android:layout_marginTop="@dimen/padding_10"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:marqueeRepeatLimit="marquee_forever"
-                app:appFontStyle="bold"
-                app:textColorStyle="heading" />
-        </LinearLayout>
-
-    </LinearLayout>
-
-</LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>
