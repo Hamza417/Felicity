@@ -17,7 +17,7 @@
             app:layout_constraintGuide_percent="0.5" />
 
         <app.simple.felicity.decorations.knobs.FelicityKnobView
-            android:id="@+id/balanceKnob"
+            android:id="@+id/tape_saturation_knob"
             android:layout_width="@dimen/balance_knob_dimension"
             android:layout_height="@dimen/balance_knob_dimension"
             android:layout_marginTop="@dimen/padding_15"
@@ -26,11 +26,11 @@
             app:layout_constraintTop_toTopOf="parent" />
 
         <app.simple.felicity.decorations.typeface.TypeFaceTextView
-            android:id="@+id/balance_label"
+            android:id="@+id/tape_saturation_label"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:textSize="@dimen/text_size_12"
-            android:text="@string/balance"
+            android:text="@string/tape_saturation"
             android:gravity="center"
             android:ellipsize="marquee"
             android:layout_marginTop="@dimen/padding_10"
@@ -40,7 +40,7 @@
             app:appFontStyle="bold"
             app:layout_constraintEnd_toStartOf="@+id/mid_guideline"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/balanceKnob"
+            app:layout_constraintTop_toBottomOf="@+id/tape_saturation_knob"
             app:textColorStyle="heading" />
 
         <app.simple.felicity.decorations.knobs.FelicityKnobView
@@ -75,45 +75,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             app:barrierDirection="bottom"
-            app:constraint_referenced_ids="balance_label,stereo_widening_label" />
-
-        <app.simple.felicity.decorations.knobs.FelicityKnobView
-            android:id="@+id/tape_saturation_knob"
-            android:layout_width="@dimen/balance_knob_dimension"
-            android:layout_height="@dimen/balance_knob_dimension"
-            android:layout_marginTop="@dimen/padding_10"
-            app:layout_constraintEnd_toStartOf="@+id/mid_guideline"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/first_row_barrier" />
-
-        <app.simple.felicity.decorations.typeface.TypeFaceTextView
-            android:id="@+id/tape_saturation_label"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:textSize="@dimen/text_size_12"
-            android:text="@string/tape_saturation"
-            android:gravity="center"
-            android:ellipsize="marquee"
-            android:maxLines="1"
-            android:singleLine="true"
-            android:marqueeRepeatLimit="marquee_forever"
-            android:layout_marginTop="@dimen/padding_10"
-            app:appFontStyle="bold"
-            app:layout_constraintEnd_toStartOf="@+id/mid_guideline"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/tape_saturation_knob"
-            app:textColorStyle="heading" />
-
-
-
-        <androidx.constraintlayout.widget.Barrier
-            android:id="@+id/second_row_barrier"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:barrierDirection="bottom"
-            app:constraint_referenced_ids="tape_saturation_label" />
-
-
+            app:constraint_referenced_ids="tape_saturation_label,stereo_widening_label" />
 
         <app.simple.felicity.decorations.knobs.FelicityKnobView
             android:id="@+id/bass_knob"
@@ -122,7 +84,7 @@
             android:layout_marginTop="@dimen/padding_10"
             app:layout_constraintEnd_toStartOf="@+id/mid_guideline"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/second_row_barrier" />
+            app:layout_constraintTop_toBottomOf="@+id/first_row_barrier" />
 
         <app.simple.felicity.decorations.typeface.TypeFaceTextView
             android:id="@+id/bass_label"
@@ -149,7 +111,7 @@
             android:layout_marginTop="@dimen/padding_10"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toEndOf="@+id/mid_guideline"
-            app:layout_constraintTop_toBottomOf="@+id/second_row_barrier" />
+            app:layout_constraintTop_toBottomOf="@+id/first_row_barrier" />
 
         <app.simple.felicity.decorations.typeface.TypeFaceTextView
             android:id="@+id/treble_label"

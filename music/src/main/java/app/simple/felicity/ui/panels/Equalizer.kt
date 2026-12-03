@@ -545,38 +545,14 @@ class Equalizer : MediaFragment() {
     }
 
     // -------------------------------------------------------------------------
-    // Speaker screen knobs (balance, stereo widening, tape saturation)
+    // Speaker screen knobs (stereo widening, tape saturation)
     // -------------------------------------------------------------------------
 
     /**
-     * Wires up the three knobs on the speaker screen. Called lazily the first time
+     * Wires up the knobs on the speaker screen. Called lazily the first time
      * the user swipes to panel 1.
      */
     private fun setupSpeakerKnobs(state: EqualizerViewModel.EqualizerInitialState) {
-        // Balance knob (constant-power panning).
-        // Knob value 0-100 maps to pan -1 (full left) ... 0 (center) ... +1 (full right).
-        binding.speakerScreen.balanceKnob.centerSnapEnabled = true
-        binding.speakerScreen.balanceKnob.setTickTexts("L", "R")
-        binding.speakerScreen.balanceKnob.setKnobPosition(panToKnobValue(state.balance), animate = false)
-        binding.speakerScreen.balanceKnob.setListener(object : FelicityKnobListener {
-            override fun onIncrement(value: Float) {}
-
-            override fun onRotate(value: Float) {
-                val pan = knobValueToPan(value)
-                EqualizerPreferences.setBalance(pan)
-                Log.d(TAG, "Balance updated: pan=$pan")
-            }
-
-            override fun onLabel(value: Float): String {
-                val pan = knobValueToPan(value)
-                return when {
-                    pan < -0.02f -> "L ${"%.0f".format(-pan * 100)}%"
-                    pan > 0.02f -> "R ${"%.0f".format(pan * 100)}%"
-                    else -> "C"
-                }
-            }
-        })
-
         // Stereo widening knob (mid/side matrix).
         // Knob value 0-100 maps to width 0.0 (mono) ... 1.0 (normal) ... 2.0 (max wide).
         binding.speakerScreen.stereoWideningKnob.centerSnapEnabled = true
@@ -763,12 +739,6 @@ class Equalizer : MediaFragment() {
         }
 
         const val TAG = "Equalizer"
-
-        /** Maps knob position [0..100] to pan [-1..1]. */
-        fun knobValueToPan(knobValue: Float): Float = ((knobValue - 50f) / 50f).coerceIn(-1f, 1f)
-
-        /** Maps pan [-1..1] to knob position [0..100]. */
-        fun panToKnobValue(pan: Float): Float = ((pan * 50f) + 50f).coerceIn(0f, 100f)
 
         /** Maps knob position [0..100] to stereo width [0..2]. */
         fun knobValueToWidth(knobValue: Float): Float = (knobValue / 50f).coerceIn(0f, 2f)

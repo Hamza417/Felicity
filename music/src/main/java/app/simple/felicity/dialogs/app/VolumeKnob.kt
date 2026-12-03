@@ -115,6 +115,30 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 }
         }
 
+        // Balance knob (constant-power panning).
+        // Knob value 0-100 maps to pan -1 (full left) ... 0 (center) ... +1 (full right).
+        binding.volumeKnobLayout.balanceKnob.centerSnapEnabled = true
+        binding.volumeKnobLayout.balanceKnob.setTickTexts("L", "R")
+        binding.volumeKnobLayout.balanceKnob.setKnobPosition(panToKnobValue(EqualizerPreferences.getBalance()), animate = false)
+        binding.volumeKnobLayout.balanceKnob.setListener(object : FelicityKnobListener {
+            override fun onIncrement(value: Float) {}
+
+            override fun onRotate(value: Float) {
+                val pan = knobValueToPan(value)
+                EqualizerPreferences.setBalance(pan)
+                Log.d(TAG, "Balance updated: pan=$pan")
+            }
+
+            override fun onLabel(value: Float): String {
+                val pan = knobValueToPan(value)
+                return when {
+                    pan < -0.02f -> "L ${"%.0f".format(-pan * 100)}%"
+                    pan > 0.02f -> "R ${"%.0f".format(pan * 100)}%"
+                    else -> "C"
+                }
+            }
+        })
+
         // Volume Knob
         setVolumeKnobPosition()
         binding.volumeKnobLayout.volumeKnob.setTickTexts("0", "100")
@@ -546,6 +570,10 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         /** Maps a speed multiplier [0.5..2.0] to knob position [0..100]. */
         fun speedToKnobValue(speed: Float): Float =
             (kotlin.math.ln(speed.toDouble()) / kotlin.math.ln(2.0) * 50.0 + 50.0).toFloat().coerceIn(0f, 100f)
+
+        fun panToKnobValue(pan: Float): Float = ((pan * 50f) + 50f).coerceIn(0f, 100f)
+
+        fun knobValueToPan(knobValue: Float): Float = ((knobValue - 50f) / 50f).coerceIn(-1f, 1f)
 
         interface VolumeListener {
 
