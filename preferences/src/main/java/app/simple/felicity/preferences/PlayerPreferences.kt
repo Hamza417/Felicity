@@ -32,6 +32,16 @@ object PlayerPreferences {
     const val SLEEP_TIMER_ACTION_PAUSE = 0
     const val SLEEP_TIMER_ACTION_SHUTDOWN = 1
 
+    private const val FINISH_LAST_SONG = "finish_last_song"
+
+    fun setFinishLastSong(value: Boolean) {
+        SharedPreferences.getSharedPreferences().edit { putBoolean(FINISH_LAST_SONG, value) }
+    }
+
+    fun isFinishLastSong(): Boolean {
+        return SharedPreferences.getSharedPreferences().getBoolean(FINISH_LAST_SONG, false)
+    }
+
     fun setRepeatMode(value: Int) {
         SharedPreferences.getSharedPreferences().edit { putInt(REPEAT_MODE, value) }
     }

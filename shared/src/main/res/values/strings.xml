@@ -574,6 +574,8 @@
     <string name="till_this_song">Till This Song</string>
     <string name="final_action">Final Action</string>
     <string name="final_action_summary">Final action taken after the countdown finishes.</string>
+    <string name="finish_last_song">Finish Last Song</string>
+    <string name="finish_last_song_summary">Wait till the current song is finished before executing the final action.</string>
     <string name="volume_knob_position">Volume Knob Position</string>
     <string name="volume_knob_position_summary">Change the position of the volume knob.</string>
     <string name="left">Left</string>

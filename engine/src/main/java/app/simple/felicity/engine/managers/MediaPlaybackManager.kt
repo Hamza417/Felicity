@@ -1542,7 +1542,7 @@ object MediaPlaybackManager {
     val shutdownAppFlow: SharedFlow<Unit> = _shutdownAppFlow.asSharedFlow()
 
     fun isSleepTimerRunning(): Boolean {
-        return sleepTimer != null || isSleepTimerSyncedWithSong
+        return sleepTimer != null || isSleepTimerSyncedWithSong || pauseAfterCurrentSong
     }
 
     private fun handleSleepTimerAction() {
@@ -1605,8 +1605,12 @@ object MediaPlaybackManager {
                     sleepTimerRemainingMs = 0L
                     sleepTimer = null
                     updateSleepTimerRemaining(0L)
-                    _sleepTimerStateFlow.value = false
-                    handleSleepTimerAction()
+                    if (PlayerPreferences.isFinishLastSong()) {
+                        pauseAfterCurrentSong = true
+                    } else {
+                        _sleepTimerStateFlow.value = false
+                        handleSleepTimerAction()
+                    }
                 }
             }.start()
             _sleepTimerStateFlow.value = true

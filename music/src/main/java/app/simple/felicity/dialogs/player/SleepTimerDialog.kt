@@ -35,6 +35,7 @@ class SleepTimerDialog : ScopedBottomSheetFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         updateFinalAction()
+        updateFinishLastSongToggle()
 
         val isRunning = MediaPlaybackManager.isSleepTimerRunning()
 
@@ -184,6 +185,13 @@ class SleepTimerDialog : ScopedBottomSheetFragment() {
                 0 -> PlayerPreferences.setSleepTimerAction(PlayerPreferences.SLEEP_TIMER_ACTION_PAUSE)
                 1 -> PlayerPreferences.setSleepTimerAction(PlayerPreferences.SLEEP_TIMER_ACTION_SHUTDOWN)
             }
+        }
+    }
+
+    private fun updateFinishLastSongToggle() {
+        binding.finishLastSongToggle.isChecked = PlayerPreferences.isFinishLastSong()
+        binding.finishLastSongToggle.setOnCheckedChangeListener { _, isChecked ->
+            PlayerPreferences.setFinishLastSong(isChecked)
         }
     }
 
