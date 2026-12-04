@@ -7,6 +7,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import android.util.LruCache
 import androidx.core.net.toUri
 import app.simple.felicity.preferences.SAFPreferences
 import app.simple.felicity.repository.covers.BaseCoverLoader.loadEmbeddedArtwork
@@ -14,7 +15,6 @@ import app.simple.felicity.repository.covers.BaseCoverLoader.loadExternalArtwork
 import app.simple.felicity.repository.covers.BaseCoverLoader.loadExternalArtworkSAF
 import app.simple.felicity.repository.metadata.TagLibBridge
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Core cover art loading functionality shared across all media types.
@@ -26,6 +26,16 @@ import java.util.concurrent.ConcurrentHashMap
 internal object BaseCoverLoader {
     private const val TAG = "BaseCoverLoader"
     private const val ALBUM_ART_PATH = "/no_album_art.png"
+
+    /** Lower/upper bounds for the artwork cache budget, in bytes. */
+    private const val MIN_CACHE_BYTES = 32L * 1024 * 1024
+    private const val MAX_CACHE_BYTES = 96L * 1024 * 1024
+
+    /**
+     * Charge for a cached "this folder has no artwork" marker, so negative lookups stay cheap
+     * but still occupy the cache and can be evicted.
+     */
+    private const val NEGATIVE_ENTRY_BYTES = 256
 
     /**
      * Pre-compiled regex for sanitizing names into filesystem-safe filenames.
@@ -41,16 +51,112 @@ internal object BaseCoverLoader {
      *
      * The value is a [Result] wrapping the bitmap so we can distinguish between
      * "not cached yet" (absent) and "cached as empty" (present with null inside).
+     *
+     * <p>Bounded by bytes, not entries: the previous unbounded map pinned one full-resolution
+     * master per album and kept the native heap climbing for as long as the user kept skipping
+     * tracks (#213). Evicted masters are recycled eagerly; callers only ever receive a copy, so
+     * the cache is the sole owner of the pixels it holds.</p>
      */
-    private val externalArtworkCache = ConcurrentHashMap<String, Result<Bitmap?>>()
+    private val externalArtworkCache = object : LruCache<String, Result<Bitmap?>>(cacheBudgetBytes()) {
+
+        override fun sizeOf(key: String, value: Result<Bitmap?>): Int {
+            val bitmap = value.getOrNull() ?: return NEGATIVE_ENTRY_BYTES
+            return bitmap.allocationByteCount.coerceAtLeast(1)
+        }
+
+        override fun entryRemoved(
+                evicted: Boolean,
+                key: String,
+                oldValue: Result<Bitmap?>,
+                newValue: Result<Bitmap?>?
+        ) {
+            val bitmap = oldValue.getOrNull() ?: return
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
+    /**
+     * Budget for [externalArtworkCache]: a fraction of the heap, clamped so that a small device
+     * still keeps a handful of covers and a big one cannot hold the whole library.
+     */
+    private fun cacheBudgetBytes(): Int =
+            (Runtime.getRuntime().maxMemory() / 12)
+                .coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES)
+                .toInt()
 
     /**
      * Clears the in-memory external artwork cache. Call this when the user adds or removes
      * music folders so stale entries don't linger.
      */
     fun clearExternalArtworkCache() {
-        externalArtworkCache.clear()
+        externalArtworkCache.evictAll()
         Log.d(TAG, "External artwork cache cleared")
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Sampled decoding
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Decodes an image through [open] without ever materialising it at full resolution.
+     *
+     * <p>Two passes: the first only reads the bounds ([BitmapFactory.Options.inJustDecodeBounds]),
+     * the second decodes with a power-of-two [BitmapFactory.Options.inSampleSize] and lets
+     * [capToMaxDimension] trim whatever is left. Both passes reopen the stream, which content
+     * resolvers support.</p>
+     *
+     * @param open Opens a fresh stream over the image bytes; called twice.
+     * @return The downsampled bitmap, or null when the bytes are not a decodable image.
+     */
+    private fun decodeSampled(open: () -> java.io.InputStream?): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val options = sampledOptions(bounds.outWidth, bounds.outHeight) ?: return null
+        return capToMaxDimension(open()?.use { BitmapFactory.decodeStream(it, null, options) })
+    }
+
+    /** Byte-array variant of [decodeSampled]; used for embedded artwork. */
+    private fun decodeSampled(bytes: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val options = sampledOptions(bounds.outWidth, bounds.outHeight) ?: return null
+        return capToMaxDimension(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
+    }
+
+    /**
+     * Builds the decode options that get the longest side close to [MAX_ARTWORK_DIMENSION].
+     *
+     * <p>[BitmapFactory.Options.inSampleSize] only halves, so a 3000 px source can land on
+     * 1500 px; [capToMaxDimension] trims the remainder. A density-based scale would land exactly
+     * on the cap but leaves the bitmap tagged with a fake dpi, which some views then mis-size.</p>
+     *
+     * @return null when the bounds are unusable (not an image, or a broken header).
+     */
+    private fun sampledOptions(width: Int, height: Int): BitmapFactory.Options? {
+        if (width <= 0 || height <= 0) return null
+
+        val longest = maxOf(width, height)
+        return BitmapFactory.Options().apply { inSampleSize = artworkSampleSize(longest) }
+    }
+
+    /**
+     * Scales [bitmap] down to [MAX_ARTWORK_DIMENSION] on its longest side, recycling the
+     * intermediate decode so it does not linger until the next GC.
+     */
+    private fun capToMaxDimension(bitmap: Bitmap?): Bitmap? {
+        if (bitmap == null) return null
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest <= MAX_ARTWORK_DIMENSION) return bitmap
+
+        val scale = MAX_ARTWORK_DIMENSION.toFloat() / longest
+        val scaled = Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+        )
+        if (scaled !== bitmap && !bitmap.isRecycled) bitmap.recycle()
+        return scaled
     }
 
     /**
@@ -87,11 +193,16 @@ internal object BaseCoverLoader {
 
         // Return a fresh copy of the cached bitmap so Glide can freely recycle the
         // copy it receives without corrupting the master we're holding in the cache.
-        // If the cached bitmap was already recycled (Glide put it back in its pool),
-        // we evict the stale entry and fall through to re-scan the folder.
-        externalArtworkCache[cacheKey]?.let { cached ->
+        // If the cached bitmap was already recycled, we evict the stale entry and fall
+        // through to re-scan the folder. Copying under the cache lock keeps an eviction
+        // on another thread from recycling the master mid-copy.
+        externalArtworkCache.get(cacheKey)?.let { cached ->
             val bitmap = cached.getOrNull() ?: return null
-            if (!bitmap.isRecycled) return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
+            synchronized(externalArtworkCache) {
+                if (!bitmap.isRecycled) {
+                    return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
+                }
+            }
             externalArtworkCache.remove(cacheKey)
         }
 
@@ -101,10 +212,10 @@ internal object BaseCoverLoader {
             val artFile = File(directory, filename)
             if (artFile.exists()) {
                 try {
-                    val bitmap = BitmapFactory.decodeFile(artFile.absolutePath)
+                    val bitmap = decodeSampled { artFile.inputStream() }
                     if (bitmap != null) {
-                        Log.d(TAG, "Found external art: ${artFile.name}")
-                        externalArtworkCache[cacheKey] = Result.success(bitmap)
+                        Log.d(TAG, "Found external art: ${artFile.name} (${bitmap.width}x${bitmap.height})")
+                        externalArtworkCache.put(cacheKey, Result.success(bitmap))
                         return bitmap
                     }
                 } catch (e: Exception) {
@@ -114,7 +225,7 @@ internal object BaseCoverLoader {
         }
 
         // Store a null result so we don't re-scan this folder for future tracks.
-        externalArtworkCache[cacheKey] = Result.success(null)
+        externalArtworkCache.put(cacheKey, Result.success(null))
         return null
     }
 
@@ -175,10 +286,13 @@ internal object BaseCoverLoader {
     fun loadExternalArtworkSAFByDocId(context: Context, parentDocId: String, customNames: List<String> = emptyList()): Bitmap? {
         // Same recycled-bitmap guard as the file-path variant: return a fresh copy and
         // evict the entry if Glide already recycled the cached master.
-        externalArtworkCache[parentDocId]?.let { cached ->
-            val bitmap = cached.getOrNull()
-            if (bitmap == null) return null
-            if (!bitmap.isRecycled) return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
+        externalArtworkCache.get(parentDocId)?.let { cached ->
+            val bitmap = cached.getOrNull() ?: return null
+            synchronized(externalArtworkCache) {
+                if (!bitmap.isRecycled) {
+                    return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
+                }
+            }
             externalArtworkCache.remove(parentDocId)
         }
 
@@ -195,7 +309,7 @@ internal object BaseCoverLoader {
 
         if (treeUri == null) {
             Log.w(TAG, "No matching tree URI found for document: $parentDocId")
-            externalArtworkCache[parentDocId] = Result.success(null)
+            externalArtworkCache.put(parentDocId, Result.success(null))
             return null
         }
 
@@ -205,23 +319,21 @@ internal object BaseCoverLoader {
         for (filename in COMMON_ARTWORK_NAMES + customNames) {
             val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, "$parentDocId/$filename")
             val bitmap = try {
-                context.contentResolver.openInputStream(childUri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                }
+                decodeSampled { context.contentResolver.openInputStream(childUri) }
             } catch (e: Exception) {
                 // File doesn't exist or can't be read — not an error worth logging every time.
                 null
             }
 
             if (bitmap != null) {
-                Log.d(TAG, "Found SAF external art: $filename")
-                externalArtworkCache[parentDocId] = Result.success(bitmap)
+                Log.d(TAG, "Found SAF external art: $filename (${bitmap.width}x${bitmap.height})")
+                externalArtworkCache.put(parentDocId, Result.success(bitmap))
                 return bitmap
             }
         }
 
         // Nothing found — cache the negative result to skip this folder next time.
-        externalArtworkCache[parentDocId] = Result.success(null)
+        externalArtworkCache.put(parentDocId, Result.success(null))
         return null
     }
 
@@ -270,7 +382,7 @@ internal object BaseCoverLoader {
             context.contentResolver.openFileDescriptor(audioUri, "r")?.use { pfd ->
                 val bytes = TagLibBridge.nativeExtractArtworkFromFd(pfd.fd)
                 if (bytes != null && bytes.isNotEmpty()) {
-                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    val bitmap = decodeSampled(bytes)
                     if (bitmap != null) Log.d(TAG, "TagLib extracted artwork from: $audioUri")
                     bitmap
                 } else {
@@ -293,7 +405,7 @@ internal object BaseCoverLoader {
             retriever.setDataSource(context, audioUri)
             val embeddedPicture = retriever.embeddedPicture
             if (embeddedPicture != null && embeddedPicture.isNotEmpty()) {
-                val bitmap = BitmapFactory.decodeByteArray(embeddedPicture, 0, embeddedPicture.size)
+                val bitmap = decodeSampled(embeddedPicture)
                 if (bitmap != null) Log.d(TAG, "MMR extracted artwork from: $audioUri")
                 bitmap
             } else {
