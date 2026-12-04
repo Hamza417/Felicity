@@ -1,0 +1,14 @@
+{
+  "source_analysis": ".workbuddy/skills/i18n-adapt/state/analysis.json",
+  "translations": {
+    "values-zh-rCN": {
+      "crossfade": "交叉淡入",
+      "x_albums": "%1$d 张专辑",
+      "number_of_songs": ["%d 首歌曲", "%d 首歌曲"]
+    },
+    "values-de-rDE": {
+      "crossfade": "Crossfade",
+      "x_albums": "%1$d Alben"
+    }
+  }
+}

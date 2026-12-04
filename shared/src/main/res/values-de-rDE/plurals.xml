@@ -20,4 +20,8 @@
         <item quantity="one">%d Lesezeichen</item>
         <item quantity="other">%d Lesezeichen</item>
     </plurals>
+    <plurals name="best_matches">
+        <item quantity="one">%d beste Übereinstimmung</item>
+        <item quantity="other">%d beste Übereinstimmungen</item>
+    </plurals>
 </resources>
