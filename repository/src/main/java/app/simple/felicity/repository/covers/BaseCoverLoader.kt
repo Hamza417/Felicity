@@ -49,29 +49,45 @@ internal object BaseCoverLoader {
      * same folder over and over for every track inside an album — which was the main culprit
      * behind the 2-second load times.
      *
-     * The value is a [Result] wrapping the bitmap so we can distinguish between
-     * "not cached yet" (absent) and "cached as empty" (present with null inside).
+     * The value is an [ArtworkEntry] so we can distinguish between "not cached yet" (absent) and
+     * "cached as empty" (present with a null bitmap inside), and so the byte cost stays frozen
+     * even after the bitmap has been recycled.
      *
      * <p>Bounded by bytes, not entries: the previous unbounded map pinned one full-resolution
      * master per album and kept the native heap climbing for as long as the user kept skipping
      * tracks (#213). Evicted masters are recycled eagerly; callers only ever receive a copy, so
      * the cache is the sole owner of the pixels it holds.</p>
      */
-    private val externalArtworkCache = object : LruCache<String, Result<Bitmap?>>(cacheBudgetBytes()) {
+    private val externalArtworkCache = object : LruCache<String, ArtworkEntry>(cacheBudgetBytes()) {
 
-        override fun sizeOf(key: String, value: Result<Bitmap?>): Int {
-            val bitmap = value.getOrNull() ?: return NEGATIVE_ENTRY_BYTES
-            return bitmap.allocationByteCount.coerceAtLeast(1)
-        }
+        override fun sizeOf(key: String, value: ArtworkEntry): Int = value.bytes
 
         override fun entryRemoved(
                 evicted: Boolean,
                 key: String,
-                oldValue: Result<Bitmap?>,
-                newValue: Result<Bitmap?>?
+                oldValue: ArtworkEntry,
+                newValue: ArtworkEntry?
         ) {
-            val bitmap = oldValue.getOrNull() ?: return
+            val bitmap = oldValue.bitmap ?: return
             if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
+    /**
+     * A cached artwork result: the master bitmap (null when the folder simply has no artwork) plus
+     * the byte cost measured **when it was inserted**.
+     *
+     * <p>The cost has to be frozen here: [LruCache] re-reads `sizeOf` for an entry it already
+     * holds, and recycling a bitmap drives `allocationByteCount` to zero, which made it throw
+     * "sizeOf() is reporting inconsistent results" and failed the cover load.</p>
+     */
+    private class ArtworkEntry(val bitmap: Bitmap?, val bytes: Int) {
+
+        companion object {
+            fun of(bitmap: Bitmap?): ArtworkEntry = ArtworkEntry(
+                    bitmap,
+                    bitmap?.allocationByteCount ?: NEGATIVE_ENTRY_BYTES
+            )
         }
     }
 
@@ -197,7 +213,7 @@ internal object BaseCoverLoader {
         // through to re-scan the folder. Copying under the cache lock keeps an eviction
         // on another thread from recycling the master mid-copy.
         externalArtworkCache.get(cacheKey)?.let { cached ->
-            val bitmap = cached.getOrNull() ?: return null
+            val bitmap = cached.bitmap ?: return null
             synchronized(externalArtworkCache) {
                 if (!bitmap.isRecycled) {
                     return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
@@ -215,7 +231,7 @@ internal object BaseCoverLoader {
                     val bitmap = decodeSampled { artFile.inputStream() }
                     if (bitmap != null) {
                         Log.d(TAG, "Found external art: ${artFile.name} (${bitmap.width}x${bitmap.height})")
-                        externalArtworkCache.put(cacheKey, Result.success(bitmap))
+                        externalArtworkCache.put(cacheKey, ArtworkEntry.of(bitmap))
                         return bitmap
                     }
                 } catch (e: Exception) {
@@ -225,7 +241,7 @@ internal object BaseCoverLoader {
         }
 
         // Store a null result so we don't re-scan this folder for future tracks.
-        externalArtworkCache.put(cacheKey, Result.success(null))
+        externalArtworkCache.put(cacheKey, ArtworkEntry.of(null))
         return null
     }
 
@@ -287,7 +303,7 @@ internal object BaseCoverLoader {
         // Same recycled-bitmap guard as the file-path variant: return a fresh copy and
         // evict the entry if Glide already recycled the cached master.
         externalArtworkCache.get(parentDocId)?.let { cached ->
-            val bitmap = cached.getOrNull() ?: return null
+            val bitmap = cached.bitmap ?: return null
             synchronized(externalArtworkCache) {
                 if (!bitmap.isRecycled) {
                     return bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
@@ -309,7 +325,7 @@ internal object BaseCoverLoader {
 
         if (treeUri == null) {
             Log.w(TAG, "No matching tree URI found for document: $parentDocId")
-            externalArtworkCache.put(parentDocId, Result.success(null))
+            externalArtworkCache.put(parentDocId, ArtworkEntry.of(null))
             return null
         }
 
@@ -327,13 +343,13 @@ internal object BaseCoverLoader {
 
             if (bitmap != null) {
                 Log.d(TAG, "Found SAF external art: $filename (${bitmap.width}x${bitmap.height})")
-                externalArtworkCache.put(parentDocId, Result.success(bitmap))
+                externalArtworkCache.put(parentDocId, ArtworkEntry.of(bitmap))
                 return bitmap
             }
         }
 
         // Nothing found — cache the negative result to skip this folder next time.
-        externalArtworkCache.put(parentDocId, Result.success(null))
+        externalArtworkCache.put(parentDocId, ArtworkEntry.of(null))
         return null
     }
 
