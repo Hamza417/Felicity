@@ -166,7 +166,13 @@ class CrossfadePlayerManager(
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Crossfade monitor failed", e)
             }
-            mainHandler.postDelayed(this, TICK_MS)
+            // release() may have run while tick() was in flight (e.g. a decoder error on the
+            // playback thread triggers an engine rebuild from inside tick()). Its
+            // removeCallbacksAndMessages cannot cancel a runnable that is already executing,
+            // so without this second check we re-enqueue ourselves against a manager whose
+            // playback looper has already been quit, producing "message to a dead thread"
+            // warnings and keeping the stale manager reachable.
+            if (!released) mainHandler.postDelayed(this, TICK_MS)
         }
     }
 
@@ -726,6 +732,17 @@ class CrossfadePlayerManager(
         slotB.player.release()
         sharedMixer.stop()
         playbackThread.quitSafely()
+        // ExoPlayer.release() posts its teardown onto the playback looper. quitSafely() only
+        // marks the queue as draining; without join() the thread can still be alive when this
+        // manager is dropped, and with every decoder fallback/restore building a brand new
+        // manager + HandlerThread, the un-joined threads and the native sinks/decoders they
+        // own pile up until the heap hits its limit (OOM after sustained sequential playback
+        // of a library whose tracks all need the FFmpeg fallback).
+        try {
+            playbackThread.join(THREAD_JOIN_MS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
     }
 
     private companion object {
@@ -736,5 +753,6 @@ class CrossfadePlayerManager(
         const val FADE_TIMEOUT_SLACK_MS = 5000L
         const val ABORT_FADE_MS = 50L
         const val ABORT_GRACE_MS = 1000L
+        const val THREAD_JOIN_MS = 2000L
     }
 }

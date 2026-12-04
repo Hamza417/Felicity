@@ -49,6 +49,7 @@ import app.simple.felicity.engine.audio.SharedAudioMixer
 import app.simple.felicity.engine.managers.AudioPipelineManager
 import app.simple.felicity.engine.managers.AudioProcessorManager
 import app.simple.felicity.engine.managers.CrossfadePlayerManager
+import app.simple.felicity.engine.managers.DecoderFallbackState
 import app.simple.felicity.engine.managers.EqualizerManager
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.engine.managers.PlaybackStateManager
@@ -201,17 +202,15 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     private var cachedSongList: List<Audio> = emptyList()
 
     /**
-     * Tracks whether we are currently in a silent FFmpeg fallback retry for a failed track.
-     * When true the next decoding error on the same item is treated as a final failure,
-     * the original decoder is restored and the track is skipped.
+     * Sticky FFmpeg fallback bookkeeping (#213).
+     *
+     * A track that the platform decoder cannot handle is retried once through the FFmpeg
+     * extension renderer, which requires a full engine rebuild. The engine then *stays* on
+     * FFmpeg for the rest of the queue instead of being rebuilt back to the user's decoder at
+     * every following item — that second rebuild per track is what made sequential playback of
+     * an ALAC library exhaust the heap. See [DecoderFallbackState] for the exact rules.
      */
-    private var ffmpegFallbackActive = false
-
-    /** The [MediaItem] that triggered the decoding error we are retrying via FFmpeg. */
-    private var ffmpegFallbackItem: MediaItem? = null
-
-    /** The decoder the user had configured before a fallback attempt was started. */
-    private var preFallbackDecoder: Int = AudioPreferences.LOCAL_DECODER
+    private val decoderFallback = DecoderFallbackState()
 
     /**
      * The name of the most recently initialized audio decoder, captured via [analyticsListener].
@@ -439,14 +438,20 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * configures the RenderersFactory based on user preferences and builds a new ExoPlayer instance.
      * If a player already exists, it is released before creating the new one.
      */
-    private fun buildPlayer() {
-        // Configure extension mode based on preferences
-        val extensionMode = if (AudioPreferences.getAudioDecoder() == AudioPreferences.FFMPEG) {
-            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-        } else {
-            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+    private fun buildPlayer(keepStickyFallback: Boolean = true) {
+        // Configure extension mode based on preferences, unless a sticky FFmpeg segment is still
+        // active: rebuilding for an unrelated reason (Hi-Res toggle, output sink change, ...) must
+        // not silently drop back to the platform decoder, or the next track would fail and rebuild
+        // the engine again — the very churn this fix removes.
+        val extensionMode = when {
+            keepStickyFallback && decoderFallback.isSticky ->
+                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            AudioPreferences.getAudioDecoder() == AudioPreferences.FFMPEG ->
+                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            else -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
         }
-
+        // Keep the factory in sync as well: some rebuild paths read its mode back.
+        renderersFactory?.setExtensionRendererMode(extensionMode)
         // Configure LoadControl with optimized buffer settings based on hi-res mode
         val hiresEnabled = AudioPreferences.isHiresOutputEnabled()
 
@@ -528,11 +533,15 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val currentPos = player.currentPosition
         val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
 
+        // The user just picked a decoder: whatever sticky fallback segment was running is over,
+        // and the rebuild below must follow the new preference rather than keep FFmpeg.
+        decoderFallback.clear()
+
         // Release the old player to free up codecs/resources
         playerManager.release()
 
         // Build the new player with updated Factory settings
-        buildPlayer()
+        buildPlayer(keepStickyFallback = false)
 
         // Restore the full queue and position
         if (mediaItems.isNotEmpty()) {
@@ -662,7 +671,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     private fun retryWithFfmpegFallback(failedItem: MediaItem?) {
         if (failedItem == null) {
             Log.w(TAG, "retryWithFfmpegFallback: no failed item, aborting.")
-            ffmpegFallbackActive = false
+            decoderFallback.finishRetry()
             return
         }
 
@@ -714,6 +723,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 TAG, "FFmpeg fallback: re-trying '${failedItem.mediaId}' at ${resumePosition}ms " +
                 "with FFmpeg (playWhenReady=$wasPlayWhenReady)."
         )
+        Log.i(TAG, "DIAG fallback: engine rebuilt #1 with FFmpeg for '${failedItem.mediaId}'.")
     }
 
     /**
@@ -726,6 +736,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         } else {
             DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
         }
+
+        // The segment is over the moment we start rebuilding: drop the sticky flag first so the
+        // player rebuild below (and anything it triggers) cannot ask for another restore.
+        decoderFallback.clear()
 
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
@@ -743,7 +757,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         mediaSession?.player = playerManager.getSessionPlayer()!!
-        Log.d(TAG, "Decoder restored to mode $decoderMode (extensionMode=$extensionMode) without preference change.")
+        Log.i(TAG, "DIAG restore: engine rebuilt with decoder $decoderMode (extensionMode=$extensionMode), user preference untouched.")
     }
 
     /**
@@ -767,6 +781,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * shared-preference read. Used for transient fallback / restore operations.
      */
     private fun buildPlayerWithExtensionMode(extensionMode: Int) {
+        // Keep the factory in sync so a later plain rebuild cannot resurrect the previous mode.
+        renderersFactory?.setExtensionRendererMode(extensionMode)
         val hiresEnabled = AudioPreferences.isHiresOutputEnabled()
         val loadControl = if (hiresEnabled) {
             DefaultLoadControl.Builder()
@@ -1079,32 +1095,30 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
                     val failedItem = player.currentMediaItem
 
-                    if (ffmpegFallbackActive) {
-                        // FFmpeg also failed – give up, restore original decoder and skip.
-                        Log.w(TAG, "FFmpeg fallback also failed for '${failedItem?.mediaId}', skipping track and restoring decoder.")
-                        ffmpegFallbackActive = false
-                        ffmpegFallbackItem = null
+                    if (decoderFallback.isRetryInFlight) {
+                        // FFmpeg also failed – give up on this track and skip it. The engine stays
+                        // on FFmpeg (sticky): rebuilding it back here would only make the *next*
+                        // track fail natively and trigger yet another rebuild.
+                        Log.w(TAG, "FFmpeg fallback also failed for '${failedItem?.mediaId}', skipping track (engine stays on FFmpeg).")
+                        decoderFallback.finishRetry()
                         // Notify user that the track could not be played by any available decoder.
                         playbackErrorNotifier.notifyPlaybackError(
                                 failedItem?.mediaId,
                                 error
                         )
-                        // Restore user's original decoder choice silently (no pref write – just engine mode).
-                        restoreDecoderMode(preFallbackDecoder)
                         skipOrRestartTrack()
-                    } else if (AudioPreferences.isFallbackToSoftwareDecoderEnabled()
+                    } else if (!decoderFallback.isSticky
+                            && AudioPreferences.isFallbackToSoftwareDecoderEnabled()
                             && AudioPreferences.getAudioDecoder() != AudioPreferences.FFMPEG) {
                         // Primary decoder failed and fallback is enabled – try FFmpeg silently.
                         Log.i(TAG, "Primary decoder failed; silently retrying '${failedItem?.mediaId}' with FFmpeg.")
-                        preFallbackDecoder = AudioPreferences.getAudioDecoder()
-                        ffmpegFallbackActive = true
-                        ffmpegFallbackItem = failedItem
+                        decoderFallback.startRetry(failedItem?.mediaId, AudioPreferences.getAudioDecoder())
                         retryWithFfmpegFallback(failedItem)
                     } else {
-                        // Fallback disabled, or already on FFmpeg – just skip.
-                        Log.w(TAG, "Skipping track (fallback disabled or already using FFmpeg).")
-                        ffmpegFallbackActive = false
-                        ffmpegFallbackItem = null
+                        // Fallback disabled, already on FFmpeg, or the engine is already sticky –
+                        // just skip. Retrying a sticky engine would rebuild it into the same mode.
+                        Log.w(TAG, "Skipping track (fallback disabled, already on FFmpeg, or sticky fallback active).")
+                        decoderFallback.finishRetry()
                         // Notify user why the track was skipped.
                         playbackErrorNotifier.notifyPlaybackError(
                                 failedItem?.mediaId,
@@ -1135,12 +1149,24 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            // If a track transition happened naturally (not via fallback retry), clear any stale fallback state.
-            if (ffmpegFallbackActive && mediaItem != ffmpegFallbackItem) {
-                Log.d(TAG, "Track transitioned away from fallback item; restoring original decoder and clearing fallback state.")
-                ffmpegFallbackActive = false
-                ffmpegFallbackItem = null
-                restoreDecoderMode(preFallbackDecoder)
+            /*
+             * Decide whether the sticky FFmpeg segment may end now.
+             *
+             * Leaving the failed item is not a reason to rebuild the engine: the old code did
+             * exactly that, so every track in an ALAC library cost two rebuilds (native failure
+             * → FFmpeg, then leave → restore) and the process ran out of memory after ~60 songs.
+             * A rebuild is only affordable when the *queue* is replaced, i.e. once per album.
+             */
+            val restoreDecoder = decoderFallback.onMediaItemTransition(
+                    mediaId = mediaItem?.mediaId,
+                    isQueueReplaced = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+            )
+
+            if (restoreDecoder != DecoderFallbackState.NO_DECODER) {
+                Log.d(TAG, "Queue replaced; restoring decoder $restoreDecoder after the FFmpeg fallback segment.")
+                restoreDecoderMode(restoreDecoder)
+            } else if (decoderFallback.isSticky) {
+                Log.v(TAG, "DIAG sticky: '${mediaItem?.mediaId}' (reason=$reason) keeps FFmpeg, no rebuild.")
             }
 
             // Only bother recording anything if the player was actually running before the
