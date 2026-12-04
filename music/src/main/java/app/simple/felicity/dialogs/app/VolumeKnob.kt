@@ -9,7 +9,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -24,7 +23,6 @@ import app.simple.felicity.dialogs.app.VolumeKnob.Companion.VOLUME_REPEAT_DELAY_
 import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.extensions.dialogs.ScopedBottomSheetFragment
 import app.simple.felicity.preferences.EqualizerPreferences
-import app.simple.felicity.preferences.UserInterfacePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -152,6 +150,12 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 // and serializes the actual AudioManager calls on a background thread.
                 volumeFlow.value = ((value / 100.0f) * maxVolume).roundToInt()
             }
+
+            /**
+             * Stream volume is a step index, so the readout has to be a whole percent. The default
+             * one-decimal formatting printed values like "28.8" against a 0/100 scale.
+             */
+            override fun onLabel(value: Float): String = value.roundToInt().coerceIn(0, 100).toString()
 
             override fun onUserInteractionStart(value: Float) {
                 stopCloseRunnable()
@@ -418,19 +422,16 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         closeHandler.postDelayed(closeRunnable!!, VOLUME_CLOSE_DELAY_MS)
     }
 
-    private fun setVolumeKnobGravity() {
-        when (UserInterfacePreferences.getVolumeKnobPosition()) {
-            UserInterfacePreferences.VOLUME_KNOB_POSITION_LEFT -> {
-                binding.volumeKnobLayout.root.gravity = Gravity.START
-            }
-            UserInterfacePreferences.VOLUME_KNOB_POSITION_RIGHT -> {
-                binding.volumeKnobLayout.root.gravity = Gravity.END
-            }
-            else -> {
-                binding.volumeKnobLayout.root.gravity = Gravity.CENTER_HORIZONTAL
-            }
-        }
-    }
+    /**
+     * The first page used to hold a single knob, so the "Volume Knob Position" preference could
+     * slide it left / center / right. With balance and volume sharing the page it fills the sheet
+     * edge to edge and there is no room left to shift, which is also why the old
+     * `root.gravity` calls became a no-op as soon as the row got wider than the sheet.
+     *
+     * Kept as a no-op (instead of deleting the setting) until the page decides what the preference
+     * should mean for a two-knob layout; see the layout comment in sub_layout_volume_knob.xml.
+     */
+    private fun setVolumeKnobGravity() = Unit
 
     private fun stopCloseRunnable() {
         closeRunnable?.let { closeHandler.removeCallbacks(it) }
