@@ -526,7 +526,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+        val playWhenReady = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
 
         // Release the old player to free up codecs/resources
         playerManager.release()
@@ -554,7 +554,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+        val playWhenReady = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
         val hiresEnabled = AudioPreferences.isHiresOutputEnabled()
 
         Log.i(TAG, "Switching audio mode to: ${if (hiresEnabled) "Hi-Res (32-bit Float)" else "Standard (16-bit PCM)"}")
@@ -680,7 +680,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
          * the one I tapped never starts" report. The manager's last reported state survives
          * the abort and reflects what the user actually asked for.
          */
-        val wasPlayWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+        val wasPlayWhenReady = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
 
         // Temporarily force the FFmpeg extension without touching user preferences.
         renderersFactory?.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -730,7 +730,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+        val playWhenReady = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
 
         playerManager.release()
 
@@ -1274,7 +1274,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 // player is often already buffering the next track, which makes isPlaying return
                 // false even though the user is absolutely in "play" mode. Using playWhenReady
                 // instead captures what the user actually wants, not a fleeting buffer state.
-                wasPlayingBeforeTransition = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+                wasPlayingBeforeTransition = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
                 // Reset the cached duration so it does not bleed into the next track's skip
                 // check in the unlikely event that STATE_READY is delayed for the new item.
                 currentItemDurationMs = 0L
@@ -1582,6 +1582,11 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     private fun savePlaybackStateToDatabase() {
         serviceScope.launch(Dispatchers.Main.immediate) {
+            // The debounced job may fire after the session/player was torn down (e.g. the
+            // activity backgrounded while the timer was pending); saving nothing beats
+            // crashing the whole process in that window.
+            if (!isPlayerInitialized) return@launch
+
             val seek = player.currentPosition
 
             PlaybackStateManager.saveCurrentPlaybackState(
