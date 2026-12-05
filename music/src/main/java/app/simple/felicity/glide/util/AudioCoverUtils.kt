@@ -23,6 +23,16 @@ import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 
 object AudioCoverUtils {
+
+    /**
+     * Default debounce applied to album-art requests coming from the player pager.
+     *
+     * Skipping tracks faster than this window means the page is almost always recycled
+     * before the timer fires, so the in-flight request is dropped instead of decoding a
+     * 1280² bitmap that nobody will ever see. See issue #224 (R1).
+     */
+    const val DEFAULT_ART_DEBOUNCE_MS: Long = 300L
+
     fun ImageView.loadArtCover(
             item: Any,
             shadow: Boolean = false,
@@ -73,6 +83,98 @@ object AudioCoverUtils {
                 darken = false,
                 crop = AlbumArtPreferences.isCropEnabled(),
                 roundedCorners = AlbumArtPreferences.isRoundedCornersEnabled())
+    }
+
+    /**
+     * Debounced variant of [loadArtCover] for views that are rebound in quick succession,
+     * such as the album-art pager in the player screen.
+     *
+     * The request is parked on the [ImageView] as a [Runnable] tagged with
+     * [R.id.tag_art_cover_request], so that [cancelArtCover] — or the next call to this
+     * function on the same view — can drop it before it ever reaches Glide. A recycled
+     * page therefore costs one allocation and zero bitmap decodes instead of a full
+     * request per skip.
+     *
+     * Passing `delayMs = 0` degrades to the plain (synchronous) path, which is what the
+     * first page of a freshly opened player screen uses so the cover still appears
+     * immediately.
+     *
+     * @param delayMs how long the view must stay bound before the load is started
+     */
+    fun ImageView.loadArtCoverDebounced(
+            item: Any,
+            delayMs: Long = DEFAULT_ART_DEBOUNCE_MS,
+            shadow: Boolean = false,
+            roundedCorners: Boolean = false,
+            blur: Boolean = false,
+            greyscale: Boolean = false,
+            darken: Boolean = false,
+            crop: Boolean = true,
+            vignette: Boolean = false,
+            bezierGradient: Boolean = false
+    ) {
+        scheduleArtCover(delayMs) {
+            loadArtCover(
+                    item = item,
+                    shadow = shadow,
+                    roundedCorners = roundedCorners,
+                    blur = blur,
+                    greyscale = greyscale,
+                    darken = darken,
+                    crop = crop,
+                    vignette = vignette,
+                    bezierGradient = bezierGradient
+            )
+        }
+    }
+
+    /** Debounced variant of [loadArtCoverWithPayload]; see [loadArtCoverDebounced]. */
+    fun ImageView.loadArtCoverWithPayloadDebounced(
+            item: Any,
+            delayMs: Long = DEFAULT_ART_DEBOUNCE_MS
+    ) {
+        scheduleArtCover(delayMs) { loadArtCoverWithPayload(item) }
+    }
+
+    /**
+     * Drops a pending debounced request for this view and releases whatever Glide is
+     * currently holding, so a recycled page cannot flash the previous track's cover and
+     * cancelled requests stop pinning pixel buffers.
+     */
+    fun ImageView.cancelArtCover() {
+        (getTag(R.id.tag_art_cover_request) as? Runnable)?.let { removeCallbacks(it) }
+        setTag(R.id.tag_art_cover_request, null)
+
+        // Glide.with(view) throws for a destroyed activity, and a detached view is
+        // already cleared by Glide's own ViewTarget lifecycle, so only clear when live.
+        if (isAttachedToWindow) Glide.with(this).clear(this)
+    }
+
+    /**
+     * Parks [request] on this view for [delayMs], replacing any request that was already
+     * waiting. The timer is removed on recycle via [cancelArtCover].
+     */
+    private fun ImageView.scheduleArtCover(delayMs: Long, request: () -> Unit) {
+        (getTag(R.id.tag_art_cover_request) as? Runnable)?.let { removeCallbacks(it) }
+        setTag(R.id.tag_art_cover_request, null)
+
+        if (delayMs <= 0L) {
+            ArtCoverDiag.onRequestIssued()
+            request()
+            return
+        }
+
+        val runnable = Runnable {
+            setTag(R.id.tag_art_cover_request, null)
+            // The view may have been detached (screen closed) while the timer was in
+            // flight; loading into it then would target a destroyed activity.
+            if (!isAttachedToWindow) return@Runnable
+            ArtCoverDiag.onRequestIssued()
+            request()
+        }
+
+        setTag(R.id.tag_art_cover_request, runnable)
+        postDelayed(runnable, delayMs)
     }
 
     fun ImageView.loadPlainArtCover(item: Any) {
