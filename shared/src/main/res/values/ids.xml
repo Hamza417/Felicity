@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Tag keys used by ColorUtils to park the reusable colour animator belonging to a view.
+      A fresh ValueAnimator per accent change was a main-thread allocation drip while
+      skipping tracks — see issue #224 (R2).
+    -->
+    <item name="tag_tint_animator" type="id" />
+    <item name="tag_text_color_animator" type="id" />
+</resources>

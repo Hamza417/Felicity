@@ -2,6 +2,7 @@ package app.simple.felicity.extensions.fragments
 
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.format.DateUtils
 import android.util.Log
 import android.view.MotionEvent
@@ -36,8 +37,11 @@ import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.engine.managers.VisualizerManager
 import app.simple.felicity.engine.usb.UsbDacManager
 import app.simple.felicity.engine.utils.PcmInfoFormatter
-import app.simple.felicity.glide.util.AudioCoverUtils.loadArtCover
-import app.simple.felicity.glide.util.AudioCoverUtils.loadArtCoverWithPayload
+import app.simple.felicity.glide.util.ArtCoverDiag
+import app.simple.felicity.glide.util.AudioCoverUtils.DEFAULT_ART_DEBOUNCE_MS
+import app.simple.felicity.glide.util.AudioCoverUtils.cancelArtCover
+import app.simple.felicity.glide.util.AudioCoverUtils.loadArtCoverDebounced
+import app.simple.felicity.glide.util.AudioCoverUtils.loadArtCoverWithPayloadDebounced
 import app.simple.felicity.preferences.AlbumArtPreferences
 import app.simple.felicity.preferences.AudioPreferences
 import app.simple.felicity.preferences.PlayerPreferences
@@ -54,7 +58,6 @@ import app.simple.felicity.ui.panels.Search
 import app.simple.felicity.viewmodels.player.BookmarksViewModel
 import app.simple.felicity.viewmodels.player.LyricsViewModel
 import app.simple.felicity.viewmodels.player.WaveformViewModel
-import com.bumptech.glide.Glide
 import kotlinx.coroutines.launch
 
 /**
@@ -101,6 +104,30 @@ abstract class BasePlayerFragment : MediaFragment() {
      * called again for the same song and the seekbar does not reanimate from position 0.
      */
     private var lastLoadedAudioId: Long = -1L
+
+    /**
+     * [SystemClock.uptimeMillis] of the last time the pager actually moved to another page.
+     * Drives [artCoverDebounceDelay]: a page bound right after a move is considered part of
+     * a skip burst and gets its cover request debounced.
+     */
+    private var lastPagerMoveUptime: Long = 0L
+
+    /** Track whose waveform decode is currently parked behind [waveformLoadRunnable]. */
+    private var waveforLoadAudio: Audio? = null
+
+    /** Uptime of the previous waveform request, used to detect a skip burst. */
+    private var lastWaveformRequestUptime: Long = 0L
+
+    /** Deferred waveform decode; rescheduled (not stacked) on every track change. */
+    private val waveformLoadRunnable = Runnable {
+        waveforLoadAudio?.let { startWaveformLoad(it) }
+    }
+
+    /** Memoised seekbar time labels — see [elapsedLabel]. */
+    private var leftLabelSeconds: Long = -1L
+    private var leftLabelText: String = ""
+    private var rightLabelSeconds: Long = -1L
+    private var rightLabelText: String = ""
 
     /**
      * True if the immersive view controls are currently being shown.
@@ -240,11 +267,18 @@ abstract class BasePlayerFragment : MediaFragment() {
                         count = MediaPlaybackManager.getSongs().size,
                         provider = { pos, iv ->
                             val audio = MediaPlaybackManager.getSongs()[pos]
+                            // While the user is machine-gunning the next button the page is
+                            // recycled long before the timer fires, so debouncing here means
+                            // a skip costs no decode at all instead of a 1280² bitmap each
+                            // time. A page that stays bound — the one the user lands on, or
+                            // the first page after opening the player — loads as usual.
+                            val delay = artCoverDebounceDelay()
                             if (UserInterfacePreferences.isCarouselInterface()) {
-                                iv.loadArtCoverWithPayload(audio)
+                                iv.loadArtCoverWithPayloadDebounced(audio, delay)
                             } else {
-                                iv.loadArtCover(
+                                iv.loadArtCoverDebounced(
                                         item = audio,
+                                        delayMs = delay,
                                         shadow = false,
                                         crop = true,
                                         roundedCorners = false,
@@ -260,7 +294,7 @@ abstract class BasePlayerFragment : MediaFragment() {
                             ImageView.ScaleType.CENTER_CROP
                         },
                         canceller = { iv ->
-                            Glide.with(iv).clear(iv)
+                            iv.cancelArtCover()
                         },
                         onClick = { _, _ ->
                             resetImmersiveFadeTimer()
@@ -424,12 +458,25 @@ abstract class BasePlayerFragment : MediaFragment() {
             openBookmarkMenu(positionMs)
         }
 
+        // The label providers run on every seekbar draw — several times per second while
+        // playback advances. DateUtils.formatElapsedTime() builds a Formatter and a
+        // StringBuilder per call, which is a steady drip of garbage on the main thread
+        // (issue #224, seen as `Formatter$FormatSpecifier.printInteger` in the traces).
+        // The labels only change once per second, so memoise them.
         waveformSeekbar.setLeftLabelProvider { progress, _, _ ->
-            DateUtils.formatElapsedTime(progress / 1000L)
+            if (progress / 1000L != leftLabelSeconds) {
+                leftLabelSeconds = progress / 1000L
+                leftLabelText = DateUtils.formatElapsedTime(leftLabelSeconds)
+            }
+            leftLabelText
         }
 
         waveformSeekbar.setRightLabelProvider { _, _, max ->
-            DateUtils.formatElapsedTime(max / 1000L)
+            if (max / 1000L != rightLabelSeconds) {
+                rightLabelSeconds = max / 1000L
+                rightLabelText = DateUtils.formatElapsedTime(rightLabelSeconds)
+            }
+            rightLabelText
         }
 
         // Observe waveform amplitude data from the ViewModel.
@@ -632,9 +679,33 @@ abstract class BasePlayerFragment : MediaFragment() {
      * This prevents Amplituda and ExoPlayer from contending over the same file I/O
      * resources during the initial buffering phase.
      *
+     * While the user is skipping rapidly the decode is pushed back instead: Amplituda
+     * decodes the whole file and keeps a native cache per track, and a waveform nobody
+     * has time to look at is pure overhead. Issue #224.
+     *
      * @param audio the track whose waveform should be decoded
      */
     private fun loadWaveformWhenReady(audio: Audio) {
+        handler.removeCallbacks(waveformLoadRunnable)
+        waveforLoadAudio = audio
+
+        // A burst is defined by consecutive track changes, not by the pager's 600 ms window:
+        // on a loaded device the achieved cadence drifts past 600 ms, and decoding one whole
+        // file per track then costs ~1 GB of heap and brings back the #224 ANRs. While the
+        // user keeps skipping, re-arm a single timer instead; once they settle, decode the
+        // final track only. A deliberate single skip goes through immediately.
+        val now = SystemClock.uptimeMillis()
+        val isBurst = now - lastWaveformRequestUptime < WAVEFORM_BURST_WINDOW_MS
+        lastWaveformRequestUptime = now
+
+        if (!isBurst) {
+            startWaveformLoad(audio)
+        } else {
+            handler.postDelayed(waveformLoadRunnable, WAVEFORM_DEBOUNCE_MS)
+        }
+    }
+
+    private fun startWaveformLoad(audio: Audio) {
         if (MediaPlaybackManager.isPlaying() || MediaPlaybackManager.isPlayerReady()) {
             waveformViewModel.loadWaveform(audio)
             pendingWaveformAudio = null
@@ -652,6 +723,7 @@ abstract class BasePlayerFragment : MediaFragment() {
 
     override fun onDestroyView() {
         handler.removeCallbacks(immersiveFadeRunnable)
+        handler.removeCallbacks(waveformLoadRunnable)
         // Release the direct twin-buffer connection so the audio thread no longer holds
         // a WeakReference to the now-destroyed visualizer view.
         VisualizerManager.processor?.clearDirectOutput()
@@ -700,6 +772,7 @@ abstract class BasePlayerFragment : MediaFragment() {
         // Never move the pager while the user's finger is on it — that would fight the gesture.
         if (!removalPending && pager.currentScrollState != FelicityPager.SCROLL_STATE_DRAGGING) {
             if (pager.getCurrentItem() != position) {
+                lastPagerMoveUptime = SystemClock.uptimeMillis()
                 pager.setCurrentItem(position, true)
             }
         }
@@ -708,6 +781,26 @@ abstract class BasePlayerFragment : MediaFragment() {
             append("/")
             append(MediaPlaybackManager.getSongs().size)
         }
+    }
+
+    /**
+     * True while the pager is still being moved by repeated skips — the window in which
+     * album art and waveform decoding are deferred because the page will not survive long
+     * enough to be seen. See issue #224 (R1).
+     */
+    private fun isInSkipBurst(): Boolean {
+        return SystemClock.uptimeMillis() - lastPagerMoveUptime < RAPID_SKIP_WINDOW_MS
+    }
+
+    /**
+     * Debounce to apply to an album-art request for a page the pager is binding right now.
+     *
+     * Returns 0 outside a skip burst so the cover appears immediately (player open, a single
+     * settled skip), and [DEFAULT_ART_DEBOUNCE_MS] inside one so that pages recycled before
+     * the timer fires never start a decode. See issue #224 (R1).
+     */
+    private fun artCoverDebounceDelay(): Long {
+        return if (isInSkipBurst()) DEFAULT_ART_DEBOUNCE_MS else 0L
     }
 
     override fun onAudio(audio: Audio) {
@@ -720,6 +813,8 @@ abstract class BasePlayerFragment : MediaFragment() {
             // Genuine song change: update text with the directional transition effect and
             // trigger the seekbar left-bar fade before the new waveform data arrives.
             lastLoadedAudioId = audio.id
+            // Debug-only: closes the per-track album-art request window (issue #224).
+            ArtCoverDiag.onTrackTransition(audio.id)
             title.setTextWithEffect(audio.getProperTitle(), forward)
             artist.setTextWithEffect(audio.getProperArtists(), forward, 50L)
             album.setTextWithEffect(audio.getProperAlbum(), forward, 100L)
@@ -963,6 +1058,26 @@ abstract class BasePlayerFragment : MediaFragment() {
         private const val LOG_TAG = "BasePlayerFragment"
         private const val KEY_IMMERSIVE_CONTROLS_VISIBLE = "immersive_controls_visible"
         private const val IMMERSIVE_MODE_ON_DELAY = 2500L
+
+        /**
+         * How recently the pager must have moved for the next page bind to count as part of
+         * a rapid-skip burst. Inside the window the album-art request is debounced; outside
+         * it (opening the player, a single deliberate skip that has settled) the cover loads
+         * immediately so nothing feels slower than before. Issue #224 (R1).
+         */
+        private const val RAPID_SKIP_WINDOW_MS = 600L
+
+        /**
+         * A track change this soon after the previous one counts as a skip burst. Amplituda
+         * copies the whole file and decodes its PCM, so one decode per skipped track was
+         * measured at roughly +1 GB of heap and is the main source of the #224 ANRs. The
+         * window is wider than [RAPID_SKIP_WINDOW_MS] because the achieved cadence drifts
+         * upward on a loaded device (550-630 ms in the 200 ms harness).
+         */
+        private const val WAVEFORM_BURST_WINDOW_MS = 1500L
+
+        /** Debounce applied to waveform decodes inside a burst; only the settled track is read. */
+        private const val WAVEFORM_DEBOUNCE_MS = 1500L
     }
 }
 
