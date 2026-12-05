@@ -115,6 +115,9 @@ abstract class BasePlayerFragment : MediaFragment() {
     /** Track whose waveform decode is currently parked behind [waveformLoadRunnable]. */
     private var waveforLoadAudio: Audio? = null
 
+    /** Uptime of the previous waveform request, used to detect a skip burst. */
+    private var lastWaveformRequestUptime: Long = 0L
+
     /** Deferred waveform decode; rescheduled (not stacked) on every track change. */
     private val waveformLoadRunnable = Runnable {
         waveforLoadAudio?.let { startWaveformLoad(it) }
@@ -686,11 +689,19 @@ abstract class BasePlayerFragment : MediaFragment() {
         handler.removeCallbacks(waveformLoadRunnable)
         waveforLoadAudio = audio
 
-        val delay = if (isInSkipBurst()) WAVEFORM_SKIP_BURST_DELAY_MS else 0L
-        if (delay == 0L) {
+        // A burst is defined by consecutive track changes, not by the pager's 600 ms window:
+        // on a loaded device the achieved cadence drifts past 600 ms, and decoding one whole
+        // file per track then costs ~1 GB of heap and brings back the #224 ANRs. While the
+        // user keeps skipping, re-arm a single timer instead; once they settle, decode the
+        // final track only. A deliberate single skip goes through immediately.
+        val now = SystemClock.uptimeMillis()
+        val isBurst = now - lastWaveformRequestUptime < WAVEFORM_BURST_WINDOW_MS
+        lastWaveformRequestUptime = now
+
+        if (!isBurst) {
             startWaveformLoad(audio)
         } else {
-            handler.postDelayed(waveformLoadRunnable, delay)
+            handler.postDelayed(waveformLoadRunnable, WAVEFORM_DEBOUNCE_MS)
         }
     }
 
@@ -1057,11 +1068,16 @@ abstract class BasePlayerFragment : MediaFragment() {
         private const val RAPID_SKIP_WINDOW_MS = 600L
 
         /**
-         * How long a waveform decode is pushed back while the user keeps skipping. Amplituda
-         * decodes the entire file, so starting one per skipped track would queue minutes of
-         * native work for waveforms that are never looked at (issue #224).
+         * A track change this soon after the previous one counts as a skip burst. Amplituda
+         * copies the whole file and decodes its PCM, so one decode per skipped track was
+         * measured at roughly +1 GB of heap and is the main source of the #224 ANRs. The
+         * window is wider than [RAPID_SKIP_WINDOW_MS] because the achieved cadence drifts
+         * upward on a loaded device (550-630 ms in the 200 ms harness).
          */
-        private const val WAVEFORM_SKIP_BURST_DELAY_MS = 400L
+        private const val WAVEFORM_BURST_WINDOW_MS = 1500L
+
+        /** Debounce applied to waveform decodes inside a burst; only the settled track is read. */
+        private const val WAVEFORM_DEBOUNCE_MS = 1500L
     }
 }
 
