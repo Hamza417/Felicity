@@ -482,4 +482,8 @@
     <string name="stack_media_controls_summary">将媒体控件与波形堆叠以创建更多垂直空间。</string>
     <string name="timer_position">计时器位置</string>
     <string name="waveform_menu">波形菜单</string>
+    <string name="path_sort_name_display_name">名称</string>
+    <string name="path_sort_name_display_file">文件名</string>
+    <string name="path_sort_name_display">按路径排序时歌名显示方式</string>
+    <string name="path_sort_name_display_summary">列表按路径排序时，歌名显示标签标题或磁盘上的文件名。</string>
 </resources>

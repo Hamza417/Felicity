@@ -506,4 +506,8 @@
     <string name="animations">Animations</string>
     <string name="miniplayer_width">Largeur du mini lecteur</string>
     <string name="miniplayer_width_summary">Ajuste la largeur horizontale du mini-lecteur en mode paysage.</string>
+    <string name="path_sort_name_display_name">Nom</string>
+    <string name="path_sort_name_display_file">Fichier</string>
+    <string name="path_sort_name_display">Nom du morceau en tri par chemin</string>
+    <string name="path_sort_name_display_summary">Lorsque la liste est triée par chemin, afficher le titre de la balise ou le nom du fichier.</string>
 </resources>

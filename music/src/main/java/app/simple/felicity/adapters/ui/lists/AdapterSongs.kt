@@ -18,13 +18,21 @@ import app.simple.felicity.decorations.utils.TextViewUtils.setTextOrUnknown
 import app.simple.felicity.glide.util.AudioCoverUtils.loadArtCoverWithPayload
 import app.simple.felicity.preferences.SongsPreferences
 import app.simple.felicity.repository.models.Audio
+import app.simple.felicity.repository.utils.AudioUtils.getDisplayTitle
 import app.simple.felicity.repository.utils.AudioUtils.getProperAlbum
 import app.simple.felicity.repository.utils.AudioUtils.getProperArtists
-import app.simple.felicity.repository.utils.AudioUtils.getProperTitle
+import app.simple.felicity.repository.utils.AudioUtils.isPathNameTitleEnabled
 import app.simple.felicity.utils.AdapterUtils.addAudioQualityIcon
 import com.bumptech.glide.Glide
 
 class AdapterSongs(initial: List<Audio>) : FastScrollAdapter<VerticalListViewHolder>() {
+
+    /**
+     * Whether song rows show file names instead of tag titles: only while the list is
+     * ordered by path and the user picked path names in the interface settings.
+     */
+    private val showFileNames: Boolean
+        get() = isPathNameTitleEnabled(SongsPreferences.getSongSort())
 
     private var generalAdapterCallbacks: GeneralAdapterCallbacks? = null
 
@@ -136,7 +144,7 @@ class AdapterSongs(initial: List<Audio>) : FastScrollAdapter<VerticalListViewHol
         }
 
         fun bind(audio: Audio, isLightBind: Boolean) {
-            binding.title.setTextOrUnknown(audio.getProperTitle())
+            binding.title.setTextOrUnknown(audio.getDisplayTitle(showFileNames))
             binding.secondaryDetail.setTextOrUnknown(audio.getProperArtists())
             binding.tertiaryDetail.setTextOrUnknown(audio.getProperAlbum())
             binding.title.addAudioQualityIcon(audio)
@@ -160,7 +168,7 @@ class AdapterSongs(initial: List<Audio>) : FastScrollAdapter<VerticalListViewHol
 
         fun bind(audio: Audio, isLightBind: Boolean) {
             binding.container.enableGridMode = true
-            binding.title.setTextOrUnknown(audio.getProperTitle())
+            binding.title.setTextOrUnknown(audio.getDisplayTitle(showFileNames))
             binding.secondaryDetail.setTextOrUnknown(audio.getProperArtists())
             binding.tertiaryDetail.setTextOrUnknown(audio.getProperAlbum())
             bindSelectionState(audio)
@@ -179,7 +187,7 @@ class AdapterSongs(initial: List<Audio>) : FastScrollAdapter<VerticalListViewHol
 
     inner class LabelHolder(val binding: AdapterStyleLabelsBinding) : VerticalListViewHolder(binding.root) {
         fun bind(audio: Audio, isLightBind: Boolean) {
-            binding.title.setTextOrUnknown(audio.getProperTitle())
+            binding.title.setTextOrUnknown(audio.getDisplayTitle(showFileNames))
             binding.secondaryDetail.setTextOrUnknown(audio.getProperArtists())
             binding.tertiaryDetail.setTextOrUnknown(audio.getProperAlbum())
             binding.title.addAudioQualityIcon(audio)

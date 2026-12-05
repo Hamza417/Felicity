@@ -39,6 +39,14 @@ object UserInterfacePreferences {
      */
     const val SONGS_FIRST_IN_PAGES = "songs_first"
 
+    /**
+     * Which name song lists show once they are ordered by path: the tag title (default, the
+     * same name every other sort order uses) or the file name on disk.
+     */
+    const val PATH_SORT_NAME_DISPLAY = "path_sort_name_display"
+    const val PATH_SORT_NAME_DISPLAY_NAME = 0
+    const val PATH_SORT_NAME_DISPLAY_PATH = 1
+
     const val HOME_INTERFACE_DASHBOARD = 1
     const val HOME_INTERFACE_TILED = 2
     const val HOME_INTERFACE_ARTFLOW = 3
@@ -271,6 +279,27 @@ object UserInterfacePreferences {
             .edit {
                 putBoolean(SONGS_FIRST_IN_PAGES, value)
             }
+    }
+
+    /**
+     * Saves which name a song list ordered by path should show.
+     *
+     * @param value one of [PATH_SORT_NAME_DISPLAY_NAME] or [PATH_SORT_NAME_DISPLAY_PATH].
+     */
+    fun setPathSortNameDisplay(value: Int) {
+        getSharedPreferences()
+            .edit {
+                putInt(PATH_SORT_NAME_DISPLAY, value)
+            }
+    }
+
+    /**
+     * Returns which name a song list ordered by path should show. Tag titles are the default,
+     * so a list only starts showing file names once the user asks for them.
+     */
+    fun getPathSortNameDisplay(): Int {
+        return getSharedPreferences()
+            .getInt(PATH_SORT_NAME_DISPLAY, PATH_SORT_NAME_DISPLAY_NAME)
     }
 
     /**

@@ -481,4 +481,8 @@
     <string name="stack_media_controls_summary">Impila i controlli multimediali con la forma d\'onda per creare più spazio verticale.</string>
     <string name="timer_position">Posizione del timer</string>
     <string name="waveform_menu">Menu forma d\'onda</string>
+    <string name="path_sort_name_display_name">Nome</string>
+    <string name="path_sort_name_display_file">File</string>
+    <string name="path_sort_name_display">Nome del brano con ordinamento per percorso</string>
+    <string name="path_sort_name_display_summary">Quando la lista è ordinata per percorso, mostra il titolo del tag o il nome del file.</string>
 </resources>

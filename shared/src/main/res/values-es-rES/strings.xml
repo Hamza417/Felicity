@@ -479,4 +479,8 @@
     <string name="stack_media_controls_summary">Apilar controles multimedia con la forma de onda para crear más espacio vertical.</string>
     <string name="timer_position">Posición del temporizador</string>
     <string name="waveform_menu">Menú de forma de onda</string>
+    <string name="path_sort_name_display_name">Nombre</string>
+    <string name="path_sort_name_display_file">Archivo</string>
+    <string name="path_sort_name_display">Nombre de la canción al ordenar por ruta</string>
+    <string name="path_sort_name_display_summary">Cuando la lista se ordena por ruta, se muestra el título de la etiqueta o el nombre del archivo.</string>
 </resources>

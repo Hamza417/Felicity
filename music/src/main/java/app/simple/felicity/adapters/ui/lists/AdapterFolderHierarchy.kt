@@ -17,9 +17,10 @@ import app.simple.felicity.glide.util.AudioCoverUtils.loadArtCoverWithPayload
 import app.simple.felicity.preferences.FolderHierarchyPreferences
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.Folder
+import app.simple.felicity.repository.utils.AudioUtils.getDisplayTitle
 import app.simple.felicity.repository.utils.AudioUtils.getProperAlbum
 import app.simple.felicity.repository.utils.AudioUtils.getProperArtists
-import app.simple.felicity.repository.utils.AudioUtils.getProperTitle
+import app.simple.felicity.repository.utils.AudioUtils.isPathNameTitleEnabled
 import app.simple.felicity.utils.AdapterUtils.addAudioQualityIcon
 import app.simple.felicity.viewmodels.panels.FolderHierarchyViewModel.FolderHierarchyContents
 import com.bumptech.glide.Glide
@@ -30,6 +31,13 @@ import com.bumptech.glide.Glide
  * Both folder rows and song rows respect the current grid type setting.
  */
 class AdapterFolderHierarchy(contents: FolderHierarchyContents) : RecyclerView.Adapter<VerticalListViewHolder>() {
+
+    /**
+     * Whether song rows show file names instead of tag titles: only while the list is
+     * ordered by path and the user picked path names in the interface settings.
+     */
+    private val showFileNames: Boolean
+        get() = isPathNameTitleEnabled(FolderHierarchyPreferences.getSortStyle())
 
     private var callbacks: GeneralAdapterCallbacks? = null
 
@@ -175,7 +183,7 @@ class AdapterFolderHierarchy(contents: FolderHierarchyContents) : RecyclerView.A
         }
 
         fun bind(audio: Audio) {
-            binding.title.setTextOrUnknown(audio.getProperTitle())
+            binding.title.setTextOrUnknown(audio.getDisplayTitle(showFileNames))
             binding.secondaryDetail.setTextOrUnknown(audio.getProperArtists())
             binding.tertiaryDetail.setTextOrUnknown(audio.getProperAlbum())
             binding.title.addAudioQualityIcon(audio)
@@ -199,7 +207,7 @@ class AdapterFolderHierarchy(contents: FolderHierarchyContents) : RecyclerView.A
 
         fun bind(song: Audio) {
             binding.container.enableGridMode = true
-            binding.title.setTextOrUnknown(song.getProperTitle())
+            binding.title.setTextOrUnknown(song.getDisplayTitle(showFileNames))
             binding.secondaryDetail.setTextOrUnknown(song.getProperArtists())
             binding.tertiaryDetail.setTextOrUnknown(song.getProperAlbum())
             bindSelectionState(song)

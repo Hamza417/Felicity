@@ -19,9 +19,11 @@ import app.simple.felicity.databinding.HeaderPreferencesGenericBinding
 import app.simple.felicity.decorations.popups.PopupMenuItem
 import app.simple.felicity.decorations.popups.SharedScrollViewPopup
 import app.simple.felicity.decorations.seekbars.FelicitySeekbar
+import app.simple.felicity.decorations.toggles.FelicityButtonGroup
 import app.simple.felicity.decorations.toggles.FelicitySwitch
 import app.simple.felicity.decorations.views.AppHeader
 import app.simple.felicity.enums.PreferenceType
+import app.simple.felicity.models.ButtonGroupState
 import app.simple.felicity.models.Preference
 import app.simple.felicity.models.SeekbarState
 import app.simple.felicity.preferences.AccessibilityPreferences
@@ -544,6 +546,44 @@ abstract class PreferenceFragment : MediaFragment() {
                 }
         )
 
+        /*
+         * Song lists ordered by path can show either the tag title, which is the name every
+         * other sort order uses, or the file name on disk. Tag titles stay the default.
+         */
+        val pathSortNameDisplay = Preference(
+                title = R.string.path_sort_name_display,
+                summary = R.string.path_sort_name_display_summary,
+                icon = R.drawable.ic_text_fields,
+                type = PreferenceType.BUTTON_GROUP,
+                valueProvider = Supplier {
+                    ButtonGroupState(
+                            buttons = listOf(
+                                    FelicityButtonGroup.Companion.Button(
+                                            textResId = R.string.path_sort_name_display_name),
+                                    FelicityButtonGroup.Companion.Button(
+                                            textResId = R.string.path_sort_name_display_file)
+                            ),
+                            selectedIndex = if (UserInterfacePreferences.getPathSortNameDisplay() ==
+                                    UserInterfacePreferences.PATH_SORT_NAME_DISPLAY_PATH
+                            ) {
+                                1
+                            } else {
+                                0
+                            }
+                    )
+                },
+                onPreferenceAction = { view, _ ->
+                    val index = (view as FelicityButtonGroup).getSelectedIndex()
+                    UserInterfacePreferences.setPathSortNameDisplay(
+                            if (index == 1) {
+                                UserInterfacePreferences.PATH_SORT_NAME_DISPLAY_PATH
+                            } else {
+                                UserInterfacePreferences.PATH_SORT_NAME_DISPLAY_NAME
+                            }
+                    )
+                }
+        )
+
         val applicationHeader = Preference(type = PreferenceType.SUB_HEADER, title = R.string.application)
 
         val likeButton = Preference(
@@ -684,6 +724,7 @@ abstract class PreferenceFragment : MediaFragment() {
         preferences.add(immersiveMode)
         preferences.add(pagesHeader)
         preferences.add(songsFirstToggle)
+        preferences.add(pathSortNameDisplay)
         preferences.add(miniPlayerHeader)
         preferences.add(miniplayerWidth)
         preferences.add(marginAroundMiniplayerToggle)

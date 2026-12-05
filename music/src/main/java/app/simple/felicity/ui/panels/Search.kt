@@ -28,6 +28,7 @@ import app.simple.felicity.dialogs.search.SearchSort.Companion.showSearchSort
 import app.simple.felicity.extensions.fragments.PanelFragment
 import app.simple.felicity.models.SearchResults
 import app.simple.felicity.preferences.SearchPreferences
+import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.models.Album
 import app.simple.felicity.repository.models.Artist
 import app.simple.felicity.repository.models.Audio
@@ -363,6 +364,10 @@ class Search : PanelFragment() {
         when (key) {
             SearchPreferences.SONG_SORT -> {
                 headerBinding.sortStyle.setSearchSort()
+            }
+
+            UserInterfacePreferences.PATH_SORT_NAME_DISPLAY -> {
+                adapterSearch?.notifyItemRangeChanged(0, binding.recyclerView.adapter?.itemCount ?: 0)
             }
 
             SearchPreferences.GRID_SIZE_PORTRAIT, SearchPreferences.GRID_SIZE_LANDSCAPE -> {
