@@ -5,6 +5,7 @@ import app.simple.felicity.constants.CommonPreferencesConstants
 import app.simple.felicity.preferences.FolderHierarchyPreferences
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.Folder
+import app.simple.felicity.repository.utils.NaturalOrder
 import app.simple.felicity.shared.R
 
 object FolderHierarchySort {
@@ -22,8 +23,8 @@ object FolderHierarchySort {
                 else -> this
             }
             CommonPreferencesConstants.BY_PATH -> when (FolderHierarchyPreferences.getSortOrder()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.path.lowercase() }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.path.lowercase() }
+                CommonPreferencesConstants.ASCENDING -> sortedWith(compareBy(NaturalOrder) { it.path })
+                CommonPreferencesConstants.DESCENDING -> sortedWith(compareByDescending(NaturalOrder) { it.path })
                 else -> this
             }
             else -> this
@@ -38,8 +39,8 @@ object FolderHierarchySort {
                 else -> this
             }
             CommonPreferencesConstants.BY_PATH -> when (FolderHierarchyPreferences.getSortOrder()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.uri.lowercase() }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.uri.lowercase() }
+                CommonPreferencesConstants.ASCENDING -> sortedWith(compareBy(NaturalOrder) { it.uri })
+                CommonPreferencesConstants.DESCENDING -> sortedWith(compareByDescending(NaturalOrder) { it.uri })
                 else -> this
             }
             else -> sortedBy { it.title?.lowercase() ?: "" }

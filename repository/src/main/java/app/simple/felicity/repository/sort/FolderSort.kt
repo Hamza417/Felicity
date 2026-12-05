@@ -4,6 +4,7 @@ import android.widget.TextView
 import app.simple.felicity.constants.CommonPreferencesConstants
 import app.simple.felicity.preferences.FoldersPreferences
 import app.simple.felicity.repository.models.Folder
+import app.simple.felicity.repository.utils.NaturalOrder
 import app.simple.felicity.shared.R
 
 object FolderSort {
@@ -20,8 +21,8 @@ object FolderSort {
                 else -> this
             }
             CommonPreferencesConstants.BY_PATH -> when (FoldersPreferences.getSortOrder()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.path.lowercase() }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.path.lowercase() }
+                CommonPreferencesConstants.ASCENDING -> sortedWith(compareBy(NaturalOrder) { it.path })
+                CommonPreferencesConstants.DESCENDING -> sortedWith(compareByDescending(NaturalOrder) { it.path })
                 else -> this
             }
             else -> this
