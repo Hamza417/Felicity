@@ -481,4 +481,8 @@
     <string name="stack_media_controls_summary">Mediensteuerung mit Wellenform stapeln, um mehr vertikalen Platz zu schaffen.</string>
     <string name="timer_position">Timer-Position</string>
     <string name="waveform_menu">Wellenform-Menü</string>
+    <string name="path_sort_name_display_name">Name</string>
+    <string name="path_sort_name_display_file">Datei</string>
+    <string name="path_sort_name_display">Songname bei Sortierung nach Pfad</string>
+    <string name="path_sort_name_display_summary">Wenn die Liste nach Pfad sortiert ist, wird der Tag-Titel oder der Dateiname angezeigt.</string>
 </resources>

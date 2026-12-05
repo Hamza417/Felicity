@@ -22,6 +22,7 @@ import app.simple.felicity.dialogs.app.TotalTime.Companion.showTotalTime
 import app.simple.felicity.dialogs.favorites.FavoritesSort.Companion.showFavoritesSort
 import app.simple.felicity.extensions.fragments.BasePanelFragment
 import app.simple.felicity.preferences.FavoritesPreferences
+import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.sort.FavoritesSort.setFavoritesSort
 import app.simple.felicity.shared.utils.TimeUtils.toDynamicTimeString
@@ -205,6 +206,10 @@ class Favorites : BasePanelFragment() {
                 val newMode = FavoritesPreferences.getGridSize()
                 adapterSongs?.layoutMode = newMode
                 applyGridSizeUpdate(binding.recyclerView, newMode.spanCount)
+            }
+
+            UserInterfacePreferences.PATH_SORT_NAME_DISPLAY -> {
+                adapterSongs?.notifyDataSetChanged()
             }
         }
     }

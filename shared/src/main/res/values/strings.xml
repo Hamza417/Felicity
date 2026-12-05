@@ -599,4 +599,8 @@
     <string name="felicity_inure_bundle">Felicity &amp; Inure Bundle</string>
     <string name="felicity_inure_bundle_summary">Get 20% discount on purchasing Felicity &amp; Inure together.</string>
     <string name="drag_lock">Drag Lock</string>
+    <string name="path_sort_name_display_name">Name</string>
+    <string name="path_sort_name_display_file">File</string>
+    <string name="path_sort_name_display">Song Name When Sorted by Path</string>
+    <string name="path_sort_name_display_summary">When a list is sorted by path, songs show their tag title or their file name on disk.</string>
 </resources>

@@ -115,6 +115,9 @@ abstract class BasePageFragment : MediaFragment() {
         if (key == UserInterfacePreferences.SONGS_FIRST_IN_PAGES) {
             latestPageData?.let { onPageData(it) }
         }
+        if (key == UserInterfacePreferences.PATH_SORT_NAME_DISPLAY) {
+            pageAdapter?.notifyItemRangeChanged(0, pageAdapter?.itemCount ?: 0)
+        }
     }
 
     /**
@@ -149,7 +152,11 @@ abstract class BasePageFragment : MediaFragment() {
                 PageSpacingItemDecoration(horPad, AppearancePreferences.getListSpacing().toInt()))
 
         if (pageAdapter == null) {
-            pageAdapter = PageAdapter(data, pageType)
+            pageAdapter = PageAdapter(
+                    data = data,
+                    pageType = pageType,
+                    songSortFieldProvider = { pageSongSortField() }
+            )
             pageRecyclerView.adapter = pageAdapter
             setupAdapterCallbacks()
             onPageAdapterCreated()
@@ -186,6 +193,25 @@ abstract class BasePageFragment : MediaFragment() {
             is PageAdapter.PageType.FolderPage -> PageSort.PAGE_TYPE_FOLDER
             is PageAdapter.PageType.YearPage -> PageSort.PAGE_TYPE_YEAR
             is PageAdapter.PageType.PlaylistPage -> PageSort.PAGE_TYPE_PLAYLIST
+        }
+    }
+
+    /**
+     * Returns the sort field the songs in this page are currently ordered by, so each song
+     * row can decide whether it shows the tag title or the file name on disk.
+     *
+     * Playlist pages sort through their own database-backed preference that has no by-path
+     * order, so they always show tag titles.
+     */
+    private fun pageSongSortField(): Int {
+        return when (pageType) {
+            is PageAdapter.PageType.AlbumPage -> PagePreferences.getAlbumSort()
+            is PageAdapter.PageType.ArtistPage -> PagePreferences.getArtistSort()
+            is PageAdapter.PageType.ComposerPage -> PagePreferences.getComposerSort()
+            is PageAdapter.PageType.GenrePage -> PagePreferences.getGenreSort()
+            is PageAdapter.PageType.FolderPage -> PagePreferences.getFolderSort()
+            is PageAdapter.PageType.YearPage -> PagePreferences.getYearSort()
+            is PageAdapter.PageType.PlaylistPage -> -1
         }
     }
 

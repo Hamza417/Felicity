@@ -4,6 +4,7 @@ import androidx.appcompat.widget.AppCompatTextView
 import app.simple.felicity.constants.CommonPreferencesConstants
 import app.simple.felicity.preferences.PlaylistPreferences
 import app.simple.felicity.repository.models.Audio
+import app.simple.felicity.repository.utils.NaturalOrder
 import app.simple.felicity.shared.R
 
 /**
@@ -41,8 +42,8 @@ object PlaylistSort {
                 else -> this
             }
             CommonPreferencesConstants.BY_PATH -> when (PlaylistPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.uri?.lowercase() }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.uri?.lowercase() }
+                CommonPreferencesConstants.ASCENDING -> sortedWith(compareBy(NaturalOrder) { it.uri ?: "" })
+                CommonPreferencesConstants.DESCENDING -> sortedWith(compareByDescending(NaturalOrder) { it.uri ?: "" })
                 else -> this
             }
             CommonPreferencesConstants.BY_DATE_ADDED -> when (PlaylistPreferences.getSortingStyle()) {

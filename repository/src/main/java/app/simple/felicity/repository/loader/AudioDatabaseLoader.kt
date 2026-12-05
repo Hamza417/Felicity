@@ -1,6 +1,7 @@
 package app.simple.felicity.repository.loader
 
 import android.content.Context
+import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.annotation.WorkerThread
@@ -9,6 +10,8 @@ import androidx.documentfile.provider.DocumentFile
 import app.simple.felicity.repository.database.dao.AudioDao
 import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.loader.MediaStorePaths.buildMediaStorePathMap
+import app.simple.felicity.repository.loader.MediaStorePaths.buildMediaStorePathsByFileName
+import app.simple.felicity.repository.loader.MediaStorePaths.resolvePathByName
 import app.simple.felicity.repository.metadata.MetaDataHelper.extractMetadata
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.notifications.LoaderNotification
@@ -451,9 +454,15 @@ class AudioDatabaseLoader @Inject constructor(private val context: Context) {
     }
 
     /**
-     * Goes through every audio row that has no filesystem path yet and fills it in by
-     * matching title + artist + album against a single bulk MediaStore query.
-     * Rows that already have a path are skipped so subsequent scans stay fast.
+     * Goes through every audio row that has no filesystem path yet and fills it in from
+     * a single bulk MediaStore query.
+     *
+     * Rows are matched on the file name they were scanned from, not on their tags:
+     * two files can carry identical (title, artist, album) — a chart folder and the
+     * same songs in another folder, for example — and a tag based lookup then gives
+     * both of them the same path, so both rows end up displaying one file's name.
+     * Rows that were scanned from a file on disk already carry the real path in
+     * [Audio.getUri] and only need the column filled in.
      */
     private suspend fun resolveAndUpdatePaths(dao: AudioDao?) {
         if (dao == null) return
@@ -462,31 +471,44 @@ class AudioDatabaseLoader @Inject constructor(private val context: Context) {
 
         // FAST PATH: Check if any tracks actually need path resolution first.
         // If everything has a path, we can skip querying the MediaStore entirely!
-        val missingPaths = allAudio.filter { it.path == null }
-        if (missingPaths.isEmpty()) {
+        val needsResolution = allAudio.filter { it.needsPathResolution() }
+        if (needsResolution.isEmpty()) {
             Log.d(TAG, "All paths already resolved, nothing to update")
             return
         }
 
         // SLOW PATH: We have tracks missing real paths. Query the entire MediaStore.
         // One MediaStore query covers the whole library — no per-file ContentResolver calls.
-        val pathMap = context.buildMediaStorePathMap()
-        if (pathMap.isEmpty()) {
-            Log.w(TAG, "MediaStore path map is empty — READ_MEDIA_AUDIO may not be granted yet.")
+        val pathsByFileName = context.buildMediaStorePathsByFileName()
+        if (pathsByFileName.isEmpty()) {
+            Log.w(TAG, "MediaStore file name map is empty — READ_MEDIA_AUDIO may not be granted yet.")
             return
         }
 
+        // Only needed for the rare row that was scanned without a usable file name,
+        // so it is built lazily.
+        var pathMap: Map<Triple<String, String, String>, String>? = null
+
         val toUpdate = mutableListOf<Audio>()
 
-        missingPaths.forEach { audio ->
-            // Lower-case all three tags to match the case-insensitive map keys.
-            val key = Triple(
-                    audio.title?.lowercase() ?: "",
-                    audio.artist?.lowercase() ?: "",
-                    audio.album?.lowercase() ?: ""
-            )
-            val resolved = pathMap[key]
-            if (resolved != null) {
+        needsResolution.forEach { audio ->
+            val resolved = if (audio.isScannedFromFileSystem()) {
+                audio.uri
+            } else {
+                // Prefer the descriptor captured while scanning: it carries the folder,
+                // which is what tells two identically named files apart. The stored name
+                // can already be wrong on rows indexed by the old tag based lookup.
+                resolvePathByName(audio.scannedNameDescriptor(), pathsByFileName)
+                        ?: resolvePathByName(audio.name, pathsByFileName)
+                        ?: run {
+                            if (pathMap == null) {
+                                pathMap = context.buildMediaStorePathMap()
+                            }
+                            audio.resolvePathFromTags(pathMap!!)
+                        }
+            }
+
+            if (resolved != null && (audio.path != resolved || audio.name != resolved.substringAfterLast('/'))) {
                 audio.path = resolved
                 audio.name = resolved.substringAfterLast('/')
                 toUpdate.add(audio)
@@ -497,6 +519,65 @@ class AudioDatabaseLoader @Inject constructor(private val context: Context) {
             Log.d(TAG, "Resolved paths for ${toUpdate.size} audio entries")
             dao.update(toUpdate)
         }
+    }
+
+    /**
+     * True when this row was scanned from a real file on disk, in which case
+     * [Audio.getUri] already holds the absolute path and no MediaStore lookup is needed.
+     */
+    private fun Audio.isScannedFromFileSystem(): Boolean {
+        val scannedUri = uri ?: return false
+        return !scannedUri.startsWith("content://")
+    }
+
+    /**
+     * The name the file was scanned under: the SAF document descriptor for content
+     * URIs (e.g. `primary:Music/Album/02 - Song.flac`), otherwise the file's own name.
+     * Falls back to the stored name when the row has no URI at all.
+     */
+    private fun Audio.scannedNameDescriptor(): String? {
+        val scannedUri = uri ?: return name
+        if (!scannedUri.startsWith("content://")) {
+            return scannedUri.substringAfterLast('/')
+        }
+        val decoded = Uri.decode(scannedUri)
+        return if (decoded.contains("/document/")) {
+            decoded.substringAfterLast("/document/")
+        } else {
+            decoded.substringAfterLast('/')
+        }
+    }
+
+    /**
+     * True when this row has no resolved path yet, or when the file name it stores
+     * disagrees with the file it was scanned from — the signature of rows indexed by
+     * the old tag based lookup, which have to be repaired once.
+     */
+    private fun Audio.needsPathResolution(): Boolean {
+        if (path == null) return true
+        val scannedFileName = uri?.let { Uri.decode(it).substringAfterLast('/') } ?: return false
+        val storedFileName = name?.substringAfterLast('/') ?: return false
+        return !scannedFileName.equals(storedFileName, ignoreCase = true)
+    }
+
+    /**
+     * Resolves a path through (title, artist, album). Only used for rows that carry no
+     * usable file name, and only trusted when the resolved file name matches the stored
+     * one, because the tag key is shared by every file that has the same tags.
+     */
+    private fun Audio.resolvePathFromTags(pathMap: Map<Triple<String, String, String>, String>): String? {
+        // Lower-case all three tags to match the case-insensitive map keys.
+        val key = Triple(
+                title?.lowercase() ?: "",
+                artist?.lowercase() ?: "",
+                album?.lowercase() ?: ""
+        )
+        val resolved = pathMap[key] ?: return null
+        val storedFileName = name?.substringAfterLast('/') ?: return null
+        if (!resolved.substringAfterLast('/').equals(storedFileName, ignoreCase = true)) {
+            return null
+        }
+        return resolved
     }
 
     /**

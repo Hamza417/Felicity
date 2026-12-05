@@ -5,6 +5,7 @@ import app.simple.felicity.constants.CommonPreferencesConstants
 import app.simple.felicity.preferences.PagePreferences
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.sort.PageSort.PAGE_TYPE
+import app.simple.felicity.repository.utils.NaturalOrder
 import app.simple.felicity.shared.R
 
 /**
@@ -66,7 +67,11 @@ object PageSort {
             CommonPreferencesConstants.BY_TITLE -> if (ascending) sortedBy { it.title?.lowercase() } else sortedByDescending { it.title?.lowercase() }
             CommonPreferencesConstants.BY_ARTIST -> if (ascending) sortedBy { it.artist?.lowercase() } else sortedByDescending { it.artist?.lowercase() }
             CommonPreferencesConstants.BY_ALBUM -> if (ascending) sortedBy { it.album?.lowercase() } else sortedByDescending { it.album?.lowercase() }
-            CommonPreferencesConstants.BY_PATH -> if (ascending) sortedBy { it.uri?.lowercase() } else sortedByDescending { it.uri?.lowercase() }
+            CommonPreferencesConstants.BY_PATH -> if (ascending) {
+                sortedWith(compareBy(NaturalOrder) { it.uri ?: "" })
+            } else {
+                sortedWith(compareByDescending(NaturalOrder) { it.uri ?: "" })
+            }
             CommonPreferencesConstants.BY_DATE_ADDED -> if (ascending) sortedBy { it.dateAdded } else sortedByDescending { it.dateAdded }
             CommonPreferencesConstants.BY_DATE_MODIFIED -> if (ascending) sortedBy { it.dateModified } else sortedByDescending { it.dateModified }
             CommonPreferencesConstants.BY_DURATION -> if (ascending) sortedBy { it.duration } else sortedByDescending { it.duration }

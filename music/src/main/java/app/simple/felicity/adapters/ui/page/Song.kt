@@ -5,8 +5,8 @@ import app.simple.felicity.decorations.overscroll.VerticalListViewHolder
 import app.simple.felicity.decorations.utils.TextViewUtils.setTextOrUnknown
 import app.simple.felicity.glide.util.AudioCoverUtils.loadArtCoverWithPayload
 import app.simple.felicity.repository.models.Audio
+import app.simple.felicity.repository.utils.AudioUtils.getDisplayTitle
 import app.simple.felicity.repository.utils.AudioUtils.getProperArtists
-import app.simple.felicity.repository.utils.AudioUtils.getProperTitle
 import app.simple.felicity.utils.AdapterUtils.addAudioQualityIcon
 
 /**
@@ -30,10 +30,12 @@ class Song(val binding: AdapterStyleListBinding) : VerticalListViewHolder(bindin
      * @param audio         The [Audio] item to display.
      * @param showTrackInfo When true the tertiary detail shows track position as "N/total".
      * @param totalSongs    Total number of songs in the current page list, used when [showTrackInfo] is true.
+     * @param showFileName  When true the title is the file name rather than the tag title,
+     *                      which is what a list ordered by path is actually grouped on.
      */
-    fun bind(audio: Audio, showTrackInfo: Boolean = false, totalSongs: Int = 0) {
+    fun bind(audio: Audio, showTrackInfo: Boolean = false, totalSongs: Int = 0, showFileName: Boolean = false) {
         binding.apply {
-            title.setTextOrUnknown(audio.getProperTitle())
+            title.setTextOrUnknown(audio.getDisplayTitle(showFileName))
             title.addAudioQualityIcon(audio)
             secondaryDetail.setTextOrUnknown(audio.getProperArtists())
             if (showTrackInfo && totalSongs > 0) {

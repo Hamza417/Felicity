@@ -23,6 +23,7 @@ import app.simple.felicity.dialogs.folders.DialogFolderHierarchySort.Companion.s
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.extensions.fragments.BasePanelFragment
 import app.simple.felicity.preferences.FolderHierarchyPreferences
+import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.managers.SelectionManager
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.Folder
@@ -251,6 +252,10 @@ class FoldersHierarchy : BasePanelFragment() {
             FolderHierarchyPreferences.LAYOUT_MODE_LANDSCAPE -> {
                 adapter?.layoutMode = FolderHierarchyPreferences.getLayoutMode()
                 applyGridSizeUpdate(binding.recyclerView, FolderHierarchyPreferences.getLayoutMode().spanCount)
+            }
+
+            UserInterfacePreferences.PATH_SORT_NAME_DISPLAY -> {
+                adapter?.notifyDataSetChanged()
             }
         }
     }

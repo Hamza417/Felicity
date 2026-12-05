@@ -119,4 +119,86 @@ object MediaStorePaths {
 
         return map
     }
+
+    /**
+     * Queries MediaStore for every audio file and returns a map of
+     * lower-case file name → every absolute filesystem path that uses that name.
+     *
+     * Unlike [buildMediaStorePathMap], the key here is the physical file name,
+     * which can be checked against the name that was captured while scanning the
+     * folder. When several folders hold a file with the same name, the list keeps
+     * all of them and [resolvePathByName] disambiguates with the folder.
+     */
+    @Suppress("DEPRECATION")
+    fun Context.buildMediaStorePathsByFileName(): Map<String, List<String>> {
+        val map = HashMap<String, MutableList<String>>()
+
+        val projection = arrayOf(MediaStore.Audio.Media.DATA)
+
+        try {
+            contentResolver.query(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    null
+            )?.use { cursor ->
+                val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+
+                while (cursor.moveToNext()) {
+                    val data = cursor.getString(dataCol) ?: continue
+                    val fileName = data.substringAfterLast('/').lowercase()
+                    if (fileName.isEmpty()) continue
+                    map.getOrPut(fileName) { mutableListOf() }.add(data)
+                }
+
+                Log.d(TAG, "Built file name map with ${map.size} entries from MediaStore.")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to build MediaStore file name map.", e)
+        }
+
+        return map
+    }
+
+    /**
+     * Resolves the absolute filesystem path of a scanned audio file from the name
+     * it was scanned under.
+     *
+     * For SAF folders that name is the document descriptor
+     * (e.g. `primary:Music/Album/02 - Song.flac`), which carries the file name and
+     * the folder it lives in, so the match is exact. Looking MediaStore up on
+     * (title, artist, album) instead collapses files whose tags are identical:
+     * two different files then share one path, and a list ends up showing one
+     * file's name for another file of the same song.
+     *
+     * @param scannedName     The [Audio.name] captured during the scan.
+     * @param pathsByFileName Lower-case file name → MediaStore paths, as returned
+     *                        by [buildMediaStorePathsByFileName].
+     * @return The matching absolute path, or null when it cannot be determined
+     *         unambiguously.
+     */
+    fun resolvePathByName(
+            scannedName: String?,
+            pathsByFileName: Map<String, List<String>>
+    ): String? {
+        if (scannedName.isNullOrBlank()) return null
+
+        val normalised = scannedName.replace('\\', '/')
+        val candidates = pathsByFileName[normalised.substringAfterLast('/').lowercase()] ?: return null
+
+        if (candidates.size == 1) return candidates.first()
+
+        // A bare file name can live in several folders, so fall back to the folder
+        // carried by the document descriptor, e.g. "primary:Music/Album/Song.flac".
+        val relativePath = normalised
+                .substringAfter(':', normalised)
+                .trimStart('/')
+                .lowercase()
+
+        return candidates.firstOrNull { path ->
+            val candidate = path.lowercase().replace('\\', '/')
+            candidate.endsWith("/$relativePath") || candidate.endsWith(relativePath)
+        }
+    }
 }

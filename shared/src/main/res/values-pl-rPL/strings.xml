@@ -510,4 +510,8 @@
     <string name="animations">Animacje</string>
     <string name="miniplayer_width">Szerokość miniodtwarzacza</string>
     <string name="miniplayer_width_summary">Dostosuj poziomą szerokość miniodtwarzacza w trybie poziomej orientacji.</string>
+    <string name="path_sort_name_display_name">Nazwa</string>
+    <string name="path_sort_name_display_file">Plik</string>
+    <string name="path_sort_name_display">Nazwa utworu przy sortowaniu według ścieżki</string>
+    <string name="path_sort_name_display_summary">Gdy lista jest sortowana według ścieżki, wyświetlany jest tytuł znacznika lub nazwa pliku.</string>
 </resources>

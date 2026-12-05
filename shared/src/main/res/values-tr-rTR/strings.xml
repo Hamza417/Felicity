@@ -481,4 +481,8 @@
     <string name="stack_media_controls_summary">Daha fazla dikey alan oluşturmak için medya kontrollerini dalga biçimiyle yığın.</string>
     <string name="timer_position">Zamanlayıcı Konumu</string>
     <string name="waveform_menu">Dalga Biçimi Menüsü</string>
+    <string name="path_sort_name_display_name">Ad</string>
+    <string name="path_sort_name_display_file">Dosya</string>
+    <string name="path_sort_name_display">Yola Göre Sıralandığında Şarkı Adı</string>
+    <string name="path_sort_name_display_summary">Liste yola göre sıralandığında etiket başlığı veya dosya adı gösterilir.</string>
 </resources>

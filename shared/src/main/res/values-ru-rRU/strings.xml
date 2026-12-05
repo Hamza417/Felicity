@@ -497,4 +497,8 @@
 
 Чтобы отключить анимации переходов, перейдите в панель «%1$s».</string>
     <string name="animations">Анимации</string>
+    <string name="path_sort_name_display_name">Имя</string>
+    <string name="path_sort_name_display_file">Файл</string>
+    <string name="path_sort_name_display">Название песни при сортировке по пути</string>
+    <string name="path_sort_name_display_summary">Когда список отсортирован по пути, отображается название из тега или имя файла.</string>
 </resources>

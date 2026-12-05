@@ -488,4 +488,8 @@
     <string name="reduce_animations">Зменшити анімації</string>
     <string name="reduce_animations_summary">Вимикає деякі другорядні анімації в застосунку. Може підвищити продуктивність на деяких пристроях.\n\nЩоб вимкнути анімації переходів, перейдіть у панель «%1$s».</string>
     <string name="animations">Анімації</string>
+    <string name="path_sort_name_display_name">Назва</string>
+    <string name="path_sort_name_display_file">Файл</string>
+    <string name="path_sort_name_display">Назва пісні при сортуванні за шляхом</string>
+    <string name="path_sort_name_display_summary">Коли список відсортовано за шляхом, відображається назва з теґу або ім\'я файлу.</string>
 </resources>
