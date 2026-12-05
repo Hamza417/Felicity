@@ -109,6 +109,31 @@ internal object BaseCoverLoader {
         Log.d(TAG, "External artwork cache cleared")
     }
 
+    /**
+     * Caches an independent copy of a freshly decoded artwork and returns the decode to the
+     * caller.
+     *
+     * The cache owns (and eagerly recycles on eviction) whatever it holds. The two cold lookup
+     * paths used to hand *that same instance* to Glide, so an eviction overlapping a Glide
+     * transformation freed the pixels while they were being drawn:
+     *
+     * ```
+     * Abort message: 'Error, cannot access an invalid/free'd bitmap here!'
+     *   TransformationUtils.centerCrop -> applyMatrix -> CanvasJNI.drawBitmapMatrix
+     * ```
+     *
+     * With a copy in the cache, the cache can recycle its own pixels without affecting a
+     * bitmap any caller is still using. The hot lookup path already works this way. If a copy
+     * is not possible (HARDWARE bitmaps cannot be copied), skip caching instead of storing an
+     * instance we cannot safely recycle.
+     */
+    private fun cacheCopyAndReturn(cacheKey: String, bitmap: Bitmap): Bitmap {
+        bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)?.let { master ->
+            externalArtworkCache.put(cacheKey, ArtworkEntry.of(master))
+        }
+        return bitmap
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Sampled decoding
     // ---------------------------------------------------------------------------------------------
@@ -231,8 +256,7 @@ internal object BaseCoverLoader {
                     val bitmap = decodeSampled { artFile.inputStream() }
                     if (bitmap != null) {
                         Log.d(TAG, "Found external art: ${artFile.name} (${bitmap.width}x${bitmap.height})")
-                        externalArtworkCache.put(cacheKey, ArtworkEntry.of(bitmap))
-                        return bitmap
+                        return cacheCopyAndReturn(cacheKey, bitmap)
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to decode external art: ${artFile.name}", e)
@@ -343,8 +367,7 @@ internal object BaseCoverLoader {
 
             if (bitmap != null) {
                 Log.d(TAG, "Found SAF external art: $filename (${bitmap.width}x${bitmap.height})")
-                externalArtworkCache.put(parentDocId, ArtworkEntry.of(bitmap))
-                return bitmap
+                return cacheCopyAndReturn(parentDocId, bitmap)
             }
         }
 
