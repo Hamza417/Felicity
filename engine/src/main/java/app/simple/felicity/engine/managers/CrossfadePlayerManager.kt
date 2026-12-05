@@ -122,6 +122,9 @@ class CrossfadePlayerManager(
 
     private var sessionPlayer: ForwardingPlayer? = null
 
+    /** Uptime of the last manual skip request; drives the rapid-skip guard in #requestCrossfadeTo. */
+    private var lastManualSkipAtMs: Long = 0L
+
     /** Length of the overlap. Set to 0 to turn crossfading off. */
     @Volatile
     var crossfadeDurationMs: Long = AudioPreferences.DEFAULT_CROSSFADE_DURATION
@@ -669,6 +672,19 @@ class CrossfadePlayerManager(
         if (!cur.playWhenReady) return false
         if (targetIndex == C.INDEX_UNSET || targetIndex < 0 || targetIndex >= cur.mediaItemCount) return false
 
+        // Rapid skipping: a 2 s fade is inaudible when the user is hammering the next button,
+        // and every press otherwise re-prepares the idle player just to abort it 200 ms later.
+        // Measured on #224: ~35 MB of RSS per press with barely one track change per burst.
+        // Falling through to a plain seek keeps crossfade for deliberate skips and for
+        // automatic transitions, which is where it is actually heard.
+        val now = SystemClock.elapsedRealtime()
+        val isRapidSkip = now - lastManualSkipAtMs < RAPID_MANUAL_SKIP_WINDOW_MS
+        lastManualSkipAtMs = now
+        if (isRapidSkip) {
+            invalidatePreroll()
+            return false
+        }
+
         val st = state
         if (st is State.Transitioning) {
             if (targetIndex == cur.currentMediaItemIndex) return false
@@ -736,5 +752,12 @@ class CrossfadePlayerManager(
         const val FADE_TIMEOUT_SLACK_MS = 5000L
         const val ABORT_FADE_MS = 50L
         const val ABORT_GRACE_MS = 1000L
+
+        /**
+         * A manual skip that arrives this soon after the previous one counts as part of a
+         * skip burst: no crossfade, no idle-player pre-roll (see [requestCrossfadeTo]).
+         * Issue #224.
+         */
+        const val RAPID_MANUAL_SKIP_WINDOW_MS = 600L
     }
 }
