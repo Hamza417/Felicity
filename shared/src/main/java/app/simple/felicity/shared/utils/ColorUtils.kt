@@ -226,7 +226,7 @@ object ColorUtils {
 
     fun AppCompatTextView.animateDrawableColorChange(startColor: Int, endColor: Int) {
         animateColorReusing(
-                tagKey = R.id.tag_text_color_animator,
+                tagKey = R.id.tag_drawable_color_animator,
                 startColor = startColor,
                 endColor = endColor,
                 duration = 500L,
@@ -244,6 +244,11 @@ object ColorUtils {
      * that happens on every track, which is a steady drip of main-thread garbage for no
      * visible gain — see issue #224 (R2). Restarting from the current colour keeps the
      * animation honest when a second change arrives mid-flight.</p>
+     *
+     * <p>The listener is bound once and never replaced, so [tagKey] must identify the
+     * property being animated — never reuse one tag for two different properties on the
+     * same view. Sharing a tag makes the second caller's colours run through the first
+     * caller's listener (a drawable tint fade ends up repainting the text, and vice versa).</p>
      */
     private fun View.animateColorReusing(
             tagKey: Int,

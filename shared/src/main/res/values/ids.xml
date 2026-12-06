@@ -7,4 +7,11 @@
     -->
     <item name="tag_tint_animator" type="id" />
     <item name="tag_text_color_animator" type="id" />
+    <!--
+      The compound-drawable tint needs its own animator. Parking it under the text-colour
+      tag made the drawable fade drive setTextColor(), because a reused animator keeps the
+      listener it was created with — that turned the label of any view with an accent-tinted
+      icon into the tint colour instead of leaving it as the theme's text colour.
+    -->
+    <item name="tag_drawable_color_animator" type="id" />
 </resources>
