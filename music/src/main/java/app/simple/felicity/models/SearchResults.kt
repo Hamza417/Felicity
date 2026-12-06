@@ -56,5 +56,16 @@ data class SearchCategoryFilter(
         val genresEnabled: Boolean = true,
         val composersEnabled: Boolean = true,
         val yearsEnabled: Boolean = true
-)
+) {
+
+    /**
+     * True when at least one category is switched off. Every switched-off category narrows the
+     * result set, so this is what tells an active filter apart from the default, undimmed state.
+     */
+    val isNarrowed: Boolean
+        get() = listOf(
+                songsEnabled, albumsEnabled, artistsEnabled,
+                genresEnabled, composersEnabled, yearsEnabled
+        ).any { !it }
+}
 
