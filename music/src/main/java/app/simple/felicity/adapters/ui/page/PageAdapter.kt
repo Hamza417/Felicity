@@ -31,6 +31,7 @@ import app.simple.felicity.models.PageItem
 import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.models.Album
 import app.simple.felicity.repository.models.Artist
+import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.Folder
 import app.simple.felicity.repository.models.Genre
 import app.simple.felicity.repository.models.MusicBrainzAlbumInfo
@@ -62,6 +63,19 @@ class PageAdapter(
 
     private var listener: GeneralAdapterCallbacks? = null
     private val items = mutableListOf<PageItem>()
+
+    /**
+     * Adapter position of the first song row, or [RecyclerView.NO_POSITION] when the page
+     * shows no songs.
+     *
+     * <p>Pages put a header and sometimes an info block in front of the songs, so anything
+     * that maps song indexes onto adapter positions — the alphabet bar's buckets — has to
+     * ask instead of assuming the songs start at zero.</p>
+     */
+    fun firstSongPosition(): Int {
+        val position = items.indexOfFirst { it is PageItem.SongItem }
+        return if (position >= 0) position else RecyclerView.NO_POSITION
+    }
 
     /** Holds the artist info loaded from MusicBrainz. Set from outside via [setArtistInfo]. */
     private var artistInfo: MusicBrainzArtistInfo? = null
@@ -114,7 +128,7 @@ class PageAdapter(
         Log.d(TAG, "updateData: DiffUtil updates dispatched")
     }
 
-    /**
+                /**
      * DiffUtil callback for efficient list updates
      */
     private class PageDiffCallback(
@@ -686,7 +700,7 @@ class PageAdapter(
                     listener?.onShuffleLongClicked(item.songs, 0)
                     true
                 }
-                menu.setOnClickListener {
+                                menu.setOnClickListener {
                     listener?.onMenuClicked(it)
                 }
                 sortStyle.setOnClickListener {
@@ -737,7 +751,7 @@ class PageAdapter(
                 shuffle.setOnClickListener {
                     listener?.onShuffleClicked(item.songs, 0)
                 }
-                menu.setOnClickListener {
+                                menu.setOnClickListener {
                     listener?.onMenuClicked(it)
                 }
                 sortStyle.setOnClickListener {

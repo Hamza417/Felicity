@@ -9,7 +9,9 @@ import app.simple.felicity.shared.R
 object GenreSort {
     fun List<Genre>.sorted(): List<Genre> {
         return when (GenresPreferences.getSortStyle()) {
-            CommonPreferencesConstants.BY_NAME -> when (GenresPreferences.getSortOrder()) {
+            CommonPreferencesConstants.BY_NAME -> if (AlphabetSort.isEnabled()) {
+                sortedByInitialLetter(GenresPreferences.getSortOrder() != CommonPreferencesConstants.DESCENDING) { it.name }
+            } else when (GenresPreferences.getSortOrder()) {
                 CommonPreferencesConstants.ASCENDING -> sortedBy { it.name?.lowercase() }
                 CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.name?.lowercase() }
                 else -> this

@@ -481,4 +481,8 @@
     <string name="stack_media_controls_summary">Impila i controlli multimediali con la forma d\'onda per creare più spazio verticale.</string>
     <string name="timer_position">Posizione del timer</string>
     <string name="waveform_menu">Menu forma d\'onda</string>
+    <string name="alphabet_index_when_title_sorted">Barra indice alfabetico</string>
+    <string name="alphabet_index_when_title_sorted_summary">Solo con ordinamento per titolo. I brani vengono raggruppati per iniziale, i titoli numerici finiscono dopo la Z.</string>
+    <string name="scroll_style_slider">Cursore</string>
+    <string name="scroll_style_index">Indice</string>
 </resources>

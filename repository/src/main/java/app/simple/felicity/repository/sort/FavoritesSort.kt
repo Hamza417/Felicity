@@ -20,7 +20,9 @@ object FavoritesSort {
      */
     fun List<Audio>.sortedFavorites(): List<Audio> {
         return when (FavoritesPreferences.getSongSort()) {
-            CommonPreferencesConstants.BY_TITLE -> when (FavoritesPreferences.getSortingStyle()) {
+            CommonPreferencesConstants.BY_TITLE -> if (AlphabetSort.isEnabled()) {
+                sortedByInitialLetter(FavoritesPreferences.getSortingStyle() != CommonPreferencesConstants.DESCENDING) { it.title ?: it.name }
+            } else when (FavoritesPreferences.getSortingStyle()) {
                 CommonPreferencesConstants.ASCENDING -> sortedBy { it.title?.lowercase() }
                 CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.title?.lowercase() }
                 else -> this

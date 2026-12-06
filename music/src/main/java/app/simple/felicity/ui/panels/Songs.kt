@@ -112,11 +112,7 @@ class Songs : BasePanelFragment() {
             }
         }
 
-        binding.recyclerView.requireAttachedSectionScroller(
-                sections = provideScrollPositionDataBasedOnSortStyle(songs),
-                header = binding.appHeader,
-                view = headerBinding.scroll
-        )
+        updateAlphabetBar(songs)
 
         headerBinding.count.text = songs.size.toString()
         headerBinding.hours.text = songs.sumOf { it.duration }.toDynamicTimeString()
@@ -203,6 +199,28 @@ class Songs : BasePanelFragment() {
         }
     }
 
+    /**
+     * Points both scroll affordances at one set of buckets, or takes the bar away when the
+     * current sort/style pair does not produce an alphabet.
+     *
+     * Kept out of [updateSongsList] because the scroll style can change while the list itself
+     * stays identical, and a StateFlow would not emit again in that case.
+     */
+    private fun updateAlphabetBar(songs: List<Audio>) {
+        binding.recyclerView.bindAlphabetBar(
+                names = songs.alphabetNames(),
+                header = binding.appHeader,
+                view = headerBinding.scroll) { provideScrollPositionDataBasedOnSortStyle(songs) }
+    }
+
+    private fun List<Audio>.alphabetNames(): List<String>? {
+        return if (SongsPreferences.getSongSort() == CommonPreferencesConstants.BY_TITLE) {
+            map { it.title ?: it.name }
+        } else {
+            null
+        }
+    }
+
     override fun getShuffleButton(): HighlightTextView {
         return headerBinding.shuffle
     }
@@ -215,6 +233,7 @@ class Songs : BasePanelFragment() {
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         super.onSharedPreferenceChanged(sharedPreferences, key)
         when (key) {
+
             SongsPreferences.GRID_SIZE_PORTRAIT, SongsPreferences.GRID_SIZE_LANDSCAPE -> {
                 val newMode = SongsPreferences.getGridSize()
                 adapterSongs?.layoutMode = newMode

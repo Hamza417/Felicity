@@ -21,7 +21,9 @@ object AlbumArtistSort {
      */
     fun List<Artist>.sortedAlbumArtists(): List<Artist> {
         return when (AlbumArtistPreferences.getAlbumArtistSort()) {
-            CommonPreferencesConstants.BY_NAME -> when (AlbumArtistPreferences.getSortingStyle()) {
+            CommonPreferencesConstants.BY_NAME -> if (AlphabetSort.isEnabled()) {
+                sortedByInitialLetter(AlbumArtistPreferences.getSortingStyle() != CommonPreferencesConstants.DESCENDING) { it.name }
+            } else when (AlbumArtistPreferences.getSortingStyle()) {
                 CommonPreferencesConstants.ASCENDING -> sortedBy { it.name?.lowercase() }
                 CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.name?.lowercase() }
                 else -> this

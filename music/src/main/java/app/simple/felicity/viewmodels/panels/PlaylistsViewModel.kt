@@ -8,6 +8,8 @@ import app.simple.felicity.constants.CommonPreferencesConstants
 import app.simple.felicity.extensions.viewmodels.WrappedViewModel
 import app.simple.felicity.preferences.PlaylistPreferences
 import app.simple.felicity.repository.models.PlaylistWithSongs
+import app.simple.felicity.repository.sort.AlphabetSort
+import app.simple.felicity.repository.sort.sortedByInitialLetter
 import app.simple.felicity.repository.repositories.PlaylistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -82,7 +84,8 @@ class PlaylistsViewModel @Inject constructor(
         val ascending = PlaylistPreferences.getSortingStyle() == CommonPreferencesConstants.ASCENDING
         return when (PlaylistPreferences.getSongSort()) {
             CommonPreferencesConstants.BY_NAME ->
-                if (ascending) sortedBy { it.playlist.name.lowercase() }
+                if (AlphabetSort.isEnabled()) sortedByInitialLetter(ascending) { it.playlist.name }
+                else if (ascending) sortedBy { it.playlist.name.lowercase() }
                 else sortedByDescending { it.playlist.name.lowercase() }
 
             CommonPreferencesConstants.BY_DATE_ADDED ->

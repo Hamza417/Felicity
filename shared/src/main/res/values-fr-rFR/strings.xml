@@ -506,4 +506,8 @@
     <string name="animations">Animations</string>
     <string name="miniplayer_width">Largeur du mini lecteur</string>
     <string name="miniplayer_width_summary">Ajuste la largeur horizontale du mini-lecteur en mode paysage.</string>
+    <string name="alphabet_index_when_title_sorted">Barre d\'index alphabétique</string>
+    <string name="alphabet_index_when_title_sorted_summary">Uniquement en tri par titre. Les morceaux sont regroupés par initiale, les titres numériques passent après le Z.</string>
+    <string name="scroll_style_slider">Curseur</string>
+    <string name="scroll_style_index">Index</string>
 </resources>

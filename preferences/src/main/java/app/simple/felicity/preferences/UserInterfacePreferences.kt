@@ -64,6 +64,11 @@ object UserInterfacePreferences {
     const val WEATHER_EFFECT_WINTER = 2
     const val WEATHER_EFFECT_AUTUMN = 3
     const val WEATHER_EFFECT_SUMMER = 4
+    /** Song list scroll affordance: percentage slider (default) or the edge alphabet bar. */
+    const val SONG_LIST_SCROLL_STYLE = "song_list_scroll_style"
+
+    const val SONG_LIST_SCROLL_STYLE_SLIDER = 0
+    const val SONG_LIST_SCROLL_STYLE_ALPHABET_INDEX = 1
 
     const val MAX_LANDSCAPE_MINIPLAYER_WIDTH = 1.0f
     const val MIN_LANDSCAPE_MINIPLAYER_WIDTH = 0f
@@ -91,6 +96,18 @@ object UserInterfacePreferences {
 
     fun getMiniplayerWidth(): Float {
         return getSharedPreferences().getFloat(MINIPLAYER_WIDTH, DEFAULT_LANDSCAPE_MINIPLAYER_WIDTH)
+    }
+
+    fun getSongListScrollStyle(): Int {
+        return getSharedPreferences()
+            .getInt(SONG_LIST_SCROLL_STYLE, SONG_LIST_SCROLL_STYLE_SLIDER)
+    }
+
+    fun setSongListScrollStyle(value: Int) {
+        getSharedPreferences()
+            .edit {
+                putInt(SONG_LIST_SCROLL_STYLE, value)
+            }
     }
 
     fun getHomeInterface(): Int {

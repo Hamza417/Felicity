@@ -110,11 +110,10 @@ class Genres : BasePanelFragment() {
         }
 
         headerBinding.count.text = getString(R.string.x_genres, genres.size)
-        binding.recyclerView.requireAttachedSectionScroller(
-                sections = provideScrollPositionDataBasedOnSortStyle(genres),
+        binding.recyclerView.bindAlphabetBar(
+                names = genres.alphabetNames(),
                 header = binding.header,
-                view = headerBinding.scroll)
-
+                view = headerBinding.scroll) { provideScrollPositionDataBasedOnSortStyle(genres) }
         headerBinding.sortStyle.setCurrentSortStyle()
     }
 
@@ -124,6 +123,18 @@ class Genres : BasePanelFragment() {
             GenresPreferences.GRID_SIZE_PORTRAIT, GenresPreferences.GRID_SIZE_LANDSCAPE -> {
                 applyGridSizeUpdate(binding.recyclerView, GenresPreferences.getGridSize().spanCount)
             }
+        }
+    }
+
+    /**
+     * The bar only makes sense while the list is ordered by genre, which is when the first
+     * letter of every entry is contiguous.
+     */
+    private fun List<Genre>.alphabetNames(): List<String?>? {
+        return if (GenresPreferences.getSortStyle() == CommonPreferencesConstants.BY_NAME) {
+            map { it.name }
+        } else {
+            null
         }
     }
 

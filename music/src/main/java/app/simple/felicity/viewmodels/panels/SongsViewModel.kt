@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.simple.felicity.extensions.viewmodels.WrappedViewModel
 import app.simple.felicity.preferences.LibraryPreferences
 import app.simple.felicity.preferences.SongsPreferences
+import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.repositories.AudioRepository
 import app.simple.felicity.repository.sort.SongSort.sorted
@@ -81,6 +82,10 @@ class SongsViewModel @Inject constructor(
             SongsPreferences.SONG_SORT,
             SongsPreferences.SORTING_STYLE -> {
                 // Only the sort order changed — re-sort the cached list, no DB query needed.
+                resort()
+            }
+            UserInterfacePreferences.SONG_LIST_SCROLL_STYLE -> {
+                // The scroll affordance changed; re-sorting is what moves songs between buckets.
                 resort()
             }
             LibraryPreferences.MINIMUM_AUDIO_SIZE,

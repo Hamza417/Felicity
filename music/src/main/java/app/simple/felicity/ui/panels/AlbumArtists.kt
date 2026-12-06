@@ -113,11 +113,10 @@ class AlbumArtists : BasePanelFragment() {
         }
 
         headerBinding.count.text = getString(R.string.x_album_artists, albumArtists.size)
-        binding.recyclerView.requireAttachedSectionScroller(
-                sections = provideScrollPositions(albumArtists),
+        binding.recyclerView.bindAlphabetBar(
+                names = albumArtists.alphabetNames(),
                 header = binding.header,
-                view = headerBinding.scroll)
-
+                view = headerBinding.scroll) { provideScrollPositions(albumArtists) }
         headerBinding.sortStyle.setCurrentSortStyle()
 
         // The fast-scroll arrow only makes sense when sorting alphabetically by name
@@ -131,6 +130,18 @@ class AlbumArtists : BasePanelFragment() {
      * Builds the fast-scroller section map so letters jump correctly when the list
      * is sorted by name. Any other sort style returns an empty list (no scroll sections).
      */
+    /**
+     * The bar only makes sense while the list is ordered by albumArtist, which is when the first
+     * letter of every entry is contiguous.
+     */
+    private fun List<Artist>.alphabetNames(): List<String?>? {
+        return if (AlbumArtistPreferences.getAlbumArtistSort() == CommonPreferencesConstants.BY_NAME) {
+            map { it.name }
+        } else {
+            null
+        }
+    }
+
     private fun provideScrollPositions(albumArtists: List<Artist>): List<SectionedFastScroller.Position> {
         when (AlbumArtistPreferences.getAlbumArtistSort()) {
             CommonPreferencesConstants.BY_NAME -> {

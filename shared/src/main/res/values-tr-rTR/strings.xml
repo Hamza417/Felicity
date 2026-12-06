@@ -481,4 +481,8 @@
     <string name="stack_media_controls_summary">Daha fazla dikey alan oluşturmak için medya kontrollerini dalga biçimiyle yığın.</string>
     <string name="timer_position">Zamanlayıcı Konumu</string>
     <string name="waveform_menu">Dalga Biçimi Menüsü</string>
+    <string name="alphabet_index_when_title_sorted">Alfabe dizini çubuğu</string>
+    <string name="alphabet_index_when_title_sorted_summary">Yalnızca başlığa göre sıralandığında. Şarkılar ilk harfe göre gruplanır, bu yüzden rakamla başlayan başlıklar Z\'den sonra gelir.</string>
+    <string name="scroll_style_slider">Kaydırıcı</string>
+    <string name="scroll_style_index">Dizin</string>
 </resources>

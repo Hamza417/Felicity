@@ -482,4 +482,8 @@
     <string name="stack_media_controls_summary">将媒体控件与波形堆叠以创建更多垂直空间。</string>
     <string name="timer_position">计时器位置</string>
     <string name="waveform_menu">波形菜单</string>
+    <string name="alphabet_index_when_title_sorted">字母索引栏</string>
+    <string name="alphabet_index_when_title_sorted_summary">仅在按标题排序时生效。歌曲会按首字母重新分组，数字开头的标题会排到 Z 之后。</string>
+    <string name="scroll_style_slider">滑块</string>
+    <string name="scroll_style_index">索引</string>
 </resources>

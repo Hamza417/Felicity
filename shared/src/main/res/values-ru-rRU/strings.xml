@@ -497,4 +497,8 @@
 
 Чтобы отключить анимации переходов, перейдите в панель «%1$s».</string>
     <string name="animations">Анимации</string>
+    <string name="alphabet_index_when_title_sorted">Алфавитный указатель</string>
+    <string name="alphabet_index_when_title_sorted_summary">Только при сортировке по названию. Песни группируются по первой букве, поэтому названия с цифрами уходят после Z.</string>
+    <string name="scroll_style_slider">Ползунок</string>
+    <string name="scroll_style_index">Указатель</string>
 </resources>
