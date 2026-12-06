@@ -227,6 +227,15 @@
     <string name="skip_hidden_files_summary">Exclude dot-prefixed audio files (e.g. .song.mp3) from the library scan.</string>
     <string name="skip_hidden_folders">Skip Hidden Folders</string>
     <string name="skip_hidden_folders_summary">Exclude dot-prefixed directories (e.g. .music/) and their contents from the library scan.</string>
+    <string name="mixes_blacklist">Mixes Blacklist</string>
+    <string name="mixes_blacklist_desc">Folders excluded from Recommended, Discover and Random Picks.</string>
+    <string name="mixes_blacklist_screen_summary">Songs in the folders you select will never appear in the mixes.</string>
+    <string name="mixes_blacklist_count">%1$d folders excluded</string>
+    <string name="mixes_blacklist_none">No folders excluded</string>
+    <string name="mixes_blacklist_clear_all">Clear all</string>
+    <string name="mixes_blacklist_excluded_by_parent">Already excluded by a parent folder</string>
+    <string name="mixes_blacklist_no_folders">No music folders yet. Add one from Manage Music Folders.</string>
+    <string name="mixes_blacklist_cleared">Mixes blacklist cleared</string>
     <string name="paste_lyrics_here">Paste Lyrics Here</string>
     <string name="save">Save</string>
     <string name="volume">Volume</string>

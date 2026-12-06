@@ -488,4 +488,13 @@
     <string name="reduce_animations">Зменшити анімації</string>
     <string name="reduce_animations_summary">Вимикає деякі другорядні анімації в застосунку. Може підвищити продуктивність на деяких пристроях.\n\nЩоб вимкнути анімації переходів, перейдіть у панель «%1$s».</string>
     <string name="animations">Анімації</string>
+    <string name="mixes_blacklist">Чорний список Mixes</string>
+    <string name="mixes_blacklist_desc">Папки, виключені з «Рекомендовано», «Відкрити» та «Випадковий вибір».</string>
+    <string name="mixes_blacklist_screen_summary">Пісні у вибраних папках ніколи не з\'являться у міксах.</string>
+    <string name="mixes_blacklist_count">Виключено папок: %1$d</string>
+    <string name="mixes_blacklist_none">Немає виключених папок</string>
+    <string name="mixes_blacklist_clear_all">Очистити все</string>
+    <string name="mixes_blacklist_excluded_by_parent">Вже виключено батьківською папкою</string>
+    <string name="mixes_blacklist_no_folders">Ще немає папок з музикою. Додайте її в «Керування музичними папками».</string>
+    <string name="mixes_blacklist_cleared">Чорний список Mixes очищено</string>
 </resources>

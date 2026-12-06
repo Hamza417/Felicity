@@ -479,4 +479,13 @@
     <string name="stack_media_controls_summary">Apilar controles multimedia con la forma de onda para crear más espacio vertical.</string>
     <string name="timer_position">Posición del temporizador</string>
     <string name="waveform_menu">Menú de forma de onda</string>
+    <string name="mixes_blacklist">Lista de exclusión de Mixes</string>
+    <string name="mixes_blacklist_desc">Carpetas excluidas de Recomendado, Descubrir y Selección aleatoria.</string>
+    <string name="mixes_blacklist_screen_summary">Las canciones de las carpetas seleccionadas nunca aparecerán en los mixes.</string>
+    <string name="mixes_blacklist_count">%1$d carpetas excluidas</string>
+    <string name="mixes_blacklist_none">Ninguna carpeta excluida</string>
+    <string name="mixes_blacklist_clear_all">Borrar todo</string>
+    <string name="mixes_blacklist_excluded_by_parent">Ya excluida por una carpeta superior</string>
+    <string name="mixes_blacklist_no_folders">Aún no hay carpetas de música. Añade una desde Gestionar carpetas de música.</string>
+    <string name="mixes_blacklist_cleared">Lista de exclusión de Mixes borrada</string>
 </resources>
