@@ -231,7 +231,10 @@ abstract class BasePlayerFragment : MediaFragment() {
 
             override fun onVerticalDragEnd(totalDeltaY: Float, velocityY: Float, event: MotionEvent) {
                 resetImmersiveFadeTimer()
-                swipeDownListener?.endExternalDrag(event.rawY - totalDeltaY)
+                // The listener tracks the gesture in raw coordinates. event.y is local to the
+                // pager, which moves as the root is translated, so subtracting totalDeltaY
+                // reports a larger drag distance than the finger actually travelled.
+                swipeDownListener?.endExternalDrag(event.rawY)
             }
         })
 
