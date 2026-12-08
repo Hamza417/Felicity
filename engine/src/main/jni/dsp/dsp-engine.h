@@ -245,10 +245,6 @@ struct DspContext {
      */
     float satCompensation;
 
-    /** Tape saturation ADAA state (x_prev and F_prev for L and R) */
-    float satAdaa_xPrev[2];
-    float satAdaa_FPrev[2];
-
     /** Left-channel reverb filter state (4 combs + 2 allpasses). */
     ReverbChannel reverbL;
 
