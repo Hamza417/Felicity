@@ -515,58 +515,45 @@ static void applyBalance(float *__restrict buf, int numFrames,
  * This is an algebraic sigmoid —> it is equivalent in shape to [tanh] but avoids the
  * expensive [tanh] implementation, making it safe for use on the audio hot path.
  *
- * NEON reciprocal estimation (vrecpeq_f32 + one Newton-Raphson refinement step) is used
- * instead of a division instruction, maintaining ARMv7 compatibility while providing
- * approximately 23 bits of precision —> more than sufficient for 24-bit audio.
+ * ADAA computes the exact anti-derivative F(x) = |x| - ln(1 + |x|) and calculates the
+ * anti-aliased output as (F(x[n]) - F(x[n-1])) / (x[n] - x[n-1]). This eliminates
+ * high-frequency fold-over distortion without requiring multi-rate oversampling buffers.
  *
- * [float32x4_t] processes 4 samples per NEON iteration.
+ * A midpoint fallback is used for small delta-x to prevent catastrophic cancellation.
  *
  * @param buf        Sample buffer to saturate in-place.
  * @param numSamples Total number of samples (frames * channels).
+ * @param channels   Number of interleaved channels (1 or 2).
  * @param drive      Saturation drive in (0, 4].
  * @param comp       Pre-computed compensation factor (1 + drive) / drive.
+ * @param x_prev     State array for previous input per channel.
+ * @param F_prev     State array for previous anti-derivative per channel.
  */
-static void applySaturation(float *__restrict buf, int numSamples,
-                            float drive, float comp) {
-#if DSP_NEON_ENABLED
-    const float32x4_t vDrive = vdupq_n_f32(drive);
-    const float32x4_t vComp  = vdupq_n_f32(comp);
-    const float32x4_t vOne   = vdupq_n_f32(1.0f);
-
-    int i = 0;
-    for (; i <= numSamples - 4; i += 4) {
-        float32x4_t x    = vld1q_f32(buf + i);
-
-        /** drive * x */
-        float32x4_t dx   = vmulq_f32(vDrive, x);
-
-        /** 1 + |drive * x| */
-        float32x4_t denom = vaddq_f32(vOne, vabsq_f32(dx));
-
-        /**
-         * Reciprocal estimate + one Newton-Raphson step:
-         *   est  = vrecpeq_f32(denom)           (~8-bit accuracy)
-         *   refine = est * (2 - denom * est)     (~23-bit accuracy after one step)
-         */
-        float32x4_t recip = vrecpeq_f32(denom);
-        recip = vmulq_f32(recip, vrecpsq_f32(denom, recip));
-
-        /** y = (drive * x) / (1 + |drive * x|) * comp */
-        float32x4_t y = vmulq_f32(vmulq_f32(dx, recip), vComp);
-        vst1q_f32(buf + i, y);
-    }
-
-    /** Scalar tail for any remaining samples. */
-    for (; i < numSamples; ++i) {
-        float dx = drive * buf[i];
-        buf[i]   = (dx / (1.f + fabsf(dx))) * comp;
-    }
-#else
+static void applySaturation(float *__restrict buf, int numSamples, int channels,
+                            float drive, float comp, float *x_prev, float *F_prev) {
     for (int i = 0; i < numSamples; ++i) {
-        float dx = drive * buf[i];
-        buf[i] = (dx / (1.f + fabsf(dx))) * comp;
+        int ch = (channels == 2) ? (i & 1) : 0;
+        float x_cur = buf[i] * drive;
+        float dx_val = x_cur - x_prev[ch];
+
+        float abs_x = fabsf(x_cur);
+        float F_cur = abs_x - logf(1.f + abs_x);
+        float y;
+
+        // 1e-3f threshold to avoid catastrophic cancellation in single-precision float
+        if (fabsf(dx_val) > 1e-3f) {
+            y = (F_cur - F_prev[ch]) / dx_val;
+        } else {
+            // Midpoint approximation fallback for numerical stability
+            float x_mid = (x_cur + x_prev[ch]) * 0.5f;
+            y = x_mid / (1.f + fabsf(x_mid));
+        }
+
+        x_prev[ch] = x_cur;
+        F_prev[ch] = F_cur;
+
+        buf[i] = y * comp;
     }
-#endif
 }
 
 /** Base comb filter delay lengths (samples at 44100 Hz) — left channel. */
@@ -987,6 +974,10 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspCreate(
     /** Saturation off. */
     ctx->satDrive = 0.0f;
     ctx->satCompensation = 1.0f;
+    ctx->satAdaa_xPrev[0] = 0.0f;
+    ctx->satAdaa_xPrev[1] = 0.0f;
+    ctx->satAdaa_FPrev[0] = 0.0f;
+    ctx->satAdaa_FPrev[1] = 0.0f;
 
     /**
      * Reverb: allocate all delay-line buffers and configure default parameters.
@@ -1468,12 +1459,18 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspProcessAudio(
     }
 
     /**
-     * Stage 5: Tape saturation.
-     * Skipped when drive is below the epsilon threshold, saving the NEON loop overhead
+     * Stage 5: Tape saturation (with Antiderivative Anti-Aliasing).
+     * Skipped when drive is below the epsilon threshold, saving CPU overhead
      * for the very common "clean" playback scenario.
      */
     if (satDrive > kSatDriveEpsilon) {
-        applySaturation(buf, totalSamples, satDrive, satComp);
+        applySaturation(buf, totalSamples, ctx->channelCount, satDrive, satComp, ctx->satAdaa_xPrev,
+                        ctx->satAdaa_FPrev);
+    } else {
+        ctx->satAdaa_xPrev[0] = 0.0f;
+        ctx->satAdaa_xPrev[1] = 0.0f;
+        ctx->satAdaa_FPrev[0] = 0.0f;
+        ctx->satAdaa_FPrev[1] = 0.0f;
     }
 
     /**
