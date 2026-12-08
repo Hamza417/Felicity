@@ -18,6 +18,10 @@ class SwipeDownToCloseListener(
     override fun onTouch(v: View, event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
+                // A new gesture wins over an in-flight snap-back animator, which would
+                // otherwise keep writing translationY and fight the drag.
+                view.animate().cancel()
+                resetTransform()
                 initialY = event.rawY
                 isDragging = true
                 return true
@@ -26,15 +30,12 @@ class SwipeDownToCloseListener(
                 if (!isDragging) return false
                 val deltaY = event.rawY - initialY
 
-                // Only allow swiping downwards
-                if (deltaY > 0) {
-                    view.translationY = deltaY
-
-                    // Add a slight scale effect for that "predictive" feel
-                    val scale = 1f - (deltaY / view.height) * 0.2f
-                    view.scaleX = scale
-                    view.scaleY = scale
-                }
+                // Only allow swiping downwards. Do not scale the fragment root: shrinking
+                // a full-screen view exposes the container along all four edges, and the
+                // anti-aliased boundary shows up as a thin bright hairline. A slight
+                // sideways drift also scrolls the album-art pager, making that seam flash
+                // at the left and right edges.
+                view.translationY = if (deltaY > 0f) deltaY else 0f
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -66,6 +67,13 @@ class SwipeDownToCloseListener(
         return false
     }
 
+    /** Keep the root full-screen and axis-aligned; any scale would expose the container. */
+    private fun resetTransform() {
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.translationX = 0f
+    }
+
     fun passOnTouchEvent(event: MotionEvent): Boolean {
         return onTouch(view, event)
     }
@@ -85,6 +93,9 @@ class SwipeDownToCloseListener(
      */
     fun passExternalDrag(event: MotionEvent, gestureStartRawY: Float) {
         if (!isDragging) {
+            // The pager consumed ACTION_DOWN, so cancel a pending snap-back here too.
+            view.animate().cancel()
+            resetTransform()
             initialY = gestureStartRawY
             isDragging = true
         }
@@ -100,6 +111,8 @@ class SwipeDownToCloseListener(
      * so that releasing the finger over the pager region correctly closes or restores the fragment.
      *
      * @param finalRawY The raw screen Y coordinate at the moment the finger was lifted.
+     *                  Do not reconstruct this from the pager's local delta: once the root
+     *                  is translated the two coordinate spaces differ.
      */
     fun endExternalDrag(finalRawY: Float) {
         isDragging = false
