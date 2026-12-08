@@ -35,7 +35,6 @@ import app.simple.felicity.decorations.popups.SimpleDialog
 import app.simple.felicity.decorations.utils.PermissionUtils.isPostNotificationsPermissionGranted
 import app.simple.felicity.decorations.utils.PermissionUtils.isReadMediaAudioPermissionGranted
 import app.simple.felicity.decorations.utils.PermissionUtils.isSAFAccessGranted
-import app.simple.felicity.dialogs.app.VolumeKnob
 import app.simple.felicity.dialogs.app.VolumeKnob.Companion.showVolumeKnob
 import app.simple.felicity.dialogs.playlists.AddMultipleToPlaylistDialog.Companion.showAddMultipleToPlaylistDialog
 import app.simple.felicity.engine.managers.MediaPlaybackManager
@@ -72,7 +71,6 @@ import app.simple.felicity.ui.home.SimpleHome
 import app.simple.felicity.ui.home.TiledHome
 import app.simple.felicity.ui.launcher.Setup
 import app.simple.felicity.ui.launcher.TrialExpired
-import app.simple.felicity.ui.panels.Equalizer
 import app.simple.felicity.ui.panels.Selections
 import app.simple.felicity.ui.player.CarouselPlayer
 import app.simple.felicity.ui.player.DefaultPlayer
@@ -611,45 +609,19 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         return when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
-                if (UserInterfacePreferences.isVolumeControls()) {
-                    openVolumeKnobDialog()
-                    true
-                } else {
-                    val handled = super.onKeyDown(keyCode, event)
-                    // When Android handles the volume key natively, the system
-                    // volume changes but the USB DAC does not know about it.
-                    // Sync the DAC so its hardware volume tracks the system.
-                    UsbDacDriver.getInstance(this).syncSystemVolumeToDac()
-                    handled
-                }
+                showVolumeKnob()
+                true
             }
 
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (UserInterfacePreferences.isVolumeControls()) {
-                    openVolumeKnobDialog()
-                    true
-                } else {
-                    val handled = super.onKeyDown(keyCode, event)
-                    UsbDacDriver.getInstance(this).syncSystemVolumeToDac()
-                    handled
-                }
+                showVolumeKnob()
+                true
             }
 
             else -> {
                 super.onKeyDown(keyCode, event)
             }
         }
-    }
-
-    private fun openVolumeKnobDialog() {
-        showVolumeKnob().setVolumeListener(object : VolumeKnob.Companion.VolumeListener {
-            override fun onEqualizerClicked() {
-                supportFragmentManager.beginTransaction()
-                    .replace(R.id.fragment_container, Equalizer.newInstance(), Equalizer.TAG)
-                    .addToBackStack(Equalizer.TAG)
-                    .commit()
-            }
-        })
     }
 
     override fun onHideMiniPlayer() {

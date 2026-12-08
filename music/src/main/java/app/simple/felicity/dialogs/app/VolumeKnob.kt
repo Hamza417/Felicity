@@ -47,8 +47,6 @@ class VolumeKnob : ScopedBottomSheetFragment() {
      */
     private val volumeFlow = MutableStateFlow(-1)
 
-    private var volumeListener: VolumeListener? = null
-
     private var isEventConsumed = false
 
     /**
@@ -499,10 +497,6 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         super.onDestroy()
     }
 
-    fun setVolumeListener(listener: VolumeListener) {
-        this.volumeListener = listener
-    }
-
     companion object {
 
         fun newInstance(): VolumeKnob {
@@ -575,11 +569,6 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         fun panToKnobValue(pan: Float): Float = ((pan * 50f) + 50f).coerceIn(0f, 100f)
 
         fun knobValueToPan(knobValue: Float): Float = ((knobValue - 50f) / 50f).coerceIn(-1f, 1f)
-
-        interface VolumeListener {
-
-            fun onEqualizerClicked()
-        }
 
         const val TAG = "VolumeKnob"
 

@@ -51,12 +51,6 @@ object UserInterfacePreferences {
     const val TIMER_POSITION_CENTER = 1
     const val TIMER_POSITION_BOTTOM = 2
 
-    const val VOLUME_KNOB_POSITION = "volume_knob_position"
-
-    const val VOLUME_KNOB_POSITION_LEFT = 0
-    const val VOLUME_KNOB_POSITION_CENTER = 1
-    const val VOLUME_KNOB_POSITION_RIGHT = 2
-
     const val WEATHER_EFFECT = "weather_effect"
     const val WEATHER_EFFECT_OFF = 0
     const val WEATHER_EFFECT_AUTO = 1
@@ -174,18 +168,6 @@ object UserInterfacePreferences {
         getSharedPreferences()
             .edit {
                 putInt(TIMER_POSITION, position)
-            }
-    }
-
-    fun getVolumeKnobPosition(): Int {
-        return getSharedPreferences()
-            .getInt(VOLUME_KNOB_POSITION, VOLUME_KNOB_POSITION_CENTER)
-    }
-
-    fun setVolumeKnobPosition(position: Int) {
-        getSharedPreferences()
-            .edit {
-                putInt(VOLUME_KNOB_POSITION, position)
             }
     }
 
