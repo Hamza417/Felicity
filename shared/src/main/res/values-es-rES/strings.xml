@@ -472,8 +472,6 @@
     <string name="carousel_ui_desc">Estilo de reproductor simple con carátulas de álbum tipo carrusel.</string>
     <string name="current_queue">Cola %1$d</string>
     <string name="rename">Renombrar</string>
-    <string name="volume_controls">Controles de volumen</string>
-    <string name="volume_controls_summary">Mostrar controles de volumen al pulsar los botones de volumen.</string>
     <string name="usb_dac_control_summary">Usar el controlador DAC interno de la aplicación para crear una salida de audio directa a través del DAC.</string>
     <string name="stack_media_controls">Apilar controles multimedia</string>
     <string name="stack_media_controls_summary">Apilar controles multimedia con la forma de onda para crear más espacio vertical.</string>

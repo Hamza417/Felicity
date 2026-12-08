@@ -481,8 +481,6 @@
     <string name="current_queue">صف %1$d</string>
     <string name="rename">تغییر نام</string>
     <string name="clear_queue">پاک کردن</string>
-    <string name="volume_controls">کنترل‌های حجم صدا</string>
-    <string name="volume_controls_summary">نمایش کنترل‌های حجم صدا هنگام فشردن دکمه‌های میزان صدا.</string>
     <string name="usb_dac_control_summary">استفاده از درایور DAC داخلی برنامه برای ایجاد خروجی صوتی مستقیم از طریق DAC.</string>
     <string name="stack_media_controls">چیدن کنترل‌های رسانه</string>
     <string name="stack_media_controls_summary">چیدن کنترل‌های رسانه همراه با شکل‌موج (waveform) روی هم برای ایجاد فضای عمودی بیشتر.</string>

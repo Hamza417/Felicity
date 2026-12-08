@@ -481,8 +481,6 @@
     <string name="current_queue">Очередь %1$d</string>
     <string name="rename">Переименовать</string>
     <string name="clear_queue">Очистить</string>
-    <string name="volume_controls">Регуляторы громкости</string>
-    <string name="volume_controls_summary">Показывать регуляторы громкости при нажатии кнопок громкости.</string>
     <string name="usb_dac_control_summary">Используйте внутренний драйвер ЦАП приложения для создания прямого аудиовыхода через ЦАП.</string>
     <string name="stack_media_controls">Сложить элементы управления медиа</string>
     <string name="stack_media_controls_summary">Сложить элементы управления медиа с формой волны для создания большего вертикального пространства.</string>

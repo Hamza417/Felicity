@@ -490,8 +490,6 @@
     <string name="current_queue">File %1$d</string>
     <string name="rename">Renommer</string>
     <string name="clear_queue">Vider</string>
-    <string name="volume_controls">Contrôles du volume</string>
-    <string name="volume_controls_summary">Afficher les contrôles du volume lorsque les boutons de volume sont pressés.</string>
     <string name="usb_dac_control_summary">Utilisez le pilote DAC interne de l\'application pour créer une sortie audio directe via DAC.</string>
     <string name="stack_media_controls">Empiler les contrôles multimédias</string>
     <string name="stack_media_controls_summary">Empilez les contrôles multimédias avec la forme d\'onde pour créer plus d\'espace vertical.</string>

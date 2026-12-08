@@ -20,7 +20,6 @@ object UserInterfacePreferences {
     const val PLAYER_INTERFACE = "player_interface_"
     const val IMMERSIVE_MODE = "immersive_mode"
 
-    private const val VOLUME_CONTROLS = "volume_controls"
     const val STACK_MEDIA_CONTROLS = "stack_media_controls"
     const val SHOW_FORWARD_REWIND_BUTTONS = "show_forward_rewind_buttons"
     const val TIMER_POSITION = "timer_position"
@@ -139,18 +138,6 @@ object UserInterfacePreferences {
         getSharedPreferences()
             .edit {
                 putBoolean(IMMERSIVE_MODE, enabled)
-            }
-    }
-
-    fun isVolumeControls(): Boolean {
-        return getSharedPreferences()
-            .getBoolean(VOLUME_CONTROLS, true)
-    }
-
-    fun setVolumeControls(enabled: Boolean) {
-        getSharedPreferences()
-            .edit {
-                putBoolean(VOLUME_CONTROLS, enabled)
             }
     }
 

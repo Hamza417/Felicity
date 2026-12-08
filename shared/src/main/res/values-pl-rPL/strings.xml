@@ -494,8 +494,6 @@
     <string name="current_queue">Kolejka %1$d</string>
     <string name="rename">Zmień nazwę</string>
     <string name="clear_queue">Wyczyść</string>
-    <string name="volume_controls">Regulacja głośności</string>
-    <string name="volume_controls_summary">Pokaż regulację głośności po naciśnięciu przycisków głośności.</string>
     <string name="usb_dac_control_summary">Użyj sterownika DAC wbudowanego w aplikację, aby utworzyć bezpośrednie wyjście audio przez DAC.</string>
     <string name="stack_media_controls">Połączone sterowanie mediami</string>
     <string name="stack_media_controls_summary">Umieść przyciski sterowania mediami na wykresie kształtu fali, by zyskać więcej pionowej przestrzeni.</string>

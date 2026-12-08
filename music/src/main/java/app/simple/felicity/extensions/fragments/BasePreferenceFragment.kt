@@ -559,19 +559,6 @@ abstract class BasePreferenceFragment : MediaFragment() {
                 }
         )
 
-        val volumeControls = Preference(
-                title = R.string.volume_controls,
-                summary = R.string.volume_controls_summary,
-                icon = R.drawable.ic_volume_up,
-                type = PreferenceType.SWITCH,
-                onPreferenceAction = { view, callback ->
-                    UserInterfacePreferences.setVolumeControls((view as FelicitySwitch).isChecked)
-                },
-                valueProvider = Supplier {
-                    UserInterfacePreferences.isVolumeControls()
-                }
-        )
-
         val volumeKnobPosition = Preference(
                 title = R.string.volume_knob_position,
                 summary = R.string.volume_knob_position_summary,

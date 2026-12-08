@@ -474,8 +474,6 @@
     <string name="current_queue">Черга %1$d</string>
     <string name="rename">Перейменувати</string>
     <string name="clear_queue">Очистити</string>
-    <string name="volume_controls">Регулятори гучності</string>
-    <string name="volume_controls_summary">Показувати регулятори гучності під час натискання кнопок гучності.</string>
     <string name="usb_dac_control_summary">Використовуйте внутрішній драйвер ЦАП застосунку для створення прямого аудіовиходу через ЦАП.</string>
     <string name="stack_media_controls">Згорнути елементи керування медіа</string>
     <string name="stack_media_controls_summary">Згорнути елементи керування медіа з формою хвилі для створення більшого вертикального простору.</string>
