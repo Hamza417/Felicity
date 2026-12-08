@@ -3,11 +3,11 @@ package app.simple.felicity.ui.preferences.main
 import android.content.SharedPreferences
 import android.os.Bundle
 import app.simple.felicity.R
-import app.simple.felicity.extensions.fragments.PreferenceFragment
+import app.simple.felicity.extensions.fragments.BasePreferenceFragment
 import app.simple.felicity.models.Preference
 import app.simple.felicity.preferences.UserInterfacePreferences
 
-class Configuration : PreferenceFragment() {
+class Configuration : BasePreferenceFragment() {
 
     override val titleRes: Int
         get() = R.string.configration

@@ -52,7 +52,7 @@ import java.util.Locale
 import java.util.function.Supplier
 
 @Suppress("unused")
-abstract class PreferenceFragment : MediaFragment() {
+abstract class BasePreferenceFragment : MediaFragment() {
 
     private var _binding: FragmentPreferenceAppearanceBinding? = null
     protected val binding: FragmentPreferenceAppearanceBinding
@@ -1713,6 +1713,6 @@ abstract class PreferenceFragment : MediaFragment() {
     }
 
     companion object {
-        private const val TAG = "PreferenceFragment"
+        private const val TAG = "BasePreferenceFragment"
     }
 }
