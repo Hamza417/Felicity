@@ -9,6 +9,7 @@
         android:id="@+id/speakers_radar"
         android:layout_weight="1"
         android:layout_width="0dp"
+        android:layout_margin="@dimen/padding_10"
         android:layout_height="match_parent" />
 
     <HorizontalScrollView
@@ -24,6 +25,7 @@
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:orientation="horizontal"
+            android:clipChildren="true"
             android:gravity="center_vertical">
 
             <!-- Bass -->

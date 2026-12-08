@@ -53,11 +53,6 @@ class SpeakersWaveView @JvmOverloads constructor(
         strokeWidth = 1f * density
     }
 
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-    }
-
     private val subGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
@@ -118,22 +113,15 @@ class SpeakersWaveView @JvmOverloads constructor(
     // Typography
     private val scalePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9f, resources.displayMetrics)
-        textAlign = Paint.Align.RIGHT
+        textAlign = Paint.Align.LEFT
     }
 
     private val subScalePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 7f, resources.displayMetrics)
-        textAlign = Paint.Align.RIGHT
-    }
-
-    private val cardRadius = if (isInEditMode) {
-        20f
-    } else {
-        AppearancePreferences.getCornerRadius()
+        textAlign = Paint.Align.LEFT
     }
 
     // Pre-allocated geometry & sample buffers (zero allocations in onDraw)
-    private val cardRect = RectF()
     private val graphRect = RectF()
 
     private val mainPath = Path()
@@ -251,13 +239,12 @@ class SpeakersWaveView @JvmOverloads constructor(
         if (w <= 0 || h <= 0) return
 
         val strokeInset = 1f * density
-        cardRect.set(strokeInset, strokeInset, w - strokeInset, h - strokeInset)
 
         graphRect.set(
-                36f * density,
-                18f * density,
-                w - 22f * density,
-                (h - 18f * density).coerceAtLeast(48f * density)
+                strokeInset,
+                strokeInset,
+                w - strokeInset,
+                (h - strokeInset).coerceAtLeast(48f * density)
         )
     }
 
@@ -267,14 +254,6 @@ class SpeakersWaveView @JvmOverloads constructor(
         wavePaint.shader = LinearGradient(
                 graphRect.left, graphRect.centerY(),
                 graphRect.right, graphRect.centerY(),
-                primaryAccent,
-                secondaryAccent,
-                Shader.TileMode.CLAMP
-        )
-
-        borderPaint.shader = LinearGradient(
-                graphRect.left, graphRect.top,
-                graphRect.right, graphRect.bottom,
                 primaryAccent,
                 secondaryAccent,
                 Shader.TileMode.CLAMP
@@ -378,7 +357,7 @@ class SpeakersWaveView @JvmOverloads constructor(
         // Clip plotted waveforms cleanly to the graph area
         canvas.withSave {
             clipPath.reset()
-            clipPath.addRoundRect(graphRect, cardRadius, cardRadius, Path.Direction.CW)
+            clipPath.addRect(graphRect, Path.Direction.CW)
             canvas.clipPath(clipPath)
 
             drawGrid(canvas)
@@ -387,9 +366,6 @@ class SpeakersWaveView @JvmOverloads constructor(
             drawPrimaryCurve(canvas)
 
         }
-
-        // Draw the rounded border outline around the graph area
-        canvas.drawRoundRect(graphRect, cardRadius, cardRadius, borderPaint)
 
         drawControlNodes(canvas)
     }
@@ -400,7 +376,7 @@ class SpeakersWaveView @JvmOverloads constructor(
         val height = graphRect.height()
 
         val dbLabels = arrayOf("+12", "+9", "+6", "+3", "0.0", "-3", "-6", "-9", "-12")
-        val labelX = left - 6f * density
+        val labelX = left + 6f * density
 
         for (i in dbLabels.indices) {
             val y = top + height * (i.toFloat() / (dbLabels.size - 1))
