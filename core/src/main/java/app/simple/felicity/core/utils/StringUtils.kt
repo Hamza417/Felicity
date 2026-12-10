@@ -1,5 +1,7 @@
 package app.simple.felicity.core.utils
 
+import java.text.Normalizer
+
 object StringUtils {
     fun String?.ifNullOrBlank(default: String): String {
         return if (this.isNullOrBlank()) default else this
@@ -17,5 +19,20 @@ object StringUtils {
         val utf8Bytes = input.toByteArray(Charsets.UTF_8)
         val sanitizedString = String(utf8Bytes, Charsets.UTF_8)
         return sanitizedString
+    }
+
+    /**
+     * Normalizes a string for search by decomposing to Unicode NFD, stripping combining marks,
+     * converting to lowercase, and replacing common characters that have no NFD decomposition.
+     */
+    fun String.normalizeForSearch(): String {
+        return Normalizer.normalize(this, Normalizer.Form.NFD)
+            .replace("\\p{Mn}+".toRegex(), "")
+            .lowercase()
+            .replace("ø", "o")
+            .replace("æ", "ae")
+            .replace("ß", "ss")
+            .replace("ł", "l")
+            .replace("đ", "d")
     }
 }

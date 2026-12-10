@@ -4,6 +4,7 @@ import android.content.Context
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import androidx.sqlite.db.SimpleSQLiteQuery
+import app.simple.felicity.core.utils.StringUtils.normalizeForSearch
 import app.simple.felicity.preferences.LibraryPreferences
 import app.simple.felicity.repository.database.dao.PlaybackStateDao
 import app.simple.felicity.repository.database.instances.AudioDatabase
@@ -1076,8 +1077,9 @@ class AudioRepository @Inject constructor(
      * Search audio files by title (one-shot, kept for compatibility).
      */
     suspend fun searchByTitle(title: String): MutableList<Audio> = withContext(Dispatchers.IO) {
-        val query = "SELECT * FROM audio WHERE title LIKE ? ORDER BY title COLLATE NOCASE ASC"
-        val args = arrayOf<Any>("%$title%")
+        val normalizedQuery = title.normalizeForSearch()
+        val query = "SELECT * FROM audio WHERE title_normalized LIKE ? ORDER BY title COLLATE NOCASE ASC"
+        val args = arrayOf<Any>("%$normalizedQuery%")
         executeRawQuery(query, args)
     }
 
@@ -1085,8 +1087,9 @@ class AudioRepository @Inject constructor(
      * Search audio files by artist (one-shot, kept for compatibility).
      */
     suspend fun searchByArtist(artist: String): MutableList<Audio> = withContext(Dispatchers.IO) {
-        val query = "SELECT * FROM audio WHERE artist LIKE ? ORDER BY title COLLATE NOCASE ASC"
-        val args = arrayOf<Any>("%$artist%")
+        val normalizedQuery = artist.normalizeForSearch()
+        val query = "SELECT * FROM audio WHERE artist_normalized LIKE ? ORDER BY title COLLATE NOCASE ASC"
+        val args = arrayOf<Any>("%$normalizedQuery%")
         executeRawQuery(query, args)
     }
 
@@ -1094,8 +1097,9 @@ class AudioRepository @Inject constructor(
      * Search audio files by album (one-shot, kept for compatibility).
      */
     suspend fun searchByAlbum(album: String): MutableList<Audio> = withContext(Dispatchers.IO) {
-        val query = "SELECT * FROM audio WHERE album LIKE ? ORDER BY title COLLATE NOCASE ASC"
-        val args = arrayOf<Any>("%$album%")
+        val normalizedQuery = album.normalizeForSearch()
+        val query = "SELECT * FROM audio WHERE album_normalized LIKE ? ORDER BY title COLLATE NOCASE ASC"
+        val args = arrayOf<Any>("%$normalizedQuery%")
         executeRawQuery(query, args)
     }
 
@@ -1104,7 +1108,8 @@ class AudioRepository @Inject constructor(
      * Filtered in real-time by [LibraryPreferences] minimum duration and size.
      */
     fun searchByTitleFlow(title: String): Flow<MutableList<Audio>> {
-        return audioDatabase.audioDao()?.searchByTitleFiltered(title, minDurationMs(), minSizeBytes())
+        val normalizedQuery = title.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchByTitleFiltered(normalizedQuery, minDurationMs(), minSizeBytes())
             ?: throw IllegalStateException("AudioDao is null")
     }
 
@@ -1113,7 +1118,8 @@ class AudioRepository @Inject constructor(
      * Filtered in real-time by [LibraryPreferences] minimum duration and size.
      */
     fun searchByArtistFlow(artist: String): Flow<MutableList<Audio>> {
-        return audioDatabase.audioDao()?.searchByArtistFiltered(artist, minDurationMs(), minSizeBytes())
+        val normalizedQuery = artist.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchByArtistFiltered(normalizedQuery, minDurationMs(), minSizeBytes())
             ?: throw IllegalStateException("AudioDao is null")
     }
 
@@ -1130,9 +1136,10 @@ class AudioRepository @Inject constructor(
      * @return Flow of [Artist] objects whose names match [query], sorted by name.
      */
     fun searchArtistsFlow(query: String): Flow<List<Artist>> {
-        return audioDatabase.audioDao()?.searchByArtistFiltered(query, minDurationMs(), minSizeBytes())?.map { songs ->
+        val normalizedQuery = query.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchByArtistFiltered(normalizedQuery, minDurationMs(), minSizeBytes())?.map { songs ->
             buildArtistSongMap(songs)
-                .filterKeys { it.contains(query, ignoreCase = true) }
+                .filterKeys { it.normalizeForSearch().contains(normalizedQuery, ignoreCase = true) }
                 .map { (name, matchedSongs) ->
                     val uniqueAlbums = matchedSongs.mapNotNull { it.album }.distinct().size
                     Artist(
@@ -1152,7 +1159,8 @@ class AudioRepository @Inject constructor(
      * Filtered in real-time by [LibraryPreferences] minimum duration and size.
      */
     fun searchByAlbumFlow(album: String): Flow<MutableList<Audio>> {
-        return audioDatabase.audioDao()?.searchByAlbumFiltered(album, minDurationMs(), minSizeBytes())
+        val normalizedQuery = album.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchByAlbumFiltered(normalizedQuery, minDurationMs(), minSizeBytes())
             ?: throw IllegalStateException("AudioDao is null")
     }
 
@@ -1161,7 +1169,8 @@ class AudioRepository @Inject constructor(
      * Filtered in real-time by [LibraryPreferences] minimum duration and size.
      */
     fun searchByGenreFlow(genre: String): Flow<MutableList<Audio>> {
-        return audioDatabase.audioDao()?.searchByGenreFiltered(genre, minDurationMs(), minSizeBytes())
+        val normalizedQuery = genre.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchByGenreFiltered(normalizedQuery, minDurationMs(), minSizeBytes())
             ?: throw IllegalStateException("AudioDao is null")
     }
 
@@ -1170,7 +1179,8 @@ class AudioRepository @Inject constructor(
      * Filtered in real-time by [LibraryPreferences] minimum duration and size.
      */
     fun searchByComposerFlow(composer: String): Flow<MutableList<Audio>> {
-        return audioDatabase.audioDao()?.searchByComposerFiltered(composer, minDurationMs(), minSizeBytes())
+        val normalizedQuery = composer.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchByComposerFiltered(normalizedQuery, minDurationMs(), minSizeBytes())
             ?: throw IllegalStateException("AudioDao is null")
     }
 
@@ -1182,10 +1192,11 @@ class AudioRepository @Inject constructor(
      * @return Flow of composers (as [Artist]) whose name matches [query], sorted by name.
      */
     fun searchComposersFlow(query: String): Flow<List<Artist>> {
-        return audioDatabase.audioDao()?.searchByComposerFiltered(query, minDurationMs(), minSizeBytes())?.map { songs ->
+        val normalizedQuery = query.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchByComposerFiltered(normalizedQuery, minDurationMs(), minSizeBytes())?.map { songs ->
             songs.mapNotNull { it.composer?.takeIf { name -> name.isNotBlank() } }
                 .distinct()
-                .filter { it.contains(query, ignoreCase = true) }
+                .filter { it.normalizeForSearch().contains(normalizedQuery, ignoreCase = true) }
                 .map { name ->
                     val matchedSongs = songs.filter { it.composer == name }
                     val uniqueAlbums = matchedSongs.mapNotNull { it.album }.distinct().size
@@ -1206,7 +1217,8 @@ class AudioRepository @Inject constructor(
      * Filtered in real-time by [LibraryPreferences] minimum duration and size.
      */
     fun searchByYearFlow(year: String): Flow<MutableList<Audio>> {
-        return audioDatabase.audioDao()?.searchByYearFiltered(year, minDurationMs(), minSizeBytes())
+        val normalizedQuery = year.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchByYearFiltered(normalizedQuery, minDurationMs(), minSizeBytes())
             ?: throw IllegalStateException("AudioDao is null")
     }
 
@@ -1217,7 +1229,8 @@ class AudioRepository @Inject constructor(
      * @return Flow of [YearGroup] objects whose year string matches [query], sorted descending.
      */
     fun searchYearGroupsFlow(query: String): Flow<List<YearGroup>> {
-        return audioDatabase.audioDao()?.searchByYearFiltered(query, minDurationMs(), minSizeBytes())?.map { songs ->
+        val normalizedQuery = query.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchByYearFiltered(normalizedQuery, minDurationMs(), minSizeBytes())?.map { songs ->
             songs.groupBy { it.year }
                 .mapNotNull { (year, matchedSongs) ->
                     if (year.isNullOrEmpty()) return@mapNotNull null

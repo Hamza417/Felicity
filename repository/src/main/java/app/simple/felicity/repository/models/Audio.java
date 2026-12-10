@@ -60,9 +60,15 @@ public class Audio implements Parcelable {
     @ColumnInfo (name = "title")
     @Nullable
     private String title;
+    @ColumnInfo (name = "title_normalized")
+    @Nullable
+    private String titleNormalized;
     @ColumnInfo (name = "artist")
     @Nullable
     private String artist;
+    @ColumnInfo (name = "artist_normalized")
+    @Nullable
+    private String artistNormalized;
     @ColumnInfo (name = "uri")
     private String uri;
     @ColumnInfo (name = "track")
@@ -70,6 +76,9 @@ public class Audio implements Parcelable {
     @ColumnInfo (name = "album")
     @Nullable
     private String album;
+    @ColumnInfo (name = "album_normalized")
+    @Nullable
+    private String albumNormalized;
     @ColumnInfo (name = "size")
     private long size;
     @ColumnInfo (name = "author")
@@ -92,6 +101,9 @@ public class Audio implements Parcelable {
     @ColumnInfo (name = "composer")
     @Nullable
     private String composer;
+    @ColumnInfo (name = "composer_normalized")
+    @Nullable
+    private String composerNormalized;
     @ColumnInfo (name = "date")
     @Nullable
     private String date;
@@ -101,6 +113,9 @@ public class Audio implements Parcelable {
     @ColumnInfo (name = "genre")
     @Nullable
     private String genre;
+    @ColumnInfo (name = "genre_normalized")
+    @Nullable
+    private String genreNormalized;
     @ColumnInfo (name = "date_added")
     private long dateAdded;
     @ColumnInfo (name = "date_modified")
@@ -183,8 +198,11 @@ public class Audio implements Parcelable {
         id = in.readLong();
         hash = in.readLong();
         title = in.readString();
+        titleNormalized = in.readString();
         artist = in.readString();
+        artistNormalized = in.readString();
         album = in.readString();
+        albumNormalized = in.readString();
         uri = in.readString();
         track = in.readInt();
         author = in.readString();
@@ -193,10 +211,12 @@ public class Audio implements Parcelable {
         year = in.readString();
         bitrate = in.readLong();
         composer = in.readString();
+        composerNormalized = in.readString();
         duration = in.readLong();
         date = in.readString();
         discNumber = in.readString();
         genre = in.readString();
+        genreNormalized = in.readString();
         trackNumber = in.readString();
         dateAdded = in.readLong();
         dateModified = in.readLong();
@@ -218,8 +238,11 @@ public class Audio implements Parcelable {
         dest.writeLong(id);
         dest.writeLong(hash);
         dest.writeString(title);
+        dest.writeString(titleNormalized);
         dest.writeString(artist);
+        dest.writeString(artistNormalized);
         dest.writeString(album);
+        dest.writeString(albumNormalized);
         dest.writeString(uri);
         dest.writeInt(track);
         dest.writeString(author);
@@ -228,10 +251,12 @@ public class Audio implements Parcelable {
         dest.writeString(year);
         dest.writeLong(bitrate);
         dest.writeString(composer);
+        dest.writeString(composerNormalized);
         dest.writeLong(duration);
         dest.writeString(date);
         dest.writeString(discNumber);
         dest.writeString(genre);
+        dest.writeString(genreNormalized);
         dest.writeString(trackNumber);
         dest.writeLong(dateAdded);
         dest.writeLong(dateModified);
@@ -270,6 +295,15 @@ public class Audio implements Parcelable {
     }
     
     @Nullable
+    public String getTitleNormalized() {
+        return titleNormalized;
+    }
+    
+    public void setTitleNormalized(@Nullable String titleNormalized) {
+        this.titleNormalized = titleNormalized;
+    }
+    
+    @Nullable
     public String getArtist() {
         return artist;
     }
@@ -279,12 +313,30 @@ public class Audio implements Parcelable {
     }
     
     @Nullable
+    public String getArtistNormalized() {
+        return artistNormalized;
+    }
+    
+    public void setArtistNormalized(@Nullable String artistNormalized) {
+        this.artistNormalized = artistNormalized;
+    }
+    
+    @Nullable
     public String getAlbum() {
         return album;
     }
     
     public void setAlbum(@Nullable String album) {
         this.album = album;
+    }
+    
+    @Nullable
+    public String getAlbumNormalized() {
+        return albumNormalized;
+    }
+    
+    public void setAlbumNormalized(@Nullable String albumNormalized) {
+        this.albumNormalized = albumNormalized;
     }
     
     public long getAlbumId() {
@@ -417,6 +469,15 @@ public class Audio implements Parcelable {
     }
     
     @Nullable
+    public String getComposerNormalized() {
+        return composerNormalized;
+    }
+    
+    public void setComposerNormalized(@Nullable String composerNormalized) {
+        this.composerNormalized = composerNormalized;
+    }
+    
+    @Nullable
     public String getDate() {
         return date;
     }
@@ -441,6 +502,15 @@ public class Audio implements Parcelable {
     
     public void setGenre(@Nullable String genre) {
         this.genre = genre;
+    }
+    
+    @Nullable
+    public String getGenreNormalized() {
+        return genreNormalized;
+    }
+    
+    public void setGenreNormalized(@Nullable String genreNormalized) {
+        this.genreNormalized = genreNormalized;
     }
     
     @Nullable
