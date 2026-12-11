@@ -519,6 +519,14 @@ class Equalizer : MediaFragment() {
                     else -> "0 dB"
                 }
             }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.BASS)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
+            }
         })
 
         // Treble knob (high-shelf at 4000 Hz).
@@ -544,6 +552,14 @@ class Equalizer : MediaFragment() {
                     db < -0.05f -> "${"%.1f".format(db)} dB"
                     else -> "0 dB"
                 }
+            }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.TREBLE)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
             }
         })
     }
@@ -594,6 +610,14 @@ class Equalizer : MediaFragment() {
                     else -> "-${"%.0f".format((1f - width) * 100)}%"
                 }
             }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.STEREO)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
+            }
         })
 
         // Tape saturation knob (algebraic soft-clip drive).
@@ -614,6 +638,14 @@ class Equalizer : MediaFragment() {
             override fun onLabel(value: Float): String {
                 val drive = knobValueToDrive(value)
                 return if (drive < 0.05f) "Off" else "%.1f".format(drive)
+            }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.TAPE)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
             }
         })
 
