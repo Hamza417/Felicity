@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Tag key used by theme/Utils to park the one reusable background-colour animator
+      belonging to a Theme*Layout instance. Creating a fresh ValueAnimator (plus its
+      listener and PropertyValuesHolder map) on every accent change allocated steadily
+      while tracks were being skipped — see issue #224 (R2).
+    -->
+    <item name="tag_background_animator" type="id" />
+</resources>

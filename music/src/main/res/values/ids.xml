@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Tag key used by AudioCoverUtils to park the currently pending (debounced)
+      album-art request on an ImageView. The view is the cancellation handle: the
+      request is a Runnable that can be removed with View.removeCallbacks(). See
+      issue #224 (R1).
+    -->
+    <item name="tag_art_cover_request" type="id" />
+</resources>
