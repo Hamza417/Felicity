@@ -18,6 +18,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.annotation.ColorInt
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withRotation
 import app.simple.felicity.decoration.R
 import app.simple.felicity.decorations.knobs.FelicityKnobView.Companion.END
@@ -474,8 +475,8 @@ class FelicityKnobView @JvmOverloads constructor(
         labelColor = theme.textViewTheme.primaryTextColor
         tickLabelColor = theme.textViewTheme.secondaryTextColor
         tickLabelPaint.color = theme.textViewTheme.secondaryTextColor
-        arcColor = theme.viewGroupTheme.dividerColor
-        divisionIdleColor = theme.viewGroupTheme.dividerColor
+        arcColor = ColorUtils.setAlphaComponent(theme.textViewTheme.primaryTextColor, 20)
+        divisionIdleColor = ColorUtils.setAlphaComponent(theme.textViewTheme.primaryTextColor, 20)
     }
 
     /**
