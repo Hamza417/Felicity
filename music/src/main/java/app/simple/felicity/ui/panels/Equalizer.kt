@@ -12,6 +12,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.simple.felicity.R
 import app.simple.felicity.databinding.FragmentEqualizerBinding
 import app.simple.felicity.decorations.equalizer.FelicityEqualizer
+import app.simple.felicity.decorations.equalizer.SpeakersWaveView
 import app.simple.felicity.decorations.knobs.FelicityKnobListener
 import app.simple.felicity.decorations.toggles.FelicityButtonGroup.Companion.Button
 import app.simple.felicity.decorations.utils.TextViewUtils.setTextWithFade
@@ -556,6 +557,18 @@ class Equalizer : MediaFragment() {
      * the user swipes to panel 1.
      */
     private fun setupSpeakerKnobs(state: EqualizerViewModel.EqualizerInitialState) {
+        binding.speakerScreen.speakersRadar.listener = object : SpeakersWaveView.Listener {
+            override fun onBassChanged(bassDb: Float) {
+                EqualizerPreferences.setBassDb(bassDb)
+                binding.speakerScreen.bassKnob.setKnobPosition(bassDbToKnobValue(bassDb), animate = false)
+            }
+
+            override fun onTrebleChanged(trebleDb: Float) {
+                EqualizerPreferences.setTrebleDb(trebleDb)
+                binding.speakerScreen.trebleKnob.setKnobPosition(trebleDbToKnobValue(trebleDb), animate = false)
+            }
+        }
+
         // Stereo widening knob (mid/side matrix).
         // Knob value 0-100 maps to width 0.0 (mono) ... 1.0 (normal) ... 2.0 (max wide).
         binding.speakerScreen.stereoWideningKnob.centerSnapEnabled = true
