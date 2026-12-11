@@ -1,5 +1,7 @@
 package app.simple.felicity.decorations.equalizer
 
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -11,9 +13,10 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.util.TypedValue
+import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.withSave
 import app.simple.felicity.decorations.typeface.TypeFace
 import app.simple.felicity.decorations.typeface.TypefaceStyle
 import app.simple.felicity.preferences.AppearancePreferences
@@ -24,6 +27,8 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -33,6 +38,11 @@ class SpeakersWaveView @JvmOverloads constructor(
         attrs: AttributeSet? = null,
         defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), ThemeChangedListener {
+
+    interface Listener {
+        fun onBassChanged(bassDb: Float)
+        fun onTrebleChanged(trebleDb: Float)
+    }
 
     enum class Axis {
         TREBLE, STEREO, BASS, TAPE
@@ -47,20 +57,27 @@ class SpeakersWaveView @JvmOverloads constructor(
     }
 
     private val density = resources.displayMetrics.density
+    private val gridOvershoot = 8f * density
+    private val textPadding = 8f * density
+    private val endPadding = 8f * density
+    private val verticalPadding = max(gridOvershoot + 10f * density, 18f * density)
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
+        strokeCap = Paint.Cap.ROUND
     }
 
     private val subGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
+        strokeCap = Paint.Cap.ROUND
     }
 
     private val zeroLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.25f * density
+        strokeCap = Paint.Cap.ROUND
         pathEffect = DashPathEffect(floatArrayOf(5f * density, 5f * density), 0f)
     }
 
@@ -86,6 +103,7 @@ class SpeakersWaveView @JvmOverloads constructor(
     private val stereoNarrowStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.2f * density
+        strokeCap = Paint.Cap.ROUND
         pathEffect = DashPathEffect(floatArrayOf(3f * density, 3f * density), 0f)
     }
 
@@ -101,7 +119,11 @@ class SpeakersWaveView @JvmOverloads constructor(
         pathEffect = DashPathEffect(floatArrayOf(1.5f * density, 4f * density), 0f)
     }
 
-    // Control Nodes (Bass / Treble)
+    // Control Nodes (Bass / Treble) - matched to ReverbWaveView
+    private val nodeOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
     private val nodeHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
@@ -114,15 +136,18 @@ class SpeakersWaveView @JvmOverloads constructor(
     private val scalePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9f, resources.displayMetrics)
         textAlign = Paint.Align.LEFT
+        fontFeatureSettings = "tnum"
     }
 
     private val subScalePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 7f, resources.displayMetrics)
         textAlign = Paint.Align.LEFT
+        fontFeatureSettings = "tnum"
     }
 
     // Pre-allocated geometry & sample buffers (zero allocations in onDraw)
     private val graphRect = RectF()
+    private val dbLabels = arrayOf("+12", "+9", "+6", "+3", "0.0", "-3", "-6", "-9", "-12")
 
     private val mainPath = Path()
     private val upperStereoPath = Path()
@@ -147,6 +172,35 @@ class SpeakersWaveView @JvmOverloads constructor(
     private var tapeLabel = "Off"
 
     private var activeAxis: Axis? = null
+    var listener: Listener? = null
+
+    // Animated emphasis state
+    private var bassHighlight = 0f
+    private var trebleHighlight = 0f
+    private var stereoHighlight = 0f
+    private var tapeHighlight = 0f
+
+    private var startBassHighlight = 0f
+    private var startTrebleHighlight = 0f
+    private var startStereoHighlight = 0f
+    private var startTapeHighlight = 0f
+
+    private var targetBassHighlight = 0f
+    private var targetTrebleHighlight = 0f
+    private var targetStereoHighlight = 0f
+    private var targetTapeHighlight = 0f
+
+    private val emphasisAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        interpolator = DecelerateInterpolator(1.6f)
+        addUpdateListener { animator ->
+            val f = animator.animatedValue as Float
+            bassHighlight = startBassHighlight + (targetBassHighlight - startBassHighlight) * f
+            trebleHighlight = startTrebleHighlight + (targetTrebleHighlight - startTrebleHighlight) * f
+            stereoHighlight = startStereoHighlight + (targetStereoHighlight - startStereoHighlight) * f
+            tapeHighlight = startTapeHighlight + (targetTapeHighlight - startTapeHighlight) * f
+            postInvalidateOnAnimation()
+        }
+    }
 
     // Theme colors
     private var primaryAccent = 0xFF6B6554.toInt()
@@ -172,7 +226,6 @@ class SpeakersWaveView @JvmOverloads constructor(
             scalePaint.typeface = regular
             subScalePaint.typeface = regular
         } else {
-            // Sample preview state matching mockup
             bassDb = -5.7f
             trebleDb = 3.9f
             stereoWidth = 1.28f
@@ -208,14 +261,12 @@ class SpeakersWaveView @JvmOverloads constructor(
             Color.WHITE
         }
 
+        gridPaint.color = ColorUtils.setAlphaComponent(dividerColor, 48)
+        subGridPaint.color = ColorUtils.setAlphaComponent(dividerColor, 22)
+        zeroLinePaint.color = ColorUtils.setAlphaComponent(dividerColor, 140)
 
-        gridPaint.color = ColorUtils.setAlphaComponent(dividerColor, 64)
-        subGridPaint.color = ColorUtils.setAlphaComponent(dividerColor, 20)
-        zeroLinePaint.color = ColorUtils.setAlphaComponent(dividerColor, 175)
-
-        scalePaint.color = secondaryTextColor
-        subScalePaint.color = ColorUtils.setAlphaComponent(secondaryTextColor, 100)
-
+        scalePaint.color = ColorUtils.setAlphaComponent(primaryTextColor, 180)
+        subScalePaint.color = ColorUtils.setAlphaComponent(secondaryTextColor, 110)
 
         wavePaint.color = primaryAccent
         wavePaint.setShadowLayer(
@@ -229,7 +280,8 @@ class SpeakersWaveView @JvmOverloads constructor(
 
         tapeOvertonePaint.color = ColorUtils.setAlphaComponent(warmAccent, 200)
 
-        nodeHaloPaint.color = ColorUtils.setAlphaComponent(primaryAccent, 42)
+        nodeOutlinePaint.color = surfaceColor
+        nodeHaloPaint.color = ColorUtils.setAlphaComponent(primaryAccent, 48)
         nodeFillPaint.color = primaryAccent
 
         updateShaders()
@@ -238,14 +290,13 @@ class SpeakersWaveView @JvmOverloads constructor(
     private fun updateLayoutBounds(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
 
-        val strokeInset = 1f * density
+        val labelWidth = max(scalePaint.measureText("+12"), scalePaint.measureText("-12"))
+        val plotLeft = labelWidth + textPadding + gridOvershoot
+        val plotRight = (w - gridOvershoot - endPadding).coerceAtLeast(plotLeft + 48f * density)
+        val plotTop = verticalPadding
+        val plotBottom = (h - verticalPadding).coerceAtLeast(plotTop + 48f * density)
 
-        graphRect.set(
-                strokeInset,
-                strokeInset,
-                w - strokeInset,
-                (h - strokeInset).coerceAtLeast(48f * density)
-        )
+        graphRect.set(plotLeft, plotTop, plotRight, plotBottom)
     }
 
     private fun updateShaders() {
@@ -283,7 +334,7 @@ class SpeakersWaveView @JvmOverloads constructor(
         val hSize = MeasureSpec.getSize(heightMeasureSpec)
 
         val width = if (wMode == MeasureSpec.UNSPECIFIED) (320f * density).roundToInt() else wSize
-        val idealHeight = (width * 0.86f).roundToInt()
+        val idealHeight = (width * 0.72f).roundToInt()
 
         val height = when (hMode) {
             MeasureSpec.EXACTLY -> hSize
@@ -301,26 +352,53 @@ class SpeakersWaveView @JvmOverloads constructor(
     }
 
     fun setState(bass: Float, treble: Float, stereoWidth: Float, tapeSaturation: Float) {
+        val newTape = tapeSaturation.coerceIn(0f, 4f)
+        val tapeChanged = newTape != this.tapeSaturation
+
         this.bassDb = bass.coerceIn(-12f, 12f)
         this.trebleDb = treble.coerceIn(-12f, 12f)
         this.stereoWidth = stereoWidth.coerceIn(0f, 2f)
-        this.tapeSaturation = tapeSaturation.coerceIn(0f, 4f)
+        this.tapeSaturation = newTape
 
         bassLabel = formatDb(this.bassDb)
         trebleLabel = formatDb(this.trebleDb)
         stereoLabel = formatStereo(this.stereoWidth)
         tapeLabel = formatTape(this.tapeSaturation)
 
-        updateShaders()
+        if (tapeChanged) {
+            updateShaders()
+        }
         invalidate()
     }
 
-    /** Highlight a specific parameter's visual layer and bottom pill while dragging its knob. */
+    /** Smoothly highlight a specific parameter's visual layer and node while dragging. */
     fun setActiveAxis(axis: Axis?) {
-        if (activeAxis != axis) {
-            activeAxis = axis
+        if (activeAxis == axis) return
+        activeAxis = axis
+
+        startBassHighlight = bassHighlight
+        startTrebleHighlight = trebleHighlight
+        startStereoHighlight = stereoHighlight
+        startTapeHighlight = tapeHighlight
+
+        targetBassHighlight = if (axis == Axis.BASS) 1f else 0f
+        targetTrebleHighlight = if (axis == Axis.TREBLE) 1f else 0f
+        targetStereoHighlight = if (axis == Axis.STEREO) 1f else 0f
+        targetTapeHighlight = if (axis == Axis.TAPE) 1f else 0f
+
+        if (isInEditMode) {
+            bassHighlight = targetBassHighlight
+            trebleHighlight = targetTrebleHighlight
+            stereoHighlight = targetStereoHighlight
+            tapeHighlight = targetTapeHighlight
             invalidate()
+            return
         }
+
+        val isActivating = axis != null
+        emphasisAnimator.cancel()
+        emphasisAnimator.duration = if (isActivating) 200L else 260L
+        emphasisAnimator.start()
     }
 
     private fun formatDb(value: Float): String {
@@ -343,67 +421,61 @@ class SpeakersWaveView @JvmOverloads constructor(
         return if (percent <= 0) "Off" else "$percent%"
     }
 
-    private val clipPath = Path()
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (graphRect.width() <= 0f || graphRect.height() <= 0f) return
 
-        // Draw values (dB labels) outside the clip
+        drawGrid(canvas)
         drawGridLabels(canvas)
 
         sampleCurve()
 
-        // Clip plotted waveforms cleanly to the graph area
-        canvas.withSave {
-            clipPath.reset()
-            clipPath.addRect(graphRect, Path.Direction.CW)
-            canvas.clipPath(clipPath)
-
-            drawGrid(canvas)
-            drawStereoLayer(canvas)
-            drawTapeLayer(canvas)
-            drawPrimaryCurve(canvas)
-
-        }
-
+        drawStereoLayer(canvas)
+        drawTapeLayer(canvas)
+        drawPrimaryCurve(canvas)
         drawControlNodes(canvas)
     }
 
     private fun drawGridLabels(canvas: Canvas) {
-        val left = graphRect.left
+        val gridLeft = graphRect.left - gridOvershoot
         val top = graphRect.top
         val height = graphRect.height()
-
-        val dbLabels = arrayOf("+12", "+9", "+6", "+3", "0.0", "-3", "-6", "-9", "-12")
-        val labelX = left + 6f * density
 
         for (i in dbLabels.indices) {
             val y = top + height * (i.toFloat() / (dbLabels.size - 1))
             val isMainLabel = i % 2 == 0
             val currentPaint = if (isMainLabel) scalePaint else subScalePaint
+            val text = dbLabels[i]
             val textCenterOffset = -(currentPaint.ascent() + currentPaint.descent()) / 2f
-            canvas.drawText(dbLabels[i], labelX, y + textCenterOffset, currentPaint)
+            canvas.drawText(
+                    text,
+                    gridLeft - textPadding - currentPaint.measureText(text),
+                    y + textCenterOffset,
+                    currentPaint
+            )
         }
     }
 
     private fun drawGrid(canvas: Canvas) {
-        val left = graphRect.left
-        val right = graphRect.right
-        val top = graphRect.top
-        val bottom = graphRect.bottom
-        val height = graphRect.height()
-        val width = graphRect.width()
+        val gridLeft = graphRect.left - gridOvershoot
+        val gridRight = graphRect.right + gridOvershoot
+        val gridTop = graphRect.top - gridOvershoot
+        val gridBottom = graphRect.bottom + gridOvershoot
 
-        // Vertical divisions (12 columns for softer sub values)
+        val left = graphRect.left
+        val top = graphRect.top
+        val width = graphRect.width()
+        val height = graphRect.height()
+
+        // Open-ended vertical divisions
         val verticalCols = 12
         for (i in 0..verticalCols) {
             val x = left + width * (i.toFloat() / verticalCols)
             val paint = if (i % 2 == 0) gridPaint else subGridPaint
-            canvas.drawLine(x, top, x, bottom, paint)
+            canvas.drawLine(x, gridTop, x, gridBottom, paint)
         }
 
-        // Horizontal dB lines (8 intervals for sub values)
+        // Open-ended horizontal dB lines
         val horizontalRows = 8
         for (i in 0..horizontalRows) {
             val y = top + height * (i.toFloat() / horizontalRows)
@@ -412,7 +484,7 @@ class SpeakersWaveView @JvmOverloads constructor(
                 i % 2 == 0 -> gridPaint
                 else -> subGridPaint
             }
-            canvas.drawLine(left, y, right, y, paint)
+            canvas.drawLine(gridLeft, y, gridRight, y, paint)
         }
     }
 
@@ -490,12 +562,11 @@ class SpeakersWaveView @JvmOverloads constructor(
         }
         stereoRibbonPath.close()
 
-        val isStereoActive = activeAxis == Axis.STEREO
-        stereoFillPaint.alpha = if (isStereoActive) 44 else 24
+        stereoFillPaint.alpha = (24f + 20f * stereoHighlight).roundToInt()
         canvas.drawPath(stereoRibbonPath, stereoFillPaint)
 
         val edgePaint = if (stereoWidth >= 1f) stereoStrokePaint else stereoNarrowStrokePaint
-        edgePaint.alpha = if (isStereoActive) 185 else 115
+        edgePaint.alpha = (115f + 70f * stereoHighlight).roundToInt()
         canvas.drawPath(upperStereoPath, edgePaint)
         canvas.drawPath(lowerStereoPath, edgePaint)
     }
@@ -531,40 +602,113 @@ class SpeakersWaveView @JvmOverloads constructor(
             }
         }
 
-        val isTapeActive = activeAxis == Axis.TAPE
-        tapeOvertonePaint.alpha = ((if (isTapeActive) 170 else 110) + tapeNorm * 85)
+        val baseAlpha = 110f + 60f * tapeHighlight
+        tapeOvertonePaint.alpha = (baseAlpha + tapeNorm * 85f)
             .roundToInt()
             .coerceIn(0, 255)
         canvas.drawPath(tapeOvertonePath, tapeOvertonePaint)
     }
 
     private fun drawPrimaryCurve(canvas: Canvas) {
-        val emphasized = activeAxis == Axis.BASS || activeAxis == Axis.TREBLE
-        wavePaint.strokeWidth = (if (emphasized) 2.75f else 2.25f) * density
+        val curveEmphasis = max(bassHighlight, trebleHighlight)
+        wavePaint.strokeWidth = (2.25f + 0.5f * curveEmphasis) * density
         canvas.drawPath(mainPath, wavePaint)
     }
 
+    private fun bassNodeX(): Float = graphRect.left + T_BASS * graphRect.width()
+    private fun bassNodeY(): Float = graphRect.centerY() - (bassDb / 12f) * (graphRect.height() / 2f)
+    private fun trebleNodeX(): Float = graphRect.left + T_TREBLE * graphRect.width()
+    private fun trebleNodeY(): Float = graphRect.centerY() - (trebleDb / 12f) * (graphRect.height() / 2f)
+
     private fun drawControlNodes(canvas: Canvas) {
-        val bassX = graphRect.left + T_BASS * graphRect.width()
-        val bassY = graphRect.centerY() - (bassDb / 12f) * (graphRect.height() / 2f)
-
-        val trebleX = graphRect.left + T_TREBLE * graphRect.width()
-        val trebleY = graphRect.centerY() - (trebleDb / 12f) * (graphRect.height() / 2f)
-
-        drawNode(canvas, bassX, bassY, activeAxis == Axis.BASS)
-        drawNode(canvas, trebleX, trebleY, activeAxis == Axis.TREBLE)
+        drawNode(canvas, bassNodeX(), bassNodeY(), bassHighlight)
+        drawNode(canvas, trebleNodeX(), trebleNodeY(), trebleHighlight)
     }
 
-    private fun drawNode(canvas: Canvas, x: Float, y: Float, isActive: Boolean) {
-        if (isActive) {
-            canvas.drawCircle(x, y, 10.5f * density, nodeHaloPaint)
+    private fun drawNode(canvas: Canvas, x: Float, y: Float, highlightProgress: Float) {
+        if (highlightProgress > 0.001f) {
+            nodeHaloPaint.alpha = (52f * highlightProgress).toInt()
+            val haloRadius = (6f + 9.5f * highlightProgress) * density
+            canvas.drawCircle(x, y, haloRadius, nodeHaloPaint)
         }
-        val radius = (if (isActive) 5.5f else 4.5f) * density
-        canvas.drawCircle(x, y, radius, nodeFillPaint)
+
+        val handleGrow = 0.8f * highlightProgress
+        nodeOutlinePaint.color = surfaceColor
+        canvas.drawCircle(x, y, (7.5f + handleGrow) * density, nodeOutlinePaint)
+        canvas.drawCircle(x, y, (5.5f + handleGrow) * density, nodeFillPaint)
+    }
+
+    private var draggingAxis: Axis? = null
+    private var initialDragDb = 0f
+    private var startDragY = 0f
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (graphRect.height() <= 0f) return super.onTouchEvent(event)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent.requestDisallowInterceptTouchEvent(true)
+
+                val distBass = hypot(event.x - bassNodeX(), event.y - bassNodeY())
+                val distTreble = hypot(event.x - trebleNodeX(), event.y - trebleNodeY())
+                val directHitRadius = 36f * density
+
+                draggingAxis = when {
+                    distBass <= directHitRadius && distBass <= distTreble -> Axis.BASS
+                    distTreble <= directHitRadius -> Axis.TREBLE
+                    event.x < graphRect.centerX() -> Axis.BASS
+                    else -> Axis.TREBLE
+                }
+
+                initialDragDb = if (draggingAxis == Axis.BASS) bassDb else trebleDb
+                startDragY = event.y
+                setActiveAxis(draggingAxis)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val axis = draggingAxis ?: return false
+                val dy = event.y - startDragY
+                val halfH = graphRect.height() / 2f
+                val deltaDb = (-dy / halfH) * 12f
+                val newDb = (initialDragDb + deltaDb).coerceIn(-12f, 12f)
+
+                if (axis == Axis.BASS && newDb != bassDb) {
+                    bassDb = newDb
+                    bassLabel = formatDb(bassDb)
+                    listener?.onBassChanged(bassDb)
+                    invalidate()
+                } else if (axis == Axis.TREBLE && newDb != trebleDb) {
+                    trebleDb = newDb
+                    trebleLabel = formatDb(trebleDb)
+                    listener?.onTrebleChanged(trebleDb)
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent.requestDisallowInterceptTouchEvent(false)
+                draggingAxis = null
+                setActiveAxis(null)
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
     }
 
     override fun onThemeChanged(theme: Theme, animate: Boolean) {
         updateColors()
         invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!isInEditMode) ThemeManager.addListener(this)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        emphasisAnimator.cancel()
+        if (!isInEditMode) ThemeManager.removeListener(this)
     }
 }

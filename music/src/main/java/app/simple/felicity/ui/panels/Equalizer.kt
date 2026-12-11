@@ -12,6 +12,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.simple.felicity.R
 import app.simple.felicity.databinding.FragmentEqualizerBinding
 import app.simple.felicity.decorations.equalizer.FelicityEqualizer
+import app.simple.felicity.decorations.equalizer.SpeakersWaveView
 import app.simple.felicity.decorations.knobs.FelicityKnobListener
 import app.simple.felicity.decorations.toggles.FelicityButtonGroup.Companion.Button
 import app.simple.felicity.decorations.utils.TextViewUtils.setTextWithFade
@@ -518,6 +519,14 @@ class Equalizer : MediaFragment() {
                     else -> "0 dB"
                 }
             }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.BASS)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
+            }
         })
 
         // Treble knob (high-shelf at 4000 Hz).
@@ -544,6 +553,14 @@ class Equalizer : MediaFragment() {
                     else -> "0 dB"
                 }
             }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.TREBLE)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
+            }
         })
     }
 
@@ -556,6 +573,18 @@ class Equalizer : MediaFragment() {
      * the user swipes to panel 1.
      */
     private fun setupSpeakerKnobs(state: EqualizerViewModel.EqualizerInitialState) {
+        binding.speakerScreen.speakersRadar.listener = object : SpeakersWaveView.Listener {
+            override fun onBassChanged(bassDb: Float) {
+                EqualizerPreferences.setBassDb(bassDb)
+                binding.speakerScreen.bassKnob.setKnobPosition(bassDbToKnobValue(bassDb), animate = false)
+            }
+
+            override fun onTrebleChanged(trebleDb: Float) {
+                EqualizerPreferences.setTrebleDb(trebleDb)
+                binding.speakerScreen.trebleKnob.setKnobPosition(trebleDbToKnobValue(trebleDb), animate = false)
+            }
+        }
+
         // Stereo widening knob (mid/side matrix).
         // Knob value 0-100 maps to width 0.0 (mono) ... 1.0 (normal) ... 2.0 (max wide).
         binding.speakerScreen.stereoWideningKnob.centerSnapEnabled = true
@@ -581,6 +610,14 @@ class Equalizer : MediaFragment() {
                     else -> "-${"%.0f".format((1f - width) * 100)}%"
                 }
             }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.STEREO)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
+            }
         })
 
         // Tape saturation knob (algebraic soft-clip drive).
@@ -601,6 +638,14 @@ class Equalizer : MediaFragment() {
             override fun onLabel(value: Float): String {
                 val drive = knobValueToDrive(value)
                 return if (drive < 0.05f) "Off" else "%.1f".format(drive)
+            }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.TAPE)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
             }
         })
 
@@ -631,7 +676,31 @@ class Equalizer : MediaFragment() {
      * Each knob writes to [EqualizerPreferences], which is observed by the player service
      * and forwarded to the native DSP engine in real-time.
      */
+    private fun updateReverbRadar() {
+        binding.reverbScreen.reverbRadar.setState(
+                mix = EqualizerPreferences.getReverbMix(),
+                fade = EqualizerPreferences.getReverbDecay(),
+                size = EqualizerPreferences.getReverbSize(),
+                damp = EqualizerPreferences.getReverbDamp()
+        )
+    }
+
     private fun setupReverbKnobs(state: EqualizerViewModel.EqualizerInitialState) {
+        // Init radar state
+        binding.reverbScreen.reverbRadar.setState(state.reverbMix, state.reverbDecay, state.reverbSize, state.reverbDamp)
+
+        binding.reverbScreen.reverbRadar.listener = object : app.simple.felicity.decorations.equalizer.ReverbWaveView.Listener {
+            override fun onMixChanged(mix: Float) {
+                EqualizerPreferences.setReverbMix(mix)
+                binding.reverbScreen.reverbMixKnob.setKnobPosition(reverbMixToKnob(mix), animate = false)
+            }
+
+            override fun onFadeChanged(fade: Float) {
+                EqualizerPreferences.setReverbDecay(fade)
+                binding.reverbScreen.reverbFadeKnob.setKnobPosition(reverbDecayToKnob(fade), animate = false)
+            }
+        }
+
         // Mix knob — wet/dry ratio.
         // Knob value 0-100 maps to mix 0.0 (dry) ... 1.0 (fully wet).
         binding.reverbScreen.reverbMixKnob.setTickTexts("0%", "100%")
@@ -644,12 +713,18 @@ class Equalizer : MediaFragment() {
             override fun onRotate(value: Float) {
                 val mix = knobToReverbMix(value)
                 EqualizerPreferences.setReverbMix(mix)
+                binding.reverbScreen.reverbRadar.setActiveAxis(app.simple.felicity.decorations.equalizer.ReverbWaveView.Axis.MIX)
+                updateReverbRadar()
                 Log.d(TAG, "Reverb mix updated: ${(mix * 100).toInt()}%")
             }
 
             override fun onLabel(value: Float): String {
                 val mix = knobToReverbMix(value)
                 return if (mix < 0.005f) "Off" else "${"%.0f".format(mix * 100)}%"
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
         })
 
@@ -665,6 +740,8 @@ class Equalizer : MediaFragment() {
             override fun onRotate(value: Float) {
                 val decay = knobToReverbDecay(value)
                 EqualizerPreferences.setReverbDecay(decay)
+                binding.reverbScreen.reverbRadar.setActiveAxis(app.simple.felicity.decorations.equalizer.ReverbWaveView.Axis.FADE)
+                updateReverbRadar()
                 Log.d(TAG, "Reverb decay updated: ${"%.2f".format(decay)}")
             }
 
@@ -675,6 +752,10 @@ class Equalizer : MediaFragment() {
                     decay > 0.95f -> "Long"
                     else -> "${"%.0f".format(decay * 100)}%"
                 }
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
         })
 
@@ -690,6 +771,8 @@ class Equalizer : MediaFragment() {
             override fun onRotate(value: Float) {
                 val size = knobToReverbSize(value)
                 EqualizerPreferences.setReverbSize(size)
+                binding.reverbScreen.reverbRadar.setActiveAxis(app.simple.felicity.decorations.equalizer.ReverbWaveView.Axis.SIZE)
+                updateReverbRadar()
                 Log.d(TAG, "Reverb size updated: ${"%.2f".format(size)}")
             }
 
@@ -700,6 +783,10 @@ class Equalizer : MediaFragment() {
                     size > 0.95f -> "L"
                     else -> "${"%.0f".format(size * 100)}%"
                 }
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
         })
 
@@ -716,6 +803,8 @@ class Equalizer : MediaFragment() {
             override fun onRotate(value: Float) {
                 val damp = knobToReverbDamp(value)
                 EqualizerPreferences.setReverbDamp(damp)
+                binding.reverbScreen.reverbRadar.setActiveAxis(app.simple.felicity.decorations.equalizer.ReverbWaveView.Axis.DAMP)
+                updateReverbRadar()
                 Log.d(TAG, "Reverb damp updated: ${"%.2f".format(damp)}")
             }
 
@@ -726,6 +815,10 @@ class Equalizer : MediaFragment() {
                     damp > 0.95f -> "Dark"
                     else -> "${"%.0f".format(damp * 100)}%"
                 }
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
         })
     }
