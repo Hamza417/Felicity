@@ -1,5 +1,6 @@
 package app.simple.felicity.decorations.equalizer
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -7,14 +8,13 @@ import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.withSave
 import app.simple.felicity.decorations.typeface.TypeFace
 import app.simple.felicity.decorations.typeface.TypefaceStyle
 import app.simple.felicity.preferences.AppearancePreferences
@@ -22,6 +22,9 @@ import app.simple.felicity.theme.interfaces.ThemeChangedListener
 import app.simple.felicity.theme.managers.ThemeManager
 import app.simple.felicity.theme.models.Theme
 import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.pow
 
 class ReverbWaveView @JvmOverloads constructor(
         context: Context,
@@ -39,15 +42,18 @@ class ReverbWaveView @JvmOverloads constructor(
     }
 
     private val density = resources.displayMetrics.density
+    private val gridOvershoot = 8f * density
 
-    // Grid and Box lines
+    // Grid lines
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
+        strokeCap = Paint.Cap.ROUND
     }
     private val subGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
+        strokeCap = Paint.Cap.ROUND
     }
 
     // Main curve and fill
@@ -73,23 +79,18 @@ class ReverbWaveView @JvmOverloads constructor(
     private val reflectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
+        strokeCap = Paint.Cap.ROUND
     }
 
     // Dry spike
     private val drySpikePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f * density
-    }
-
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-
-    private val handleOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
+        strokeCap = Paint.Cap.ROUND
     }
 
     // Handle
+    private val handleOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val handleHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val handleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
@@ -97,20 +98,24 @@ class ReverbWaveView @JvmOverloads constructor(
     private val scalePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9f, resources.displayMetrics)
         textAlign = Paint.Align.LEFT
+        fontFeatureSettings = "tnum"
     }
 
-    // Paths
+    // Pre-allocated paths
     private val mainPath = Path()
     private val fillPath = Path()
     private val dampPath = Path()
-    private val clipPath = Path()
-    private val borderRect = RectF()
 
     private val textPadding = 8f * density
-    private var graphStartX = 0f
-    private var graphH = 0f
-    private var graphW = 0f
-    private val bottomPadding = 16f * density
+    private val topPadding = gridOvershoot + 10f * density
+    private val endPadding = 8f * density
+
+    private var plotStartX = 0f
+    private var plotEndX = 0f
+    private var plotW = 0f
+    private var plotTop = 0f
+    private var plotBottom = 0f
+    private var plotH = 0f
 
     // State
     private var mix = 0.5f // 0..1
@@ -122,31 +127,60 @@ class ReverbWaveView @JvmOverloads constructor(
     var listener: Listener? = null
 
     // Colors
-    private var primaryAccent = 0xFF6B6554.toInt()
-    private var secondaryAccent = 0xFF8C8573.toInt()
+    private var primaryAccent = 0xFF6B5360.toInt()
+    private var secondaryAccent = 0xFF8C7380.toInt()
     private var primaryTextColor = 0xFF2B2924.toInt()
     private var dividerColor = 0x40000000.toInt()
     private var surfaceColor = 0xFFF7F5F0.toInt()
 
     private val dbLabels = arrayOf("0", "-20", "-40", "-60")
-    private val timeLabels = arrayOf("0s", "1s", "2s", "4s", "6s")
-    private val vLabels = floatArrayOf(0f, 1f / 6f, 2f / 6f, 4f / 6f, 1f)
+    private val timeLabels = arrayOf("0s", "1s", "2s", "3s", "4s", "5s", "6s")
+    private val vLabels = floatArrayOf(0f, 1f / 6f, 2f / 6f, 3f / 6f, 4f / 6f, 5f / 6f, 1f)
 
-    // Animation targets
-    private var waveAlpha = 180f
-    private var dampAlpha = 100f
-    private var sizeAlpha = 60f
-    private var handleHaloAlpha = 0f
+    // Deterministic reflection height weights
+    private val reflectionWeights = floatArrayOf(
+            0.92f, 0.68f, 0.86f, 0.54f, 0.90f, 0.62f, 0.78f, 0.48f,
+            0.84f, 0.58f, 0.74f, 0.50f, 0.80f, 0.46f, 0.70f, 0.52f,
+            0.66f, 0.44f, 0.60f, 0.42f, 0.56f, 0.38f
+    )
+
+    // Animated emphasis state
+    private var waveAlpha = 215f
+    private var dampAlpha = 125f
+    private var sizeAlpha = 95f
+    private var handleHighlightProgress = 0f
+
+    private var startWaveAlpha = waveAlpha
+    private var startDampAlpha = dampAlpha
+    private var startSizeAlpha = sizeAlpha
+    private var startHandleHighlight = handleHighlightProgress
+
+    private var targetWaveAlpha = waveAlpha
+    private var targetDampAlpha = dampAlpha
+    private var targetSizeAlpha = sizeAlpha
+    private var targetHandleHighlight = handleHighlightProgress
+
+    private val emphasisAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+        interpolator = DecelerateInterpolator(1.6f)
+        addUpdateListener { animator ->
+            val fraction = animator.animatedValue as Float
+            waveAlpha = startWaveAlpha + (targetWaveAlpha - startWaveAlpha) * fraction
+            dampAlpha = startDampAlpha + (targetDampAlpha - startDampAlpha) * fraction
+            sizeAlpha = startSizeAlpha + (targetSizeAlpha - startSizeAlpha) * fraction
+            handleHighlightProgress = startHandleHighlight + (targetHandleHighlight - startHandleHighlight) * fraction
+            postInvalidateOnAnimation()
+        }
+    }
 
     init {
         if (!isInEditMode) {
             val regular = TypeFace.getTypeFace(AppearancePreferences.getAppFont(), TypefaceStyle.REGULAR.style, context)
             scalePaint.typeface = regular
         } else {
-            mix = 0.6f
-            fade = 0.7f
-            size = 0.8f
-            damp = 0.4f
+            mix = 0.41f
+            fade = 0.85f
+            size = 0.74f
+            damp = 0.77f
         }
         updateColors()
     }
@@ -159,16 +193,16 @@ class ReverbWaveView @JvmOverloads constructor(
             dividerColor = ThemeManager.theme.viewGroupTheme.dividerColor
             surfaceColor = ThemeManager.theme.viewGroupTheme.backgroundColor
         } else {
-            primaryAccent = 0xFF6B6554.toInt()
-            secondaryAccent = 0xFF8C8573.toInt()
+            primaryAccent = 0xFF6B5360.toInt()
+            secondaryAccent = 0xFF8C7380.toInt()
             primaryTextColor = 0xFF2B2924.toInt()
             dividerColor = 0x40000000.toInt()
             surfaceColor = 0xFFF7F5F0.toInt()
         }
 
-        gridPaint.color = ColorUtils.setAlphaComponent(dividerColor, 64)
-        subGridPaint.color = ColorUtils.setAlphaComponent(dividerColor, 20)
-        scalePaint.color = primaryTextColor
+        gridPaint.color = ColorUtils.setAlphaComponent(dividerColor, 48)
+        subGridPaint.color = ColorUtils.setAlphaComponent(dividerColor, 32)
+        scalePaint.color = ColorUtils.setAlphaComponent(primaryTextColor, 180)
 
         wavePaint.color = primaryAccent
         dampPaint.color = primaryAccent
@@ -176,18 +210,19 @@ class ReverbWaveView @JvmOverloads constructor(
         drySpikePaint.color = primaryTextColor
 
         handleFillPaint.color = primaryAccent
-        handleHaloPaint.color = ColorUtils.setAlphaComponent(primaryAccent, 42)
+        handleHaloPaint.color = ColorUtils.setAlphaComponent(primaryAccent, 48)
 
         updateShaders()
     }
 
     private fun updateShaders() {
-        if (graphW <= 0f || graphH <= 0f) return
+        if (plotW <= 0f || plotH <= 0f) return
 
         fillPaint.shader = LinearGradient(
-                graphStartX, 0f, graphStartX, graphH,
-                ColorUtils.setAlphaComponent(primaryAccent, 80),
-                ColorUtils.setAlphaComponent(primaryAccent, 0),
+                plotStartX, plotTop,
+                plotStartX, plotBottom,
+                ColorUtils.setAlphaComponent(primaryAccent, 115),
+                ColorUtils.setAlphaComponent(primaryAccent, 8),
                 Shader.TileMode.CLAMP
         )
     }
@@ -201,20 +236,46 @@ class ReverbWaveView @JvmOverloads constructor(
     }
 
     fun setActiveAxis(axis: Axis?) {
-        if (this.activeAxis != axis) {
-            this.activeAxis = axis
+        if (this.activeAxis == axis) return
+        this.activeAxis = axis
+
+        startWaveAlpha = waveAlpha
+        startDampAlpha = dampAlpha
+        startSizeAlpha = sizeAlpha
+        startHandleHighlight = handleHighlightProgress
+
+        targetWaveAlpha = if (axis == Axis.FADE || axis == Axis.MIX) 255f else 215f
+        targetDampAlpha = if (axis == Axis.DAMP) 255f else 125f
+        targetSizeAlpha = if (axis == Axis.SIZE) 210f else 95f
+        targetHandleHighlight = if (axis == Axis.FADE || axis == Axis.MIX) 1f else 0f
+
+        if (isInEditMode) {
+            waveAlpha = targetWaveAlpha
+            dampAlpha = targetDampAlpha
+            sizeAlpha = targetSizeAlpha
+            handleHighlightProgress = targetHandleHighlight
             invalidate()
+            return
         }
+
+        emphasisAnimator.cancel()
+        emphasisAnimator.duration = if (targetHandleHighlight > startHandleHighlight) 200L else 260L
+        emphasisAnimator.start()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val textWidth = scalePaint.measureText("-60")
-        graphStartX = textWidth + textPadding
-        graphW = w - graphStartX - textPadding
-        graphH = h - bottomPadding
+        val labelWidth = scalePaint.measureText("-60")
+        val lastLabelHalfWidth = scalePaint.measureText(timeLabels.last()) / 2f
+        val fontHeight = scalePaint.descent() - scalePaint.ascent()
 
-        borderRect.set(graphStartX, 0f, graphStartX + graphW, graphH)
+        plotStartX = labelWidth + textPadding + gridOvershoot
+        plotEndX = w - max(gridOvershoot + endPadding, lastLabelHalfWidth + 4f * density)
+        plotW = (plotEndX - plotStartX).coerceAtLeast(1f)
+
+        plotTop = topPadding
+        plotBottom = h - (fontHeight + textPadding + gridOvershoot + 2f * density)
+        plotH = (plotBottom - plotTop).coerceAtLeast(1f)
 
         updateShaders()
     }
@@ -239,179 +300,143 @@ class ReverbWaveView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (graphW <= 0 || graphH <= 0) return
+        if (plotW <= 1f || plotH <= 1f) return
 
-        bgPaint.color = surfaceColor
-        canvas.drawRect(borderRect, bgPaint)
+        val gridLeft = plotStartX - gridOvershoot
+        val gridRight = plotEndX + gridOvershoot
+        val gridTop = plotTop - gridOvershoot
+        val gridBottom = plotBottom + gridOvershoot
 
-        // Draw grid labels outside
+        // Open-ended horizontal grid lines & Y-axis dB labels
+        val textVerticalOffset = (scalePaint.descent() + scalePaint.ascent()) / 2f
         for (i in dbLabels.indices) {
-            val y = graphH * (i / (dbLabels.size - 1).toFloat())
-            val textY = y - ((scalePaint.descent() + scalePaint.ascent()) / 2f)
-            canvas.drawText(dbLabels[i], graphStartX - textPadding - scalePaint.measureText(dbLabels[i]), textY, scalePaint)
+            val y = plotTop + plotH * (i / (dbLabels.size - 1).toFloat())
+            canvas.drawLine(gridLeft, y, gridRight, y, gridPaint)
+
+            val label = dbLabels[i]
+            canvas.drawText(
+                    label,
+                    gridLeft - textPadding - scalePaint.measureText(label),
+                    y - textVerticalOffset,
+                    scalePaint
+            )
         }
 
-        // Time labels bottom
-        val timeY = height - scalePaint.descent()
+        // Open-ended vertical grid lines & X-axis time labels
+        val timeY = height - scalePaint.descent() - 2f * density
         for (i in timeLabels.indices) {
-            val tPos = when (i) {
-                0 -> 0f
-                1 -> 1f / 6f
-                2 -> 2f / 6f
-                3 -> 4f / 6f
-                else -> 1f
-            }
-            val x = graphStartX + tPos * graphW
+            val x = plotStartX + vLabels[i] * plotW
+            canvas.drawLine(x, gridTop, x, gridBottom, subGridPaint)
+
             val text = timeLabels[i]
             canvas.drawText(text, x - scalePaint.measureText(text) / 2f, timeY, scalePaint)
         }
 
-        canvas.withSave {
-            clipPath.reset()
-            clipPath.addRect(borderRect, Path.Direction.CW)
-            canvas.clipPath(clipPath)
+        // Perceptual vertical scaling so mid-mix uses the canvas generously
+        val visualMix = if (mix <= 0.001f) 0f else mix.pow(0.55f) * 0.94f
 
-            // Faint Grid lines
-            for (i in 0 until 4) { // H
-                val y = graphH * (i / 3f)
-                canvas.drawLine(graphStartX, y, graphStartX + graphW, y, gridPaint)
+        val tauMin = 0.35f
+        val tauMax = 5.5f
+        val tau = tauMin + fade * (tauMax - tauMin)
+        val hfTau = tau * (1.0f - damp * 0.78f)
+
+        val tauNorm = tau / 6f
+        val hfTauNorm = hfTau / 6f
+
+        // Smooth continuous attack-decay parameters
+        val attackTau = 0.009f + size * 0.011f
+        val peakT = attackTau * ln(1f + tauNorm / attackTau)
+        val peakVal = (1f - exp(-peakT / attackTau)) * exp(-peakT / tauNorm)
+        val normFactor = if (peakVal > 0f) 1f / peakVal else 1f
+
+        // Build curves
+        val points = 180
+        mainPath.reset()
+        fillPath.reset()
+        dampPath.reset()
+
+        for (i in 0..points) {
+            val t = i.toFloat() / points
+            val x = plotStartX + t * plotW
+
+            val attack = 1f - exp(-t / attackTau)
+            val amp = (visualMix * attack * exp(-t / tauNorm) * normFactor).coerceIn(0f, 1f)
+            val hfAmp = (visualMix * attack * exp(-t / hfTauNorm) * normFactor).coerceIn(0f, amp)
+
+            val y = plotBottom - amp * plotH
+            val hfY = plotBottom - hfAmp * plotH
+
+            if (i == 0) {
+                mainPath.moveTo(x, plotBottom)
+                fillPath.moveTo(x, plotBottom)
+                dampPath.moveTo(x, plotBottom)
+            } else {
+                mainPath.lineTo(x, y)
+                fillPath.lineTo(x, y)
+                dampPath.lineTo(x, hfY)
             }
-            for (tPos in vLabels) {
-                val x = graphStartX + tPos * graphW
-                canvas.drawLine(x, 0f, x, graphH, subGridPaint)
-            }
+        }
 
-            val preDelay = 0.02f // 2% of width
-            val tauMin = 0.35f
-            val tauMax = 5.5f
-            val tau = tauMin + fade * (tauMax - tauMin)
-            val hfTau = tau * (1.0f - damp * 0.78f)
+        fillPath.lineTo(plotEndX, plotBottom)
+        fillPath.close()
 
-            val tauNorm = tau / 6f
-            val hfTauNorm = hfTau / 6f
+        wavePaint.alpha = waveAlpha.toInt()
+        dampPaint.alpha = dampAlpha.toInt()
+        fillPaint.alpha = if (visualMix <= 0.001f) 0 else (255f * (0.45f + 0.55f * visualMix)).toInt()
 
-            // Fill & Curves
-            val points = 200
-            mainPath.reset()
-            fillPath.reset()
-            dampPath.reset()
-
-            for (i in 0..points) {
-                val t = i.toFloat() / points
-                if (t < preDelay) {
-                    val ramp = mix * (t / preDelay)
-                    val x = graphStartX + t * graphW
-                    val y = graphH * (1f - ramp)
-                    if (i == 0) {
-                        mainPath.moveTo(x, graphH)
-                        fillPath.moveTo(x, graphH)
-                        dampPath.moveTo(x, graphH)
-                    }
-                    mainPath.lineTo(x, y)
-                    fillPath.lineTo(x, y)
-                    dampPath.lineTo(x, y)
-                } else {
-                    val tAfter = t - preDelay
-                    val amp = mix * exp(-tAfter / tauNorm)
-                    val hfAmp = mix * exp(-tAfter / hfTauNorm)
-
-                    val x = graphStartX + t * graphW
-                    val y = graphH * (1f - amp)
-                    val hfY = graphH * (1f - hfAmp)
-
-                    mainPath.lineTo(x, y)
-                    fillPath.lineTo(x, y)
-                    dampPath.lineTo(x, hfY)
-                }
-            }
-
-            fillPath.lineTo(graphStartX + graphW, graphH)
-            fillPath.close()
-
-            // Emphasize layers based on activeAxis
-            val targetWaveAlpha = if (activeAxis == Axis.FADE || activeAxis == Axis.MIX) 255f else 180f
-            val targetDampAlpha = if (activeAxis == Axis.DAMP) 255f else 100f
-            val targetSizeAlpha = if (activeAxis == Axis.SIZE) 200f else 60f
-            val targetHandleHalo = if (activeAxis == Axis.FADE || activeAxis == Axis.MIX) 42f else 0f
-
-            var needsNextFrame = false
-            val speed = 12f // pixels/alpha units per frame
-
-            if (kotlin.math.abs(waveAlpha - targetWaveAlpha) > 1f) {
-                waveAlpha += (targetWaveAlpha - waveAlpha).coerceIn(-speed, speed)
-                needsNextFrame = true
-            }
-            if (kotlin.math.abs(dampAlpha - targetDampAlpha) > 1f) {
-                dampAlpha += (targetDampAlpha - dampAlpha).coerceIn(-speed, speed)
-                needsNextFrame = true
-            }
-            if (kotlin.math.abs(sizeAlpha - targetSizeAlpha) > 1f) {
-                sizeAlpha += (targetSizeAlpha - sizeAlpha).coerceIn(-speed, speed)
-                needsNextFrame = true
-            }
-            if (kotlin.math.abs(handleHaloAlpha - targetHandleHalo) > 1f) {
-                handleHaloAlpha += (targetHandleHalo - handleHaloAlpha).coerceIn(-speed, speed)
-                needsNextFrame = true
-            }
-
-            if (needsNextFrame) {
-                invalidate()
-            }
-
-            wavePaint.alpha = waveAlpha.toInt()
-            dampPaint.alpha = dampAlpha.toInt()
-            reflectionPaint.alpha = sizeAlpha.toInt()
-            fillPaint.alpha = (255f * mix).toInt() // Scale the base shader alpha
-
+        if (visualMix > 0.001f) {
             canvas.drawPath(fillPath, fillPaint)
-            canvas.drawPath(mainPath, wavePaint)
-            if (mix > 0.05f) {
-                canvas.drawPath(dampPath, dampPaint)
-            }
+        }
 
-            // Early Reflections
-            if (mix > 0.05f) {
-                val numBars = 16
-                val sizeScale = 0.1f + size * 0.9f
-                val barSpacing = sizeScale * (graphW * 0.5f) / numBars
-                for (i in 0 until numBars) {
-                    // pseudo-random but deterministic spacing/weights
-                    val tOff = i * barSpacing * (1f + (i % 3) * 0.2f)
-                    val t = preDelay + tOff / graphW
-                    if (t < 1f) {
-                        val amp = mix * exp(-(t - preDelay) / tauNorm) * (0.4f + (i % 4) * 0.15f)
-                        val x = graphStartX + t * graphW
-                        val y = graphH * (1f - amp)
-                        canvas.drawLine(x, graphH, x, y, reflectionPaint)
-                    }
+        // Early Reflections with smooth tail fade
+        if (mix > 0.03f) {
+            val numBars = reflectionWeights.size
+            val spread = 0.22f + size * 0.66f
+            val preOffset = 0.014f + size * 0.018f
+            for (i in 0 until numBars) {
+                val progress = i.toFloat() / (numBars - 1)
+                val t = preOffset + spread * (progress * 0.55f + progress * progress * 0.45f)
+                if (t < 0.99f) {
+                    val attack = 1f - exp(-t / attackTau)
+                    val envAmp = (visualMix * attack * exp(-t / tauNorm) * normFactor).coerceIn(0f, 1f)
+                    val barAmp = envAmp * reflectionWeights[i]
+                    val x = plotStartX + t * plotW
+                    val y = plotBottom - barAmp * plotH
+
+                    val tailFade = (1f - progress * 0.82f).coerceIn(0.12f, 1f)
+                    reflectionPaint.alpha = (sizeAlpha * tailFade).toInt()
+                    canvas.drawLine(x, plotBottom, x, y, reflectionPaint)
                 }
             }
-
-            // Dry Spike
-            val dryHeight = 1f - mix * 0.7f // Reduces slightly as mix goes to 1
-            drySpikePaint.alpha = (255 * (1f - mix * 0.3f)).toInt()
-            canvas.drawLine(graphStartX, graphH, graphStartX, graphH * (1f - dryHeight), drySpikePaint)
         }
 
-        // Handle (draw outside clip so it's never cut off)
-        val tauN = (0.35f + fade * (5.5f - 0.35f)) / 6f
-        val handleT = 0.02f + tauN * 0.65f
-        if (handleT < 1f) {
-            val handleAmp = mix * exp(-(handleT - 0.02f) / tauN)
-            val handleX = graphStartX + handleT * graphW
-            val handleY = graphH * (1f - handleAmp)
-
-            if (handleHaloAlpha > 0f) {
-                // Smoothly animated single subtle highlight ring
-                handleHaloPaint.alpha = handleHaloAlpha.toInt()
-                canvas.drawCircle(handleX, handleY, 14f * density, handleHaloPaint)
-            }
-
-            // Draw a white border around the handle so it stands out from the curve
-            handleOutlinePaint.color = surfaceColor
-            canvas.drawCircle(handleX, handleY, 7.5f * density, handleOutlinePaint)
-            canvas.drawCircle(handleX, handleY, 5.5f * density, handleFillPaint)
+        canvas.drawPath(mainPath, wavePaint)
+        if (mix > 0.03f) {
+            canvas.drawPath(dampPath, dampPaint)
         }
+
+        // Dry Impulse Spike
+        val dryHeight = (0.94f - mix * mix * 0.64f).coerceIn(0.26f, 0.94f)
+        drySpikePaint.alpha = (255f * (1f - mix * 0.35f)).toInt()
+        canvas.drawLine(plotStartX, plotBottom, plotStartX, plotBottom - dryHeight * plotH, drySpikePaint)
+
+        // Draggable handle with smooth animated highlight
+        val handleT = (peakT + tauNorm * 0.55f).coerceIn(0.08f, 0.92f)
+        val handleAttack = 1f - exp(-handleT / attackTau)
+        val handleAmp = (visualMix * handleAttack * exp(-handleT / tauNorm) * normFactor).coerceIn(0f, 1f)
+        val handleX = plotStartX + handleT * plotW
+        val handleY = plotBottom - handleAmp * plotH
+
+        if (handleHighlightProgress > 0.001f) {
+            handleHaloPaint.alpha = (52f * handleHighlightProgress).toInt()
+            val haloRadius = (6f + 9.5f * handleHighlightProgress) * density
+            canvas.drawCircle(handleX, handleY, haloRadius, handleHaloPaint)
+        }
+
+        val handleGrow = 0.8f * handleHighlightProgress
+        handleOutlinePaint.color = surfaceColor
+        canvas.drawCircle(handleX, handleY, (7.5f + handleGrow) * density, handleOutlinePaint)
+        canvas.drawCircle(handleX, handleY, (5.5f + handleGrow) * density, handleFillPaint)
     }
 
     private var initialDragFade = 0f
@@ -428,18 +453,15 @@ class ReverbWaveView @JvmOverloads constructor(
                 initialDragMix = mix
                 startDragX = event.x
                 startDragY = event.y
-                activeAxis = Axis.FADE
-                invalidate()
+                setActiveAxis(Axis.FADE)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.x - startDragX
                 val dy = event.y - startDragY
 
-                // The handle moves across ~55.79% of the graph width, so scaling dx by this makes 
-                // the handle track the finger exactly 1:1 if you grab it directly.
-                val deltaFade = dx / (graphW * 0.5579f)
-                val deltaMix = -dy / graphH
+                val deltaFade = dx / (plotW * 0.48f)
+                val deltaMix = -dy / plotH
 
                 val newFade = (initialDragFade + deltaFade).coerceIn(0f, 1f)
                 val newMix = (initialDragMix + deltaMix).coerceIn(0f, 1f)
@@ -450,16 +472,13 @@ class ReverbWaveView @JvmOverloads constructor(
 
                     listener?.onFadeChanged(fade)
                     listener?.onMixChanged(mix)
-
-                    activeAxis = Axis.FADE
                     invalidate()
                 }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 parent.requestDisallowInterceptTouchEvent(false)
-                activeAxis = null
-                invalidate()
+                setActiveAxis(null)
                 return true
             }
         }
@@ -478,6 +497,7 @@ class ReverbWaveView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        emphasisAnimator.cancel()
         if (!isInEditMode) ThemeManager.removeListener(this)
     }
 }
