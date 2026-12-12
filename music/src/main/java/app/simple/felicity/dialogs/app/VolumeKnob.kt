@@ -59,6 +59,9 @@ class VolumeKnob : ScopedBottomSheetFragment() {
     private var volumeRepeatRunnable: Runnable? = null
     private var closeRunnable: Runnable? = null
 
+    private var isInteractingWithVolume = false
+    private val resetInteractingFlagRunnable = Runnable { isInteractingWithVolume = false }
+
     private val volumeRepeatHandler = Handler(Looper.getMainLooper())
     private val closeHandler = Handler(Looper.getMainLooper())
 
@@ -71,7 +74,9 @@ class VolumeKnob : ScopedBottomSheetFragment() {
         object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean, uri: Uri?) {
                 super.onChange(selfChange, uri)
-                setVolumeKnobPosition()
+                if (!isInteractingWithVolume) {
+                    setVolumeKnobPosition()
+                }
             }
         }
     }
@@ -161,16 +166,13 @@ class VolumeKnob : ScopedBottomSheetFragment() {
 
             override fun onUserInteractionStart(value: Float) {
                 stopCloseRunnable()
-                requireContext().contentResolver.unregisterContentObserver(volumeObserver)
+                isInteractingWithVolume = true
+                handler.removeCallbacks(resetInteractingFlagRunnable)
             }
 
             override fun onUserInteractionEnd(value: Float) {
-                postDelayed(delayMillis = 1000) {
-                    requireContext().contentResolver.registerContentObserver(
-                            Settings.System.CONTENT_URI, true, volumeObserver)
-                }
-
                 startCloseRunnable()
+                handler.postDelayed(resetInteractingFlagRunnable, 500)
             }
         })
 
@@ -361,6 +363,8 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                         KeyEvent.ACTION_DOWN -> {
                             binding.viewFlipper.displayedChild = 0
                             stopCloseRunnable()
+                            isInteractingWithVolume = true
+                            handler.removeCallbacks(resetInteractingFlagRunnable)
 
                             /**
                              * Only kick off the repeating runnable on the very first down event
@@ -376,6 +380,7 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                             isEventConsumed = false
                             stopVolumeRepeat()
                             startCloseRunnable()
+                            handler.postDelayed(resetInteractingFlagRunnable, 500)
                         }
                     }
 
@@ -386,6 +391,8 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                         KeyEvent.ACTION_DOWN -> {
                             binding.viewFlipper.displayedChild = 0
                             stopCloseRunnable()
+                            isInteractingWithVolume = true
+                            handler.removeCallbacks(resetInteractingFlagRunnable)
 
                             /**
                              * Only kick off the repeating runnable on the very first down event
@@ -401,6 +408,7 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                             isEventConsumed = false
                             stopVolumeRepeat()
                             startCloseRunnable()
+                            handler.postDelayed(resetInteractingFlagRunnable, 500)
                         }
                     }
 
@@ -408,18 +416,6 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 }
 
                 else -> false
-            }
-        }
-    }
-
-    private fun withUnregisteredVolumeObserver(action: () -> Unit) {
-        requireContext().contentResolver.unregisterContentObserver(volumeObserver)
-        try {
-            action()
-        } finally {
-            postDelayed(delayMillis = 1000) {
-                requireContext().contentResolver.registerContentObserver(
-                        Settings.System.CONTENT_URI, true, volumeObserver)
             }
         }
     }
@@ -468,25 +464,21 @@ class VolumeKnob : ScopedBottomSheetFragment() {
     }
 
     private fun raiseByFivePercent() {
-        withUnregisteredVolumeObserver {
-            val currentVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 0f
-            val maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 1f
-            val newVolume = (currentVolume + 0.05f * maxVolume).coerceAtMost(maxVolume)
-            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume.roundToInt(), 0)
-            syncDacVolume()
-            setVolumeKnobPosition()
-        }
+        val currentVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 0f
+        val maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 1f
+        val newVolume = (currentVolume + 0.05f * maxVolume).coerceAtMost(maxVolume)
+        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume.roundToInt(), 0)
+        syncDacVolume()
+        setVolumeKnobPosition()
     }
 
     private fun lowerByFivePercent() {
-        withUnregisteredVolumeObserver {
-            val currentVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 0f
-            val maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 1f
-            val newVolume = (currentVolume - 0.05f * maxVolume).coerceAtLeast(0f)
-            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume.roundToInt(), 0)
-            syncDacVolume()
-            setVolumeKnobPosition()
-        }
+        val currentVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 0f
+        val maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 1f
+        val newVolume = (currentVolume - 0.05f * maxVolume).coerceAtLeast(0f)
+        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume.roundToInt(), 0)
+        syncDacVolume()
+        setVolumeKnobPosition()
     }
 
     /**
