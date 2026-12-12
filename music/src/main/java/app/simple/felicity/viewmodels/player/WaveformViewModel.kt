@@ -46,6 +46,8 @@ class WaveformViewModel @Inject constructor(
     private var currentUri: String? = null
     private var loadJob: Job? = null
     private var amplitudaInstance: Amplituda? = null
+    @Volatile
+    private var isGhostData = false
 
     /**
      * Returns a [LiveData] stream of normalized amplitude arrays.
@@ -53,11 +55,12 @@ class WaveformViewModel @Inject constructor(
      */
     fun getWaveformData(): LiveData<FloatArray> = waveformData
 
-    fun loadWaveform(audio: Audio) {
-        // Prevent redundant loading
-        if (audio.uri == currentUri && waveformData.value?.isNotEmpty() == true) return
+    fun loadWaveform(audio: Audio, isBurst: Boolean = false) {
+        // Prevent redundant loading if we already have the real waveform
+        if (audio.uri == currentUri && waveformData.value?.isNotEmpty() == true && !isGhostData) return
 
         currentUri = audio.uri
+        loadJob?.cancel()
 
         // Audiobooks run for hours. Decoding the whole file just to draw a waveform
         // would keep the CPU busy for minutes and produce a hundred thousand bars that
@@ -67,11 +70,7 @@ class WaveformViewModel @Inject constructor(
             return
         }
 
-        if (amplitudaInstance == null) {
-            amplitudaInstance = Amplituda(getApplication())
-        }
-
-        viewModelScope.launch(Dispatchers.IO) {
+        loadJob = viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 if (currentUri != audio.uri) return@launch
 
@@ -84,9 +83,16 @@ class WaveformViewModel @Inject constructor(
                 if (cached != null) {
                     val samples = cached.toFloatArray()
                     if (samples.isNotEmpty() && currentUri == audio.uri) {
+                        isGhostData = false
                         waveformData.postValue(samples)
                         return@launch
                     }
+                }
+
+                if (isBurst) return@launch
+
+                if (amplitudaInstance == null) {
+                    amplitudaInstance = Amplituda(getApplication())
                 }
 
                 // Nothing in the DB yet — decode the file and save the result
@@ -148,6 +154,7 @@ class WaveformViewModel @Inject constructor(
                     dao.insertWaveform(WaveformData.fromFloatArray(audio.hash, sampled))
 
                     // Push the perfectly scaled array safely to the UI thread
+                    isGhostData = false
                     waveformData.postValue(sampled)
 
                 } catch (e: Exception) {
@@ -182,6 +189,7 @@ class WaveformViewModel @Inject constructor(
     }
 
     private fun postFlatData(audio: Audio) {
+        isGhostData = true
         waveformData.postValue(getGhostData(audio.duration))
     }
 
@@ -189,6 +197,7 @@ class WaveformViewModel @Inject constructor(
      * Posts a fixed-density varying height placeholder for long audio files.
      */
     private fun postLongAudioData() {
+        isGhostData = true
         waveformData.postValue(getFixedLengthRandomGhostData())
     }
 
