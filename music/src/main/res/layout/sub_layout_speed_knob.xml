@@ -54,10 +54,24 @@
         android:contentDescription="@string/lock"
         android:src="@drawable/ic_unlocked_16dp"
         app:buttonTintType="accent"
+        app:layout_constraintBottom_toTopOf="@+id/reset_speed_button"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/speedKnob"
+        app:layout_constraintVertical_chainStyle="packed" />
+
+    <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
+        android:id="@+id/reset_speed_button"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:contentDescription="@string/reset"
+        android:src="@drawable/ic_reset_16dp"
+        android:layout_marginTop="8dp"
+        app:buttonTintType="accent"
         app:layout_constraintBottom_toBottomOf="@+id/speedKnob"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="@+id/speedKnob" />
+        app:layout_constraintTop_toBottomOf="@+id/lock_pitch_speed_button" />
 
     <app.simple.felicity.decorations.typeface.TypeFaceTextView
         android:id="@+id/pitch_label"

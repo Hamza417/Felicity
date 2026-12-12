@@ -336,6 +336,15 @@ class VolumeKnob : ScopedBottomSheetFragment() {
             EqualizerPreferences.setPitchSpeedLocked(nowLocked)
             lockButton.setImageResource(if (nowLocked) app.simple.felicity.R.drawable.ic_locked_16dp else app.simple.felicity.R.drawable.ic_unlocked_16dp)
             Log.d(TAG, "Pitch/speed lock toggled: $nowLocked")
+            startCloseRunnable()
+        }
+
+        binding.speedKnobLayout.resetSpeedButton.setOnClickListener {
+            EqualizerPreferences.setPlaybackSpeed(1.0f)
+            EqualizerPreferences.setPitch(0.0f)
+            binding.speedKnobLayout.speedKnob.setKnobPosition(speedToKnobValue(1.0f), animate = true)
+            binding.speedKnobLayout.pitchKnob.setKnobPosition(pitchSemitonesToKnobValue(0.0f), animate = true)
+            startCloseRunnable()
         }
 
         binding.viewFlipper.setOnScreenChangedListener {
