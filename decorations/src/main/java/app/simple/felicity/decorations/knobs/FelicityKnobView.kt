@@ -822,19 +822,20 @@ class FelicityKnobView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 knobDrawable.onPressedStateChanged(false, 300)
+                var finalValue = getKnobPosition()
                 // Snap to center (50 %) if within the snap threshold
                 if (centerSnapEnabled) {
                     val centreAngle = valueToAngle(50f)
                     if (abs(knobRotation - centreAngle) <= snapThreshold) {
                         val wasAlreadyAtCentre = knobRotation == centreAngle
                         animateTo(centreAngle)
-                        val snappedValue = 50f
-                        labelText = listener?.onLabel(snappedValue) ?: ""
-                        listener?.onRotate(snappedValue)
+                        finalValue = 50f
+                        labelText = listener?.onLabel(finalValue) ?: ""
+                        listener?.onRotate(finalValue)
                         if (!wasAlreadyAtCentre) vibrateHeavyTick()
                     }
                 }
-                listener?.onUserInteractionEnd(getKnobPosition())
+                listener?.onUserInteractionEnd(finalValue)
                 return true
             }
         }
