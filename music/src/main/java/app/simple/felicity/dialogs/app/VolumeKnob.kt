@@ -511,6 +511,8 @@ class VolumeKnob : ScopedBottomSheetFragment() {
     override fun onDestroy() {
         stopVolumeRepeat()
         stopCloseRunnable()
+        closeHandler.removeCallbacksAndMessages(null)
+        volumeRepeatHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
