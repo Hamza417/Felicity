@@ -125,6 +125,10 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 Log.d(TAG, "Balance updated: pan=$pan")
             }
 
+            override fun onUserInteractionStart(value: Float) {
+                stopCloseRunnable()
+            }
+
             override fun onLabel(value: Float): String {
                 val pan = knobValueToPan(value)
                 return when {
@@ -185,6 +189,10 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 Log.d(TAG, "Bass gain updated: ${db}dB")
             }
 
+            override fun onUserInteractionStart(value: Float) {
+                stopCloseRunnable()
+            }
+
             override fun onLabel(value: Float): String {
                 val db = knobValueToBassDb(value)
                 return when {
@@ -208,6 +216,10 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 val db = knobValueToTrebleDb(value)
                 EqualizerPreferences.setTrebleDb(db)
                 Log.d(TAG, "Treble gain updated: ${db}dB")
+            }
+
+            override fun onUserInteractionStart(value: Float) {
+                stopCloseRunnable()
             }
 
             override fun onLabel(value: Float): String {
@@ -235,6 +247,10 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 // stuttering, so we wait for the user to finish dragging before committing.
             }
 
+            override fun onUserInteractionStart(value: Float) {
+                stopCloseRunnable()
+            }
+
             override fun onUserInteractionEnd(value: Float) {
                 val semitones = knobValueToPitchSemitones(value)
                 EqualizerPreferences.setPitch(semitones)
@@ -248,6 +264,8 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                     binding.speedKnobLayout.speedKnob.setKnobPosition(speedToKnobValue(linkedSpeed), animate = true)
                     Log.d(TAG, "Pitch lock → speed synced to ${linkedSpeed}x")
                 }
+
+                startCloseRunnable()
             }
 
             override fun onLabel(value: Float): String {
@@ -274,6 +292,10 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 // Same reason as the pitch knob — we let the user finish before flushing.
             }
 
+            override fun onUserInteractionStart(value: Float) {
+                stopCloseRunnable()
+            }
+
             override fun onUserInteractionEnd(value: Float) {
                 val speed = knobValueToSpeed(value)
                 EqualizerPreferences.setPlaybackSpeed(speed)
@@ -287,6 +309,8 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                     binding.speedKnobLayout.pitchKnob.setKnobPosition(pitchSemitonesToKnobValue(linkedSemitones), animate = true)
                     Log.d(TAG, "Speed lock → pitch synced to $linkedSemitones st")
                 }
+
+                startCloseRunnable()
             }
 
             override fun onLabel(value: Float): String {
@@ -335,6 +359,7 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 KeyEvent.KEYCODE_VOLUME_UP -> {
                     when (event.action) {
                         KeyEvent.ACTION_DOWN -> {
+                            binding.viewFlipper.displayedChild = 0
                             stopCloseRunnable()
 
                             /**
@@ -359,6 +384,7 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                 KeyEvent.KEYCODE_VOLUME_DOWN -> {
                     when (event.action) {
                         KeyEvent.ACTION_DOWN -> {
+                            binding.viewFlipper.displayedChild = 0
                             stopCloseRunnable()
 
                             /**
