@@ -179,13 +179,13 @@ class FelicityKnobView @JvmOverloads constructor(
      * The remaining fraction is shared between gap, arc ring, gap, and ticks.
      * Clamped to 0.1..0.95.
      */
-    var knobRadiusFraction: Float = 0.80f
+    var knobRadiusFraction: Float = 0.70f
         set(value) {
             field = value.coerceIn(0.1f, 0.95f); recalcGeometry()
         }
 
     /** Gap between the knob outer edge and the arc/division ring, as fraction of available radius. */
-    var arcGapFraction: Float = 0.06f
+    var arcGapFraction: Float = 0.15f
         set(value) {
             field = value; recalcGeometry()
         }
@@ -200,7 +200,7 @@ class FelicityKnobView @JvmOverloads constructor(
         }
 
     /** Gap between the far edge of the arc ring and the near end of the end-stop ticks. */
-    var tickGapFraction: Float = 0.06f
+    var tickGapFraction: Float = 0.08f
         set(value) {
             field = value; recalcGeometry()
         }
@@ -359,25 +359,6 @@ class FelicityKnobView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-
-    /**
-     * Paint for the divider line drawn from the center-tick position toward the knob indicator
-     * tip when [centerSnapEnabled] is true. Shows which side the knob is leaning toward.
-     */
-    private val panLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-
-    /**
-     * Fraction of [knobRadiusPx] at which the indicator dot sits inside the knob circle.
-     * Must match [SimpleBaseKnobDrawable.INDICATOR_DISTANCE_FRACTION] (0.81).
-     * Used to compute the exact tip position for the pan-lean divider line.
-     */
-    var knobIndicatorDistanceFraction: Float = 0.81f
-        set(value) {
-            field = value; invalidate()
-        }
 
     private var cx = 0f
     private var cy = 0f
@@ -684,34 +665,6 @@ class FelicityKnobView @JvmOverloads constructor(
                     cx + cosCentre * outerR, cy + sinCentre * outerR,
                     centerTickPaint
             )
-
-            // Pan-lean line: starts at the inner face of the center tick (on the arc, pointing
-            // toward the knob) and ends at the rotating indicator dot tip.
-            // As the knob leans left or right the line pivots away from 12-o'clock, giving an
-            // immediate visual cue of which side is weighted and by how much.
-            //
-            // knobRotation = 0  → indicator at top    → canvas direction = -90° (12 o'clock)
-            // knobRotation = -150 → full left          → canvas direction = -240° (= 120°, left)
-            // knobRotation = +150 → full right         → canvas direction = +60°  (right)
-            val lean = (knobRotation / END).coerceIn(-1f, 1f)
-            val leanAbs = abs(lean)
-            // Pan line fades in as the knob moves away from center (invisible at exact center).
-            val panAlpha = (0xFF * leanAbs).toInt().coerceIn(0, 0xFF)
-
-            val indicatorCanvasAngleDeg = knobRotation - 90f
-            val indicatorRad = Math.toRadians(indicatorCanvasAngleDeg.toDouble())
-            val cosInd = cos(indicatorRad).toFloat()
-            val sinInd = sin(indicatorRad).toFloat()
-            val tipR = knobRadiusPx * knobIndicatorDistanceFraction
-
-            panLinePaint.strokeWidth = divStrokeWidthPx * 1.5f
-            panLinePaint.color = (divisionAccentColor and 0x00FFFFFF) or (panAlpha shl 24)
-
-            canvas.drawLine(
-                    cx + cosCentre * innerR, cy + sinCentre * innerR,
-                    cx + cosInd * tipR, cy + sinInd * tipR,
-                    panLinePaint
-            )
         }
 
         // Value label centred below the knob, between the two end-stop ticks.
@@ -918,10 +871,6 @@ class FelicityKnobView @JvmOverloads constructor(
             pendingVolume = volume
             debounceRunnable?.let { debounceHandler.removeCallbacks(it) }
             debounceRunnable = Runnable {
-                // Pulse indicator only when this is a genuine external update, not the initial setup.
-                if (!firstPositionSet) {
-                    knobDrawable.onProgrammaticPositionChanged()
-                }
                 animateTo(valueToAngle(pendingVolume))
             }
             debounceHandler.postDelayed(debounceRunnable!!, 100)
@@ -929,9 +878,6 @@ class FelicityKnobView @JvmOverloads constructor(
             rotationAnimator?.cancel()
             knobRotation = valueToAngle(volume)
             labelText = listener?.onLabel(volume) ?: ""
-            if (!firstPositionSet) {
-                knobDrawable.onProgrammaticPositionChanged()
-            }
             firstPositionSet = false
             onKnobRotationChanged(snapDivisions = true)
             invalidate()

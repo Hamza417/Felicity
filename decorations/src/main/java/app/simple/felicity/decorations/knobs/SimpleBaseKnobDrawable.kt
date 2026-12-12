@@ -275,7 +275,15 @@ class SimpleBaseKnobDrawable(
             indicatorPaint.clearShadowLayer()
         }
         indicatorPaint.color = indicatorColor
-        canvas.drawCircle(cx, indicatorCy, indicatorRadius, indicatorPaint)
+        val pillHalfWidth = indicatorRadius * 0.4f
+        val pillHalfHeight = indicatorRadius * 1.5f
+        val pillRect = RectF(
+                cx - pillHalfWidth,
+                indicatorCy - pillHalfHeight,
+                cx + pillHalfWidth,
+                indicatorCy + pillHalfHeight
+        )
+        canvas.drawRoundRect(pillRect, pillHalfWidth, pillHalfWidth, indicatorPaint)
     }
 
     override fun getIntrinsicWidth(): Int = intrinsicSizePx
