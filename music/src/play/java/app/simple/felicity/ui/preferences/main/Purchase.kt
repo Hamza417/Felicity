@@ -10,11 +10,10 @@ import androidx.fragment.app.viewModels
 import app.simple.felicity.R
 import app.simple.felicity.databinding.FragmentPurchaseBinding
 import app.simple.felicity.databinding.HeaderPreferencesGenericBinding
-import app.simple.felicity.extensions.fragments.PreferenceFragment
+import app.simple.felicity.extensions.fragments.BasePreferenceFragment
 import app.simple.felicity.preferences.TrialPreferences
 import app.simple.felicity.shared.utils.ViewUtils.gone
 import app.simple.felicity.viewmodels.PurchaseViewModel
-import dagger.hilt.android.AndroidEntryPoint
 
 /**
  * Purchase screen for the Play Store flavor of Felicity.
@@ -27,8 +26,7 @@ import dagger.hilt.android.AndroidEntryPoint
  *
  * @author Hamza417
  */
-@AndroidEntryPoint
-class Purchase : PreferenceFragment() {
+class Purchase : BasePreferenceFragment() {
 
     private var _binding: FragmentPurchaseBinding? = null
     private val purchaseBinding get() = _binding!!
