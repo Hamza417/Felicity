@@ -1,44 +1,33 @@
-<p>Felicity Music Player is a high-performance, feature-rich audio player designed for audiophiles and music enthusiasts. With a custom-built audio engine and a sleek, dynamic user interface, Felicity delivers an immersive listening experience while maintaining low CPU usage and high efficiency. Whether you're looking for advanced audio processing capabilities or a visually stunning interface, Felicity Music Player has you covered.</p>
+<b>Felicity Music Player</b> is a fast, offline music player, MP3 player, and hi-res audio player built around a custom DSP engine, delivering lossless FLAC and DSD playback, a full Parametric Equalizer, and a custom-crafted interface with minimal battery drain.
 
-<h2>Features</h2>
+Hear your local music library the way it was meant to sound. Whether you are fine-tuning your favorite headphones, exploring audiophile Hi-Fi albums in a dedicated FLAC player, or vibing to real-time Milkdrop visuals, Felicity brings pro-grade sound control to an effortless everyday MP3 player.
 
-<h3>Custom Audio Engine</h3>
-<ul>
-    <li><b>Dual Decoder</b> utilizing both hardware and software decoding through FFmpeg.</li>
-    <li><b>Custom DSP:</b> The entire audio processing chain (EQ, Bass, Reverb) is written in C++ via JNI. It utilizes ARM NEON SIMD auto-vectorization to process audio arrays with absolute minimum CPU overhead.
-        <ul>
-            <li>Supports bass, treble and more.</li>
-            <li>Native downmixing support to pass multichannel audio to stereo output.</li>
-        </ul>
-    </li>
-    <li><b>Advanced Effects:</b> Integrated spatial effects including stereo widening and tape saturation for an analog feel.</li>
-    <li><b>10-band Equalizer:</b> A powerful equalizer with 10 adjustable frequency bands up to +/-15 dB with dedicated PreAmp support.</li>
-    <li><b>Gapless Playback:</b> Seamless transition between tracks without any gaps or interruptions.</li>
-    <li><b>High-Resolution Audio Support:</b> Support for high-resolution audio formats such as FLAC, ALAC, and DSD for audiophile-grade sound quality.</li>
-    <li><b>Multi-Channel Audio Support:</b> Support for multichannel audio formats like 5.1 and 7.1 surround sound for an immersive listening experience.</li>
-    <li><b>Milkdrop Visualizer:</b> Twin buffer enabled Milkdrop visualizer support powered by a native DSP, rendering on GL surface at native fps in real-time.</li>
-</ul>
+<b>PRO-GRADE DSP AUDIO ENGINE & EQUALIZER</b>
+• <b>Parametric EQ & 10-Band Graphic Equalizer:</b> Dial in exact frequencies with full Parametric EQ or a 10-band graphic EQ (±15 dB) and dedicated PreAmp.
+• <b>Built-In Headphone Profiles:</b> Instantly tune your audio for your headphones without needing a separate equalizer app.
+• <b>Reverb, Bass & Analog Effects:</b> Shape your soundstage with bass boost, treble, reverb, stereo widening, and warm tape saturation.
+• <b>Crossfade & True Gapless Playback:</b> Blend songs smoothly with crossfade or enjoy zero-gap transitions on live albums and DJ mixes.
+• <b>Hi-Res, Lossless & Everyday Formats:</b> Dual hardware and software decoding powers a versatile audio player supporting MP3, FLAC, ALAC, WAV, AIFF, OGG, Opus, M4A, and DSD cleanly.
+• <b>5.1 & 7.1 Surround Support:</b> Play multichannel surround tracks with clean automatic stereo downmixing.
+• <b>Ultra-Efficient Playback:</b> Native DSP audio processing keeps CPU and battery usage low even with full effects running.
 
-<h3>User Interface</h3>
-<ul>
-    <li><b>Fully custom-built and highly optimized</b> interface inspired by Inure App Manager.</li>
-    <li><b>Dynamic Theming:</b> The app's theme dynamically adapts to the album art of the currently playing track, creating a visually cohesive and immersive experience.</li>
-    <li><b>Custom Animations:</b> Smooth and visually appealing animations throughout the app, enhancing the user experience and making interactions more engaging.</li>
-    <li><b>Themes:</b> Multiple themes including light, dark, AMOLED black, Material You and others.</li>
-    <li><b>Core:</b> Predictive back, edge to edge and adapted to all modern Android UI features.</li>
-    <li><b>Embedded Lyrics:</b> Reliable, on-the-fly LRC extraction and support for online downloading from LrcLib.</li>
-    <li><b>Dual Fast Scroll:</b> Simultaneous support for both slide to scroll and jump to letter fast scroll.</li>
-    <li><b>Realtime Audio Visualizer:</b> A lock-free, zero-allocation visualizer rendering on the Canvas at native fps, powered by a native PFFFT implementation.</li>
-</ul>
+<b>VISUALIZERS & SYNCED LYRICS</b>
+• <b>Milkdrop Visualizer:</b> Iconic, full-screen Milkdrop presets reacting live to your music at your screen's full refresh rate.
+• <b>Real-Time Spectrum Visualizer:</b> Clean, zero-lag waveform and frequency visuals built for buttery motion on every track.
+• <b>Embedded & Synced Lyrics:</b> Reads embedded LRC lyrics instantly and fetches synced lyrics via LrcLib.
 
-<h3>Library Management</h3>
-<ul>
-    <li><b>Realtime Library Updates:</b> The app automatically detects and updates the music library in real-time as new tracks are added or removed from the device adapted from Peristyle app.</li>
-    <li><b>All Storage Support:</b> Full support for both internal and external storages including SD cards and USB drives.</li>
-    <li><b>Auto Scanning:</b> The app automatically scans for new music files and updates the library without requiring manual refreshes.</li>
-</ul>
+<b>CRAFTED INTERFACE & THEMING</b>
+• <b>Dynamic Album Art Colors:</b> The entire interface adapts to the palette of whatever you are playing.
+• <b>Themes for Any Mood:</b> Switch between Light, Dark, true AMOLED Black, Material You, and more.
+• <b>Fluid Modern Android Design:</b> Fully custom-built UI with silky animations, edge-to-edge layouts, and predictive back gestures.
+• <b>Dual Fast Scroll:</b> Glide through massive music libraries with simultaneous slide-to-scroll and instant jump-to-letter navigation.
+• <b>Optional Ambient Weather Effects:</b> Subtle, opt-in visual overlays that match the atmosphere outside.
 
-<h3>Smart Core</h3>
-<ul>
-    <li><b>True Randomized Shuffle:</b> Choose between Miller and Fisher-Yates shuffle algorithms.</li>
-</ul>
+<b>EFFORTLESS OFFLINE LIBRARY & PLAYLISTS</b>
+• <b>True Shuffle, Zero Repeats:</b> Pick between Miller and Fisher-Yates shuffle modes for genuinely unpredictable playlists.
+• <b>Real-Time Auto Scanning:</b> Newly added or removed songs appear automatically—no manual library refreshes needed.
+• <b>All Storage Supported:</b> Play your local audio collection directly from internal storage, SD cards, and external USB drives.
+
+<b>From the Same Developer:</b> Built by the creator of <b>Inure</b> and <b>Peristyle</b>.
+
+<b>Please Note:</b> Felicity is strictly a local offline music player for audio files already stored on your device. It requires no accounts, subscriptions, or internet access to play your collection.
