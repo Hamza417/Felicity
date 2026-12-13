@@ -28,6 +28,6 @@ Hear your local music library the way it was meant to sound. Whether you are fin
 • <b>Real-Time Auto Scanning:</b> Newly added or removed songs appear automatically—no manual library refreshes needed.
 • <b>All Storage Supported:</b> Play your local audio collection directly from internal storage, SD cards, and external USB drives.
 
-<b>From the Same Developer:</b> Built by the creator of <b>Inure</b> and <b>Peristyle</b>.
+<b>From the Same Developer:</b> Built by the creator of <b>Inure App Manager</b> and <b>Peristyle</b>.
 
 <b>Please Note:</b> Felicity is strictly a local offline music player for audio files already stored on your device. It requires no accounts, subscriptions, or internet access to play your collection.
