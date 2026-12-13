@@ -1,1 +1,1 @@
-Advance audiophile grade offline music player.
+Lossless FLAC & MP3 audio with Parametric EQ, Milkdrop visuals, and lyrics.
