@@ -3,6 +3,7 @@
 package app.simple.felicity.decorations.toggles
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -22,7 +23,9 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import androidx.annotation.ColorInt
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.graphics.withClip
 import app.simple.felicity.decorations.typeface.TypeFace
+import app.simple.felicity.preferences.AccessibilityPreferences
 import app.simple.felicity.preferences.AppearancePreferences
 import app.simple.felicity.theme.interfaces.ThemeChangedListener
 import app.simple.felicity.theme.managers.ThemeManager
@@ -60,6 +63,15 @@ class FelicityButtonGroup @JvmOverloads constructor(
      * Increase for a more inset appearance.
      */
     var highlightMargin: Float = dp(3f)
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /**
+     * Whether to draw vertical divider lines between buttons. Defaults to false.
+     */
+    var showDividers: Boolean = false
         set(value) {
             field = value
             invalidate()
@@ -175,6 +187,8 @@ class FelicityButtonGroup @JvmOverloads constructor(
         applyThemeColors()
         isClickable = true
         isFocusable = true
+
+        showDividers = AccessibilityPreferences.isDividerEnabled()
     }
 
     // -------------------------------------------------------------------------
@@ -277,49 +291,49 @@ class FelicityButtonGroup @JvmOverloads constructor(
         val cellWidth = outerRect.width() / count
 
         // Clip all interior drawing to the rounded outer rectangle.
-        canvas.save()
-        canvas.clipPath(clipPath)
+        canvas.withClip(clipPath) {
+            // Draw the sliding highlight path.
+            buildHighlightPath(
+                    animHighlightLeft,
+                    outerRect.top + highlightMargin,
+                    animHighlightRight,
+                    outerRect.bottom - highlightMargin,
+            )
+            drawPath(highlightPath, highlightPaint)
 
-        // 1. Draw the sliding highlight path.
-        buildHighlightPath(
-                animHighlightLeft,
-                outerRect.top + highlightMargin,
-                animHighlightRight,
-                outerRect.bottom - highlightMargin,
-        )
-        canvas.drawPath(highlightPath, highlightPaint)
-
-        // 2. Draw dividers between cells.
-        dividerPaint.color = outlineColor
-        for (i in 1 until count) {
-            val x = outerRect.left + i * cellWidth
-            canvas.drawLine(x, outerRect.top, x, outerRect.bottom, dividerPaint)
-        }
-
-        // 3. Draw icons and/or text for each button cell.
-        for (i in 0 until count) {
-            val cellLeft = outerRect.left + i * cellWidth
-            val cellRight = cellLeft + cellWidth
-            val cx = (cellLeft + cellRight) / 2f
-            val cy = (outerRect.top + outerRect.bottom) / 2f
-            val contentColor = contentColorForCell(i)
-
-            val drawable = drawables.getOrNull(i)
-            val item = buttons.getOrNull(i) ?: continue
-
-            when {
-                drawable != null && item.textResId != null ->
-                    drawIconAndText(canvas, drawable, item.textResId, cx, cy, contentColor)
-                drawable != null ->
-                    drawIcon(canvas, drawable, cx, cy, contentColor)
-                item.textResId != null ->
-                    drawText(canvas, item.textResId, cx, cy, contentColor)
+            // Draw dividers between cells.
+            if (showDividers) {
+                dividerPaint.color = outlineColor
+                for (i in 1 until count) {
+                    val x = outerRect.left + i * cellWidth
+                    drawLine(x, outerRect.top, x, outerRect.bottom, dividerPaint)
+                }
             }
+
+            // Draw icons and/or text for each button cell.
+            for (i in 0 until count) {
+                val cellLeft = outerRect.left + i * cellWidth
+                val cellRight = cellLeft + cellWidth
+                val cx = (cellLeft + cellRight) / 2f
+                val cy = (outerRect.top + outerRect.bottom) / 2f
+                val contentColor = contentColorForCell(i)
+
+                val drawable = drawables.getOrNull(i)
+                val item = buttons.getOrNull(i) ?: continue
+
+                when {
+                    drawable != null && item.textResId != null ->
+                        drawIconAndText(this, drawable, item.textResId, cx, cy, contentColor)
+                    drawable != null ->
+                        drawIcon(this, drawable, cx, cy, contentColor)
+                    item.textResId != null ->
+                        drawText(this, item.textResId, cx, cy, contentColor)
+                }
+            }
+
         }
 
-        canvas.restore()
-
-        // 4. Draw the outer container border on top of everything.
+        // Draw the outer container border on top of everything.
         outlinePaint.color = outlineColor
         canvas.drawRoundRect(outerRect, containerCornerRadius, containerCornerRadius, outlinePaint)
     }
@@ -406,6 +420,7 @@ class FelicityButtonGroup @JvmOverloads constructor(
     // Touch handling
     // -------------------------------------------------------------------------
 
+    @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isEnabled || buttons.isEmpty()) return false
         if (event.action == MotionEvent.ACTION_UP) {
