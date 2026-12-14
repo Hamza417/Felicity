@@ -17,7 +17,8 @@
         <app.simple.felicity.decorations.pager.FelicityPager
             android:id="@+id/pager"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            app:slideDirection="vertical" />
 
         <app.simple.felicity.decorations.views.FelicityVisualizer
             android:id="@+id/visualizer"
@@ -35,10 +36,6 @@
             android:layout_height="wrap_content" />
 
     </FrameLayout>
-
-    <app.simple.felicity.decorations.theme.ThemeDivider
-        android:layout_width="1px"
-        android:layout_height="match_parent" />
 
     <LinearLayout
         android:id="@+id/strip_container"

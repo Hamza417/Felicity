@@ -901,13 +901,6 @@ class FelicityPager @JvmOverloads constructor(
             getChildAt(i).layout(leftOffset, topOffset, leftOffset + cardW, topOffset + cardH)
         }
         if (w > 0) {
-            if (changed) {
-                // Re-anchor scroll so the current page stays centred after a size change.
-                // In infinite mode the active pages must be recycled first so their virtual
-                // keys are re-issued around the new anchor.
-                if (canInfiniteScroll()) recycleAllPages()
-                scrollPx = currentPage.coerceAtLeast(0) * pageStepPx()
-            }
             ensurePages()
             applyTranslations()
         }
@@ -915,6 +908,17 @@ class FelicityPager @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        val oldStep = if (pagerMode == PagerMode.CAROUSEL) {
+            val oldCardSize = resolvedCarouselCardSize(oldw, oldh)
+            oldCardSize + carouselPageSpacingPx
+        } else {
+            if (slideDirection == SlideDirection.HORIZONTAL) oldw.toFloat() else oldh.toFloat()
+        }
+        val newStep = pageStepPx()
+        if (oldStep > 0f && newStep > 0f && oldStep != newStep) {
+            scrollPx *= (newStep / oldStep)
+            applyTranslations()
+        }
         updateFadeShader()
     }
 
