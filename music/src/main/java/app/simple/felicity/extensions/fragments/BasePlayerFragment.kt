@@ -574,7 +574,7 @@ abstract class BasePlayerFragment : MediaFragment() {
 
     private fun openMenu() {
         when (UserInterfacePreferences.getPlayerInterface()) {
-            UserInterfacePreferences.PLAYER_INTERFACE_DEFAULT,
+            UserInterfacePreferences.PLAYER_INTERFACE_SIMPLE,
             UserInterfacePreferences.PLAYER_INTERFACE_CAROUSEL -> {
                 openSongsMenu(
                         audios = MediaPlaybackManager.getSongs(),
