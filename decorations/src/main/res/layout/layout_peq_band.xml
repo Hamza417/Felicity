@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="wrap_content"
+    android:layout_height="match_parent"
+    android:padding="@dimen/padding_10"
+    android:orientation="horizontal">
+
+    <app.simple.felicity.decorations.seekbars.FelicitySeekbar
+        android:id="@+id/peq_gain_slider"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        app:felicityUseVerticalMode="true" />
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:gravity="end"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <app.simple.felicity.decorations.highlight.HighlightImageButton
+                android:id="@+id/peq_edit_button"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_edit_16dp"
+                android:layout_marginEnd="@dimen/padding_10"
+                app:highlightMode="both" />
+
+            <app.simple.felicity.decorations.highlight.HighlightImageButton
+                android:id="@+id/peq_delete_button"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_delete_16dp"
+                app:highlightMode="both" />
+
+        </LinearLayout>
+
+        <Space
+            android:layout_width="wrap_content"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <app.simple.felicity.decorations.knobs.FelicityKnobView
+            android:id="@+id/q_knob"
+            android:layout_width="@dimen/balance_knob_dimension"
+            android:layout_height="@dimen/balance_knob_dimension" />
+
+        <Space
+            android:layout_width="wrap_content"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <app.simple.felicity.decorations.knobs.FelicityKnobView
+            android:id="@+id/frequency_knob"
+            android:layout_width="@dimen/balance_knob_dimension"
+            android:layout_height="@dimen/balance_knob_dimension" />
+
+        <Space
+            android:layout_width="wrap_content"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+    </LinearLayout>
+
+</LinearLayout>

@@ -764,6 +764,7 @@ class FelicityKnobView @JvmOverloads constructor(
     private fun handleTouch(event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
                 rotationAnimator?.cancel()
                 rotationAnimator = null
                 knobDrawable.onPressedStateChanged(true, 300)
@@ -847,9 +848,9 @@ class FelicityKnobView @JvmOverloads constructor(
      * and positive values clockwise. Returns a value in -180..180.
      */
     private fun calculateAngle(x: Float, y: Float): Float {
-        val px = (x / width.toFloat()) - 0.5
-        val py = (1.0 - y / height.toFloat()) - 0.5
-        var angle = (-Math.toDegrees(atan2(py, px))).toFloat() + 90f
+        val dx = x - cx
+        val dy = cy - y // Y goes down on screen, so invert
+        var angle = (-Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))).toFloat() + 90f
         if (angle > 180f) angle -= 360f
         return angle
     }
