@@ -4,6 +4,8 @@
     android:id="@+id/band_container"
     android:layout_width="wrap_content"
     android:layout_height="match_parent"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:padding="@dimen/padding_10">
 
     <app.simple.felicity.decorations.seekbars.FelicitySeekbar

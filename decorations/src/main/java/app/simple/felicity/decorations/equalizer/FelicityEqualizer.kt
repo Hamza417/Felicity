@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -34,6 +35,7 @@ import app.simple.felicity.decorations.drawables.ThumbPillDrawable
 import app.simple.felicity.decorations.equalizer.FelicityEqualizer.Companion.NO_ACTIVE_BAND
 import app.simple.felicity.decorations.knobs.FelicityKnobListener
 import app.simple.felicity.decorations.knobs.FelicityKnobView
+import app.simple.felicity.decorations.knobs.KnobMode
 import app.simple.felicity.decorations.ripple.DynamicRippleTextView
 import app.simple.felicity.decorations.ripple.FelicityRippleDrawable
 import app.simple.felicity.decorations.seekbars.FelicitySeekbar
@@ -493,6 +495,10 @@ class FelicityEqualizer @JvmOverloads constructor(
 
     private val bezierPath = Path()
     private val bezierFillPath = Path()
+    private val bezierPtsX = FloatArray(BAND_COUNT)
+    private val bezierPtsY = FloatArray(BAND_COUNT)
+    private val bezierFillMatrix = Matrix()
+    private var bezierGradient: LinearGradient? = null
     private val pressRingRect = RectF()
 
     /** Background arc track drawn behind each PEQ knob's progress arc. */
@@ -717,9 +723,18 @@ class FelicityEqualizer @JvmOverloads constructor(
 
             bezierPaint.setShadowLayer(10f * d, 0f, 0f, glowColor)
             trackProgressPaint.setShadowLayer(8f * d, 0f, 0f, progressGlowColor)
+
+            bezierGradient = LinearGradient(0f, 0f, 0f, 1f, Color.argb(52, r, g, b), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            bezierFillPaint.shader = bezierGradient
         } else {
             bezierPaint.clearShadowLayer()
             trackProgressPaint.clearShadowLayer()
+
+            val r = Color.red(bezierColor)
+            val g = Color.green(bezierColor)
+            val b = Color.blue(bezierColor)
+            bezierGradient = LinearGradient(0f, 0f, 0f, 1f, Color.argb(52, r, g, b), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            bezierFillPaint.shader = bezierGradient
         }
     }
 
@@ -909,12 +924,20 @@ class FelicityEqualizer @JvmOverloads constructor(
             }
 
             val qKnob = view.findViewById<FelicityKnobView>(R.id.q_knob)
+            qKnob.knobMode = KnobMode.FIXED
+            qKnob.majorTickCount = 12
+            qKnob.minorTicksPerInterval = 3
+
             val qTarget = qToNormalized(band.q) * 100f
             if (abs((qKnob?.getKnobPosition() ?: 0f) - qTarget) > 0.01f) {
                 qKnob?.setKnobPosition(qTarget, animate = false)
             }
 
             val freqKnob = view.findViewById<FelicityKnobView>(R.id.frequency_knob)
+            freqKnob.knobMode = KnobMode.FIXED
+            freqKnob.majorTickCount = 20
+            freqKnob.minorTicksPerInterval = 5
+
             val freqTarget = freqToNormalized(band.frequencyHz) * 100f
             if (abs((freqKnob?.getKnobPosition() ?: 0f) - freqTarget) > 0.01f) {
                 freqKnob?.setKnobPosition(freqTarget, animate = false)
@@ -954,7 +977,13 @@ class FelicityEqualizer @JvmOverloads constructor(
             peqContainerLayout.addView(view)
 
             val gainSlider = view.findViewById<FelicitySeekbar>(R.id.peq_gain_slider)
+            gainSlider.setProgressColor(bandColor)
+            gainSlider.setLabelBackgroundColor(bandColor)
+            gainSlider.setLabelTextColor(Color.WHITE)
+            gainSlider.setLabelHighlightColor(Color.WHITE)
+            gainSlider.dualMode = true
             gainSlider.setProgress(((band.gain - MIN_DB) / (MAX_DB - MIN_DB) * 100f).coerceIn(0f, 100f))
+            gainSlider.setLeftLabelProvider { _, _, _ -> formatGain(band.gain) }
             gainSlider.setOnSeekChangeListener(object : FelicitySeekbar.OnSeekChangeListener {
                 override fun onProgressChanged(seekbar: FelicitySeekbar, progress: Float, fromUser: Boolean) {
                     if (fromUser) {
@@ -1107,6 +1136,11 @@ class FelicityEqualizer @JvmOverloads constructor(
         val visibleLeft = -columnWidth
         val visibleRight = width.toFloat() + columnWidth
 
+        for (i in 0 until BAND_COUNT) {
+            bezierPtsX[i] = bandCenterX(i)
+            bezierPtsY[i] = gainToThumbY(displayGains[i])
+        }
+
         drawPreampBackground(canvas)
         drawCenterLine(canvas)
         drawBezierFill(canvas)
@@ -1229,19 +1263,23 @@ class FelicityEqualizer @JvmOverloads constructor(
      */
     private fun drawBezierCurve(canvas: Canvas) {
         bezierPath.reset()
-        val pts = Array(BAND_COUNT) { i -> Pair(bandCenterX(i), gainToThumbY(displayGains[i])) }
 
-        bezierPath.moveTo(pts[0].first, pts[0].second)
+        bezierPath.moveTo(bezierPtsX[0], bezierPtsY[0])
         for (i in 0 until BAND_COUNT - 1) {
-            val p0 = if (i > 0) pts[i - 1] else pts[i]
-            val p1 = pts[i]
-            val p2 = pts[i + 1]
-            val p3 = if (i < BAND_COUNT - 2) pts[i + 2] else pts[i + 1]
-            val cp1x = p1.first + (p2.first - p0.first) / 6f
-            val cp1y = p1.second + (p2.second - p0.second) / 6f
-            val cp2x = p2.first - (p3.first - p1.first) / 6f
-            val cp2y = p2.second - (p3.second - p1.second) / 6f
-            bezierPath.cubicTo(cp1x, cp1y, cp2x, cp2y, p2.first, p2.second)
+            val p0x = if (i > 0) bezierPtsX[i - 1] else bezierPtsX[i]
+            val p0y = if (i > 0) bezierPtsY[i - 1] else bezierPtsY[i]
+            val p1x = bezierPtsX[i]
+            val p1y = bezierPtsY[i]
+            val p2x = bezierPtsX[i + 1]
+            val p2y = bezierPtsY[i + 1]
+            val p3x = if (i < BAND_COUNT - 2) bezierPtsX[i + 2] else bezierPtsX[i + 1]
+            val p3y = if (i < BAND_COUNT - 2) bezierPtsY[i + 2] else bezierPtsY[i + 1]
+
+            val cp1x = p1x + (p2x - p0x) / 6f
+            val cp1y = p1y + (p2y - p0y) / 6f
+            val cp2x = p2x - (p3x - p1x) / 6f
+            val cp2y = p2y - (p3y - p1y) / 6f
+            bezierPath.cubicTo(cp1x, cp1y, cp2x, cp2y, p2x, p2y)
         }
 
         canvas.drawPath(bezierPath, bezierPaint)
@@ -1260,42 +1298,43 @@ class FelicityEqualizer @JvmOverloads constructor(
     private fun drawBezierFill(canvas: Canvas) {
         bezierFillPath.reset()
 
-        val pts = Array(BAND_COUNT) { i -> Pair(bandCenterX(i), gainToThumbY(displayGains[i])) }
-
         // Trace the same Catmull-Rom spline as drawBezierCurve.
-        bezierFillPath.moveTo(pts[0].first, pts[0].second)
+        bezierFillPath.moveTo(bezierPtsX[0], bezierPtsY[0])
         for (i in 0 until BAND_COUNT - 1) {
-            val p0 = if (i > 0) pts[i - 1] else pts[i]
-            val p1 = pts[i]
-            val p2 = pts[i + 1]
-            val p3 = if (i < BAND_COUNT - 2) pts[i + 2] else pts[i + 1]
-            val cp1x = p1.first + (p2.first - p0.first) / 6f
-            val cp1y = p1.second + (p2.second - p0.second) / 6f
-            val cp2x = p2.first - (p3.first - p1.first) / 6f
-            val cp2y = p2.second - (p3.second - p1.second) / 6f
-            bezierFillPath.cubicTo(cp1x, cp1y, cp2x, cp2y, p2.first, p2.second)
+            val p0x = if (i > 0) bezierPtsX[i - 1] else bezierPtsX[i]
+            val p0y = if (i > 0) bezierPtsY[i - 1] else bezierPtsY[i]
+            val p1x = bezierPtsX[i]
+            val p1y = bezierPtsY[i]
+            val p2x = bezierPtsX[i + 1]
+            val p2y = bezierPtsY[i + 1]
+            val p3x = if (i < BAND_COUNT - 2) bezierPtsX[i + 2] else bezierPtsX[i + 1]
+            val p3y = if (i < BAND_COUNT - 2) bezierPtsY[i + 2] else bezierPtsY[i + 1]
+
+            val cp1x = p1x + (p2x - p0x) / 6f
+            val cp1y = p1y + (p2y - p0y) / 6f
+            val cp2x = p2x - (p3x - p1x) / 6f
+            val cp2y = p2y - (p3y - p1y) / 6f
+            bezierFillPath.cubicTo(cp1x, cp1y, cp2x, cp2y, p2x, p2y)
         }
 
         // Close the path straight down to trackBottom, across, and back up to the start,
         // so the filled area sits entirely below the spline line.
-        bezierFillPath.lineTo(pts.last().first, trackBottom)
-        bezierFillPath.lineTo(pts.first().first, trackBottom)
+        bezierFillPath.lineTo(bezierPtsX.last(), trackBottom)
+        bezierFillPath.lineTo(bezierPtsX.first(), trackBottom)
         bezierFillPath.close()
 
         // Gradient runs from the topmost (smallest Y) visible curve point to trackBottom.
         // This makes the fill feel anchored to wherever the curve sits at any given moment.
-        val topY = pts.minOf { it.second }
-        val r = Color.red(bezierColor)
-        val g = Color.green(bezierColor)
-        val b = Color.blue(bezierColor)
+        var topY = bezierPtsY[0]
+        for (i in 1 until BAND_COUNT) {
+            if (bezierPtsY[i] < topY) topY = bezierPtsY[i]
+        }
 
-        bezierFillPaint.shader = LinearGradient(
-                0f, topY,
-                0f, trackBottom,
-                Color.argb(52, r, g, b),
-                Color.TRANSPARENT,
-                Shader.TileMode.CLAMP
-        )
+        if (topY < trackBottom) {
+            bezierFillMatrix.setScale(1f, trackBottom - topY)
+            bezierFillMatrix.postTranslate(0f, topY)
+            bezierGradient?.setLocalMatrix(bezierFillMatrix)
+        }
 
         canvas.drawPath(bezierFillPath, bezierFillPaint)
     }
