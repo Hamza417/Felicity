@@ -523,15 +523,40 @@ class FelicityAudioSink(
         private var startSystemTimeUs = 0L
         private var accumulatedPlayedUs = 0L
         private var isClockRunning = false
+        private var lastStreamStartAttemptNs = -1L
+
+        /** Set by [muteImmediately] so a concurrent [handleBuffer] can't restart the stream. */
+        @Volatile
+        private var immediateMuteRequested = false
 
         override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {}
 
         override fun hasPendingData(): Boolean = !isFirstBuffer
 
+        /**
+         * ExoPlayer can call [AudioSink.play] before [configure] has swapped this sink in
+         * (cold start), so the play() never reaches us and the isochronous stream would stay
+         * down. Start it lazily here; attempts are rate-limited in case the DAC refuses.
+         *
+         * @return true when the stream is running.
+         */
+        private fun ensureStreamRunning(): Boolean {
+            if (driver.getFreeSamples() >= 0) return true
+
+            val nowNs = System.nanoTime()
+            if (lastStreamStartAttemptNs >= 0 && nowNs - lastStreamStartAttemptNs < STREAM_RESTART_BACKOFF_NS) {
+                return false
+            }
+            lastStreamStartAttemptNs = nowNs
+            driver.startStream()
+            return driver.getFreeSamples() >= 0
+        }
+
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-            // If paused, only accept the very first buffer to establish the base presentation time.
+            // If paused (or an immediate mute is pending the real pause() call), only accept the
+            // very first buffer to establish the base presentation time.
             // Reject everything else so ExoPlayer stops decoding and feeding the void.
-            if (isPaused && !isFirstBuffer) {
+            if ((isPaused || immediateMuteRequested) && !isFirstBuffer) {
                 return false
             }
 
@@ -546,6 +571,12 @@ class FelicityAudioSink(
                 }
 
                 audioSinkListener?.onPositionAdvancing(System.currentTimeMillis() + 50)
+            }
+
+            // While playing, never accept audio without a live stream: it would be dropped and
+            // ExoPlayer would race through the track.
+            if (!isPaused && !immediateMuteRequested && !ensureStreamRunning()) {
+                return false
             }
 
             val snapshot = buffer.slice().order(buffer.order())
@@ -587,6 +618,7 @@ class FelicityAudioSink(
                 buffer.position(buffer.position() + sampleCount * bytesPerSample)
                 return false
             }
+
             buffer.position(buffer.limit())
             return true
         }
@@ -626,8 +658,10 @@ class FelicityAudioSink(
         }
 
         override fun play() {
-            rebaseOnStreamRestart()
-            driver.startStream()
+            immediateMuteRequested = false
+            // Restarting a live stream would throw away the audio already queued, so only
+            // start it when it is actually down (e.g. after a pause).
+            if (driver.getFreeSamples() < 0) driver.startStream()
             startClock()
         }
 
@@ -678,6 +712,7 @@ class FelicityAudioSink(
             // The USB isochronous pipeline does not use a blocking native write on the
             // playback thread the way AAudio/Oboe do, so it is not affected by the same
             // backlog-drain delay. Stopping here just gives it the same fast response.
+            immediateMuteRequested = true
             rebaseOnStreamRestart()
             driver.stopStream()
         }
@@ -1288,6 +1323,9 @@ class FelicityAudioSink(
 
         /** Approximate depth of the in-flight URB pipeline that still has to play out. */
         private const val USB_PIPELINE_LATENCY_MS = 100L
+
+        /** Minimum gap between attempts to (re)start the USB stream from handleBuffer. */
+        private const val STREAM_RESTART_BACKOFF_NS = 500_000_000L
 
         /**
          * Whether the AAudio route is currently open and streaming.
