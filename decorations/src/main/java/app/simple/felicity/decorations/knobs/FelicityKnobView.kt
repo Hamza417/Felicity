@@ -37,6 +37,10 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
+enum class KnobMode {
+    PROGRESS, FIXED
+}
+
 // Default idle color used for arc / tick paints before any theme is applied.
 private const val DEFAULT_ARC_IDLE_COLOR = 0x7A464646
 
@@ -341,6 +345,24 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var snapThreshold: Float = 16f
 
+    /** Mode for the knob: progress (animated division lines) or fixed (static major/minor ticks). */
+    var knobMode: KnobMode = KnobMode.PROGRESS
+        set(value) {
+            field = value; recalcGeometry()
+        }
+
+    /** Number of major ticks drawn when in FIXED mode. */
+    var majorTickCount: Int = 11
+        set(value) {
+            field = value; recalcGeometry()
+        }
+
+    /** Number of minor ticks between each major tick in FIXED mode. */
+    var minorTicksPerInterval: Int = 4
+        set(value) {
+            field = value; recalcGeometry()
+        }
+
     /** Paint for the center-snap tick mark. */
     private val centerTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -590,57 +612,89 @@ class FelicityKnobView @JvmOverloads constructor(
         val duration = divisionLineDuration.toFloat()
         var progressedCount = 0
 
-        for (i in 0 until n) {
-            val target = divisionTargets[i]
-            var scale = divisionScales[i]
+        if (knobMode == KnobMode.FIXED) {
+            val totalTicks = (majorTickCount - 1) * (minorTicksPerInterval + 1) + 1
+            val knobCanvasAngle = ARC_START_ANGLE + ((knobRotation - START) / (END - START)) * ARC_SWEEP
+            val highlightThreshold = 30f // degrees
+            val baseFixedColor = ColorUtils.setAlphaComponent(labelColor, 80)
+            
+            for (i in 0 until totalTicks) {
+                val fraction = if (totalTicks > 1) i.toFloat() / (totalTicks - 1).toFloat() else 0f
+                val angleDeg = ARC_START_ANGLE + fraction * ARC_SWEEP
+                val rad = Math.toRadians(angleDeg.toDouble())
+                val cosA = cos(rad).toFloat()
+                val sinA = sin(rad).toFloat()
 
-            if (scale != target) {
-                val elapsed = now - divisionStartTimes[i]
-                if (elapsed >= duration) {
-                    scale = target
-                    divisionScales[i] = scale
-                } else {
-                    val fraction = elapsed / duration
-                    val interpolated = lineInterpolator.getInterpolation(fraction)
-                    scale = divisionStartScales[i] + (target - divisionStartScales[i]) * interpolated
-                    divisionScales[i] = scale
-                    needsInvalidate = true
-                }
-            }
+                val isMajor = i % (minorTicksPerInterval + 1) == 0
+                val lineLen = if (isMajor) divProgressLengthPx else divIdleLengthPx
 
-            val lineAngle = divisionAngles[i]
-            val lineLen = divIdleLengthPx + (divProgressLengthPx - divIdleLengthPx) * scale.coerceAtLeast(0.001f)
-            val halfLineAngleDeg = halfLineAngleDegCached
-
-            if (scale > 0.001f) {
-                // PROGRESSED — add to batched drawLines array.
                 val innerR = arcCentreRadiusPx - lineLen / 2f
                 val outerR = arcCentreRadiusPx + lineLen / 2f
-                val cosA = divisionCos[i]
-                val sinA = divisionSin[i]
-                progressedLinesCoordinates[progressedCount++] = cx + cosA * innerR
-                progressedLinesCoordinates[progressedCount++] = cy + sinA * innerR
-                progressedLinesCoordinates[progressedCount++] = cx + cosA * outerR
-                progressedLinesCoordinates[progressedCount++] = cy + sinA * outerR
-            } else {
-                // IDLE —> draw an arc segment in the gap leading up to this line position.
-                // The segment runs from the midpoint after the previous line to just before this one.
-                val prevMidAngle = if (i == 0) ARC_START_ANGLE
-                else (divisionAngles[i - 1] + lineAngle) / 2f
-                val segEnd = lineAngle - halfLineAngleDeg
-                val sweep = segEnd - prevMidAngle
-                if (sweep > 0f) {
-                    canvas.drawArc(arcOval, prevMidAngle, sweep, false, arcPaint)
-                }
+                
+                val distance = abs(angleDeg - knobCanvasAngle)
+                val highlightFraction = (1f - (distance / highlightThreshold)).coerceIn(0f, 1f)
+                
+                divisionAccentPaint.color = ColorUtils.blendARGB(baseFixedColor, accentColor, highlightFraction)
 
-                // Also draw the segment from this line to the midpoint toward the next line,
-                // only if the next line is also idle, otherwise the next iteration handles it.
-                val nextMidAngle = if (i == n - 1) ARC_START_ANGLE + ARC_SWEEP
-                else (lineAngle + divisionAngles[i + 1]) / 2f
-                val seg2Start = lineAngle + halfLineAngleDeg
-                val seg2Sweep = nextMidAngle - seg2Start
-                if (seg2Sweep > 0f && (i == n - 1 || divisionScales[i + 1] <= 0.001f)) {
-                    canvas.drawArc(arcOval, seg2Start, seg2Sweep, false, arcPaint)
+                canvas.drawLine(
+                        cx + cosA * innerR, cy + sinA * innerR,
+                        cx + cosA * outerR, cy + sinA * outerR,
+                        divisionAccentPaint
+                )
+            }
+        } else {
+            for (i in 0 until n) {
+                val target = divisionTargets[i]
+                var scale = divisionScales[i]
+    
+                if (scale != target) {
+                    val elapsed = now - divisionStartTimes[i]
+                    if (elapsed >= duration) {
+                        scale = target
+                        divisionScales[i] = scale
+                    } else {
+                        val fraction = elapsed / duration
+                        val interpolated = lineInterpolator.getInterpolation(fraction)
+                        scale = divisionStartScales[i] + (target - divisionStartScales[i]) * interpolated
+                        divisionScales[i] = scale
+                        needsInvalidate = true
+                    }
+                }
+    
+                val lineAngle = divisionAngles[i]
+                val lineLen = divIdleLengthPx + (divProgressLengthPx - divIdleLengthPx) * scale.coerceAtLeast(0.001f)
+                val halfLineAngleDeg = halfLineAngleDegCached
+    
+                if (scale > 0.001f) {
+                    // PROGRESSED — add to batched drawLines array.
+                    val innerR = arcCentreRadiusPx - lineLen / 2f
+                    val outerR = arcCentreRadiusPx + lineLen / 2f
+                    val cosA = divisionCos[i]
+                    val sinA = divisionSin[i]
+                    progressedLinesCoordinates[progressedCount++] = cx + cosA * innerR
+                    progressedLinesCoordinates[progressedCount++] = cy + sinA * innerR
+                    progressedLinesCoordinates[progressedCount++] = cx + cosA * outerR
+                    progressedLinesCoordinates[progressedCount++] = cy + sinA * outerR
+                } else {
+                    // IDLE —> draw an arc segment in the gap leading up to this line position.
+                    // The segment runs from the midpoint after the previous line to just before this one.
+                    val prevMidAngle = if (i == 0) ARC_START_ANGLE
+                    else (divisionAngles[i - 1] + lineAngle) / 2f
+                    val segEnd = lineAngle - halfLineAngleDeg
+                    val sweep = segEnd - prevMidAngle
+                    if (sweep > 0f) {
+                        canvas.drawArc(arcOval, prevMidAngle, sweep, false, arcPaint)
+                    }
+    
+                    // Also draw the segment from this line to the midpoint toward the next line,
+                    // only if the next line is also idle, otherwise the next iteration handles it.
+                    val nextMidAngle = if (i == n - 1) ARC_START_ANGLE + ARC_SWEEP
+                    else (lineAngle + divisionAngles[i + 1]) / 2f
+                    val seg2Start = lineAngle + halfLineAngleDeg
+                    val seg2Sweep = nextMidAngle - seg2Start
+                    if (seg2Sweep > 0f && (i == n - 1 || divisionScales[i + 1] <= 0.001f)) {
+                        canvas.drawArc(arcOval, seg2Start, seg2Sweep, false, arcPaint)
+                    }
                 }
             }
         }
