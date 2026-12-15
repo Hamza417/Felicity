@@ -114,6 +114,12 @@ public:
      */
     int64_t getPlaybackPositionUs(int channelCount, int sampleRate) const;
 
+    /** Interleaved float samples the ring buffer can still accept right now. */
+    int freeSamples() const;
+
+    /** Interleaved float samples queued in the ring buffer, not yet sent over USB. */
+    int bufferedSamples() const;
+
     /**
      * Called from the libusb transfer callback — not for external use.
      * Refills and resubmits the transfer, or decrements the pending count if

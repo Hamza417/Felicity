@@ -541,4 +541,32 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetPlaybackPositionUs(
                     static_cast<int>(sampleRate)));
 }
 
+/**
+ * Returns how many interleaved float samples the ring buffer can accept right now,
+ * or -1 when the stream is not running. The Kotlin sink uses this for backpressure.
+ */
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetFreeSamples(
+        JNIEnv * /*env*/, jobject /*thiz*/) {
+
+    if (!g_iso_stream_ready.load(std::memory_order_acquire) || g_iso_stream == nullptr) {
+        return -1;
+    }
+    return g_iso_stream->freeSamples();
+}
+
+/**
+ * Returns how many interleaved float samples are queued in the ring buffer waiting
+ * to be sent over USB, or 0 when the stream is not running.
+ */
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetBufferedSamples(
+        JNIEnv * /*env*/, jobject /*thiz*/) {
+
+    if (!g_iso_stream_ready.load(std::memory_order_acquire) || g_iso_stream == nullptr) {
+        return 0;
+    }
+    return g_iso_stream->bufferedSamples();
+}
+
 } // extern "C"

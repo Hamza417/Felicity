@@ -115,6 +115,14 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetPlaybackPositionUs(
         JNIEnv *env, jobject thiz,
         jint channelCount, jint sampleRate);
 
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetFreeSamples(
+        JNIEnv *env, jobject thiz);
+
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetBufferedSamples(
+        JNIEnv *env, jobject thiz);
+
 #ifdef __cplusplus
 }
 #endif

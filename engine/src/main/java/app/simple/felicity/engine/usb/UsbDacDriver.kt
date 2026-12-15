@@ -352,6 +352,24 @@ class UsbDacDriver private constructor(private val context: Context) {
         return nativeGetPlaybackPositionUs(channelCount, sampleRate)
     }
 
+    /**
+     * Number of interleaved float samples the ring buffer can accept right now,
+     * or -1 when the isochronous stream is not running.
+     */
+    fun getFreeSamples(): Int {
+        if (connection == null) return -1
+        return nativeGetFreeSamples()
+    }
+
+    /**
+     * Number of interleaved float samples queued for USB transmission that have
+     * not yet left the ring buffer. 0 when the stream is not running.
+     */
+    fun getBufferedSamples(): Int {
+        if (connection == null) return 0
+        return nativeGetBufferedSamples()
+    }
+
     // JNI declarations — implemented in felicity_usb_dac.cpp
 
     /**
@@ -466,6 +484,10 @@ class UsbDacDriver private constructor(private val context: Context) {
 
     /** Returns the estimated playback position in microseconds from the ring buffer state. */
     private external fun nativeGetPlaybackPositionUs(channelCount: Int, sampleRate: Int): Long
+
+    private external fun nativeGetFreeSamples(): Int
+
+    private external fun nativeGetBufferedSamples(): Int
 
     /** Tells the native layer to stop the stream, release libusb, and exit. */
     private external fun nativeReleaseUsb()

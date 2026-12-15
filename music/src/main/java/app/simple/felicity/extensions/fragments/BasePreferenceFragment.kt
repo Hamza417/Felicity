@@ -1208,9 +1208,7 @@ abstract class BasePreferenceFragment : MediaFragment() {
         preferences.add(fallbackToSWToggle)
         preferences.add(outputHeader)
         preferences.add(sinkPopup)
-        if (BuildConfig.DEBUG) {
-            preferences.add(usbDacControl)
-        }
+        preferences.add(usbDacControl)
         preferences.add(hiresToggle)
         preferences.add(crossfadeHeader)
         preferences.add(crossfadeToggle)

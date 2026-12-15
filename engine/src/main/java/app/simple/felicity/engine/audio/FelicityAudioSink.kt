@@ -288,6 +288,11 @@ class FelicityAudioSink(
         override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
             if (isFirstBuffer) return Long.MIN_VALUE
 
+            val positionUs = stream.getPlaybackPositionUs(sourceEnded)
+            if (positionUs >= 0) {
+                return basePresentationTimeUs + positionUs
+            }
+
             val currentElapsedUs = if (isClockRunning) {
                 (System.nanoTime() / 1000L) - startSystemTimeUs
             } else 0L
@@ -442,6 +447,11 @@ class FelicityAudioSink(
         override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
             if (isFirstBuffer) return Long.MIN_VALUE
 
+            val positionUs = stream.getPlaybackPositionUs(sourceEnded)
+            if (positionUs >= 0) {
+                return basePresentationTimeUs + positionUs
+            }
+
             val currentElapsedUs = if (isClockRunning) {
                 (System.nanoTime() / 1000L) - startSystemTimeUs
             } else 0L
@@ -539,11 +549,43 @@ class FelicityAudioSink(
             }
 
             val snapshot = buffer.slice().order(buffer.order())
-            val sampleCount = snapshotToFloat(snapshot, currentEncoding)
+
+            // The USB ring buffer never blocks and silently drops what doesn't fit, so we must
+            // apply backpressure ourselves. Without this ExoPlayer decodes far faster than
+            // real-time and most of the song is discarded, which sounds (and looks) like the
+            // track racing forward.
+            val bytesPerSample = PcmUtils.bytesPerSample(currentEncoding)
+            val incomingSamples = snapshot.remaining() / bytesPerSample
+            val freeSamples = driver.getFreeSamples()
+            var samplesToPush = incomingSamples
+            if (freeSamples in 0 until incomingSamples) {
+                val alignedFree = freeSamples - (freeSamples % channelCount)
+                if (alignedFree < minOf(incomingSamples, MIN_PARTIAL_PUSH_SAMPLES)) {
+                    return false
+                }
+                samplesToPush = alignedFree
+            }
+
+            val sampleCount = snapshotToFloat(snapshot, currentEncoding).coerceAtMost(samplesToPush)
             if (sampleCount > 0) {
                 nativeDsp.processInPlace(floatScratchBuffer, sampleCount)
                 visualizer.feedFloat(floatScratchBuffer, sampleCount, channelCount)
+                
+                val gain = driver.softwareVolumeGain
+                if (gain < 1.0f) {
+                    for (i in 0 until sampleCount) {
+                        floatScratchBuffer[i] *= gain
+                    }
+                }
+                
                 driver.nativePushPcm(floatScratchBuffer, 0, sampleCount)
+            }
+
+            if (sampleCount < incomingSamples) {
+                // Only part of the buffer fit. Advance past what was pushed and let ExoPlayer
+                // retry the remainder once the USB pipeline has drained some room.
+                buffer.position(buffer.position() + sampleCount * bytesPerSample)
+                return false
             }
             buffer.position(buffer.limit())
             return true
@@ -567,6 +609,11 @@ class FelicityAudioSink(
         override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
             if (isFirstBuffer) return Long.MIN_VALUE
 
+            val positionUs = driver.getPlaybackPositionUs(channelCount, sampleRate)
+            if (positionUs >= 0) {
+                return basePresentationTimeUs + positionUs
+            }
+
             val currentElapsedUs = if (isClockRunning) {
                 (System.nanoTime() / 1000L) - startSystemTimeUs
             } else 0L
@@ -579,13 +626,33 @@ class FelicityAudioSink(
         }
 
         override fun play() {
+            rebaseOnStreamRestart()
             driver.startStream()
             startClock()
         }
 
         override fun pause() {
+            rebaseOnStreamRestart()
             driver.stopStream()
             pauseClock()
+        }
+
+        /**
+         * Every stop/start builds a fresh native stream whose position counter starts at zero.
+         * Folding the time already played into [basePresentationTimeUs] first keeps the
+         * reported position continuous across pause/resume instead of snapping back.
+         */
+        @Synchronized
+        private fun rebaseOnStreamRestart() {
+            if (isFirstBuffer) return
+            val playedUs = driver.getPlaybackPositionUs(channelCount, sampleRate)
+            if (playedUs > 0) basePresentationTimeUs += playedUs
+        }
+
+        /** Time the audio already queued for the DAC still needs to finish playing. */
+        fun queuedLatencyMs(): Long {
+            val queuedFrames = driver.getBufferedSamples() / channelCount
+            return queuedFrames * 1000L / sampleRate + USB_PIPELINE_LATENCY_MS
         }
 
         override fun flush() {
@@ -611,6 +678,7 @@ class FelicityAudioSink(
             // The USB isochronous pipeline does not use a blocking native write on the
             // playback thread the way AAudio/Oboe do, so it is not affected by the same
             // backlog-drain delay. Stopping here just gives it the same fast response.
+            rebaseOnStreamRestart()
             driver.stopStream()
         }
     }
@@ -911,7 +979,7 @@ class FelicityAudioSink(
                     ?.stream?.getLatencyMs()?.coerceAtLeast(40) ?: 100
                 SinkType.OBOE -> (activeSink as? OboeNativeSink)
                     ?.stream?.getLatencyMs()?.coerceAtLeast(40) ?: 100
-                else -> 200 // USB pipeline depth estimate
+                else -> (activeSink as? UsbNativeSink)?.queuedLatencyMs()?.toInt()?.coerceAtLeast(40) ?: 200
             }
             nativeEndDeadlineMs = System.currentTimeMillis() + latencyMs
         }
@@ -1214,6 +1282,12 @@ class FelicityAudioSink(
 
     companion object {
         private const val TAG = "FelicityAudioSink"
+
+        /** Smallest chunk worth pushing to the USB ring buffer when only part of a buffer fits. */
+        private const val MIN_PARTIAL_PUSH_SAMPLES = 4096
+
+        /** Approximate depth of the in-flight URB pipeline that still has to play out. */
+        private const val USB_PIPELINE_LATENCY_MS = 100L
 
         /**
          * Whether the AAudio route is currently open and streaming.
