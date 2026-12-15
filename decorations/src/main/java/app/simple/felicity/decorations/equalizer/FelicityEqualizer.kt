@@ -21,10 +21,10 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.annotation.ColorInt
+import androidx.core.view.setPadding
 import androidx.dynamicanimation.animation.FlingAnimation
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
@@ -34,9 +34,12 @@ import app.simple.felicity.decorations.drawables.ThumbPillDrawable
 import app.simple.felicity.decorations.equalizer.FelicityEqualizer.Companion.NO_ACTIVE_BAND
 import app.simple.felicity.decorations.knobs.FelicityKnobListener
 import app.simple.felicity.decorations.knobs.FelicityKnobView
+import app.simple.felicity.decorations.ripple.DynamicRippleTextView
 import app.simple.felicity.decorations.ripple.FelicityRippleDrawable
 import app.simple.felicity.decorations.seekbars.FelicitySeekbar
 import app.simple.felicity.decorations.typeface.TypeFace
+import app.simple.felicity.decorations.typeface.TypeFaceTextView
+import app.simple.felicity.decorations.typeface.TypefaceStyle
 import app.simple.felicity.decorations.utils.VibrateUtils.vibrateEffect
 import app.simple.felicity.manager.SharedPreferences.registerSharedPreferenceChangeListener
 import app.simple.felicity.manager.SharedPreferences.unregisterSharedPreferenceChangeListener
@@ -1027,9 +1030,11 @@ class FelicityEqualizer @JvmOverloads constructor(
             }
         }
 
-        val addBandBtn = Button(context).apply {
-            text = "ADD BAND"
-            setTextColor(accentColor)
+        val addBandBtn = DynamicRippleTextView(context).apply {
+            text = context.getString(R.string.add_band)
+            setTypeFaceStyle(TypefaceStyle.BOLD.style)
+            setTextColorMode(TypeFaceTextView.ACCENT)
+            setPadding(resources.getDimensionPixelOffset(R.dimen.padding_10))
             background = addBandRipple
             layoutParams = LinearLayout.LayoutParams(
                     (PEQ_KNOB_DIAMETER_DP * resources.displayMetrics.density * 1.5f).toInt(),
@@ -1039,6 +1044,7 @@ class FelicityEqualizer @JvmOverloads constructor(
                 marginStart = (PEQ_SECTION_H_PADDING_DP * resources.displayMetrics.density).toInt()
                 marginEnd = (PEQ_SECTION_H_PADDING_DP * resources.displayMetrics.density).toInt()
             }
+
             setOnClickListener {
                 addPeqBand()
             }
@@ -1300,7 +1306,7 @@ class FelicityEqualizer @JvmOverloads constructor(
         val valueY = freqY + freqTextPaint.fontSpacing
         for (i in 0 until BAND_COUNT) {
             val cx = bandCenterX(i)
-            if (cx < visibleLeft || cx > visibleRight) continue
+            if (cx !in visibleLeft..visibleRight) continue
             canvas.drawText(FREQUENCY_LABELS[i], cx, freqY, freqTextPaint)
             val gain = displayGains[i]
             valueTextPaint.color = if (abs(gain) < 0.05f) secondaryTextColor else accentColor
