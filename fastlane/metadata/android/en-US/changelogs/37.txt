@@ -1,1 +1,5 @@
-Join app's Telegram Channel for development updates here: https://t.me/felicity_music_player
+• Audio: Native resampler for passthrough, plus AIFF/AIFC/AIF & RAW support.
+• EQ & Controls: Wave graphs for tonal/reverb knobs; Speed, Pitch & Balance moved to Volume dialog.
+• UI: New Tracer visualizer theme, Queue drag lock, Sleep Timer landscape & "Finish Last Song".
+• Improvements: Accent-insensitive search, smoother waveforms, relative seeking, faster knobs & Carousel default.
+• Fixes: Pager crashes, memory leaks, volume conflicts, contrast & playback bugs.

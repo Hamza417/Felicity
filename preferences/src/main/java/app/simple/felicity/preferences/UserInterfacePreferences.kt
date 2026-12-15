@@ -43,7 +43,7 @@ object UserInterfacePreferences {
     const val HOME_INTERFACE_ARTFLOW = 3
     const val HOME_INTERFACE_SIMPLE = 0
 
-    const val PLAYER_INTERFACE_DEFAULT = 0
+    const val PLAYER_INTERFACE_SIMPLE = 0
     const val PLAYER_INTERFACE_FADED = 1
     const val PLAYER_INTERFACE_CAROUSEL = 2
 
@@ -100,11 +100,11 @@ object UserInterfacePreferences {
 
     /**
      * Returns the currently selected full-screen player interface identifier.
-     * Defaults to [PLAYER_INTERFACE_DEFAULT] if the preference has not been set yet.
+     * Defaults to [PLAYER_INTERFACE_SIMPLE] if the preference has not been set yet.
      */
     fun getPlayerInterface(): Int {
         return getSharedPreferences()
-            .getInt(PLAYER_INTERFACE, PLAYER_INTERFACE_DEFAULT)
+            .getInt(PLAYER_INTERFACE, PLAYER_INTERFACE_CAROUSEL)
     }
 
     fun isCarouselInterface(): Boolean {
@@ -114,7 +114,8 @@ object UserInterfacePreferences {
     /**
      * Persists the selected full-screen player interface identifier.
      *
-     * @param value one of [PLAYER_INTERFACE_DEFAULT] or [PLAYER_INTERFACE_FADED]
+     * @param value one of [PLAYER_INTERFACE_SIMPLE] or
+     * [PLAYER_INTERFACE_CAROUSEL] (default) or [PLAYER_INTERFACE_FADED]
      */
     fun setPlayerInterface(value: Int) {
         getSharedPreferences()

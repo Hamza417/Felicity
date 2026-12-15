@@ -442,7 +442,7 @@ abstract class BasePreferenceFragment : MediaFragment() {
                 valueProvider = {
                     when (UserInterfacePreferences.getPlayerInterface()) {
                         UserInterfacePreferences.PLAYER_INTERFACE_FADED -> getString(R.string.faded)
-                        UserInterfacePreferences.PLAYER_INTERFACE_DEFAULT -> getString(R.string.simple)
+                        UserInterfacePreferences.PLAYER_INTERFACE_SIMPLE -> getString(R.string.simple)
                         UserInterfacePreferences.PLAYER_INTERFACE_CAROUSEL -> getString(R.string.carousel)
                         else -> getString(R.string.simple)
                     }
@@ -459,7 +459,7 @@ abstract class BasePreferenceFragment : MediaFragment() {
                             onMenuItemClick = {
                                 when (it) {
                                     R.string.simple -> {
-                                        UserInterfacePreferences.setPlayerInterface(UserInterfacePreferences.PLAYER_INTERFACE_DEFAULT)
+                                        UserInterfacePreferences.setPlayerInterface(UserInterfacePreferences.PLAYER_INTERFACE_SIMPLE)
                                         (view as TextView).text = getString(R.string.simple)
                                     }
                                     R.string.faded -> {
