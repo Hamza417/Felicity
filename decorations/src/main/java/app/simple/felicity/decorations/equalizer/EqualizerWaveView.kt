@@ -111,6 +111,13 @@ class EqualizerWaveView @JvmOverloads constructor(
 
     private val currentCurve = FloatArray(PEQ_CURVE_RESOLUTION)
     private val previousCurve = FloatArray(PEQ_CURVE_RESOLUTION)
+    
+    // Pre-computed frequencies and trigonometric values for PEQ curve resolution
+    private val peqFrequencies = FloatArray(PEQ_CURVE_RESOLUTION)
+    private val peqCosW = FloatArray(PEQ_CURVE_RESOLUTION)
+    private val peqSinW = FloatArray(PEQ_CURVE_RESOLUTION)
+    private val peqCos2W = FloatArray(PEQ_CURVE_RESOLUTION)
+    private val peqSin2W = FloatArray(PEQ_CURVE_RESOLUTION)
 
     private data class Dot(val xFrac: Float, val gainDb: Float, val color: Int)
 
@@ -145,6 +152,18 @@ class EqualizerWaveView @JvmOverloads constructor(
                     AppearancePreferences.getAppFont(), TypefaceStyle.REGULAR.style, context)
             textPaint.typeface = typeFace
             freqPaint.typeface = typeFace
+        }
+
+        val sampleRate = 48000f
+        for (j in 0 until PEQ_CURVE_RESOLUTION) {
+            val xFrac = j.toFloat() / (PEQ_CURVE_RESOLUTION - 1)
+            val frequency = BASE_FREQ_HZ * 2f.pow(xFrac * BAND_COUNT - 0.5f)
+            peqFrequencies[j] = frequency
+            val w = 2f * Math.PI.toFloat() * frequency / sampleRate
+            peqCosW[j] = kotlin.math.cos(w)
+            peqSinW[j] = kotlin.math.sin(w)
+            peqCos2W[j] = kotlin.math.cos(2f * w)
+            peqSin2W[j] = kotlin.math.sin(2f * w)
         }
 
         updateColors()
@@ -241,10 +260,24 @@ class EqualizerWaveView @JvmOverloads constructor(
     private fun updateInternalState() {
         currentDots.clear()
         if (isPeq) {
+            val bandCoeffs = peqBands.mapNotNull { getSingleBandCoefficients(it.gain, it.q, it.frequencyHz, it.type) }
             for (j in 0 until PEQ_CURVE_RESOLUTION) {
-                val xFrac = j.toFloat() / (PEQ_CURVE_RESOLUTION - 1)
-                val frequency = BASE_FREQ_HZ * 2f.pow(xFrac * BAND_COUNT - 0.5f)
-                currentCurve[j] = getPeqResponseAt(frequency, peqBands)
+                val cosW = peqCosW[j]
+                val sinW = peqSinW[j]
+                val cos2W = peqCos2W[j]
+                val sin2W = peqSin2W[j]
+                
+                var totalGainDb = 0f
+                for (coeffs in bandCoeffs) {
+                    val b0 = coeffs[0]; val b1 = coeffs[1]; val b2 = coeffs[2]; val a1 = coeffs[3]; val a2 = coeffs[4]
+                    val numReal = b0 + b1 * cosW + b2 * cos2W
+                    val numImag = b1 * sinW + b2 * sin2W
+                    val denReal = 1f + a1 * cosW + a2 * cos2W
+                    val denImag = a1 * sinW + a2 * sin2W
+                    val magSq = (numReal * numReal + numImag * numImag) / (denReal * denReal + denImag * denImag)
+                    totalGainDb += 10f * kotlin.math.log10(magSq)
+                }
+                currentCurve[j] = totalGainDb
             }
             for ((gain, _, frequencyHz, color) in peqBands) {
                 val log2fRatio = kotlin.math.log2(frequencyHz / BASE_FREQ_HZ)
@@ -572,18 +605,37 @@ class EqualizerWaveView @JvmOverloads constructor(
             if (bandSweep <= 0f) continue
 
             singleBandPath.reset()
-            for (j in 0 until PEQ_CURVE_RESOLUTION) {
-                val x = graphStartX + j * stepX
-                val frequency = BASE_FREQ_HZ * 2f.pow((j.toFloat() / (PEQ_CURVE_RESOLUTION - 1)) * BAND_COUNT - 0.5f)
-                val bandGain = getSingleBandResponseAt(frequency, band.gain, band.q, band.frequencyHz, band.type)
-                val normalizedGain = bandGain / dynamicDbMax
-                val y = midY - normalizedGain * (drawH / 2f)
+            val coeffs = getSingleBandCoefficients(band.gain, band.q, band.frequencyHz, band.type)
+            if (coeffs != null) {
+                val b0 = coeffs[0]; val b1 = coeffs[1]; val b2 = coeffs[2]; val a1 = coeffs[3]; val a2 = coeffs[4]
+                for (j in 0 until PEQ_CURVE_RESOLUTION) {
+                    val x = graphStartX + j * stepX
+                    
+                    val cosW = peqCosW[j]
+                    val sinW = peqSinW[j]
+                    val cos2W = peqCos2W[j]
+                    val sin2W = peqSin2W[j]
+                    
+                    val numReal = b0 + b1 * cosW + b2 * cos2W
+                    val numImag = b1 * sinW + b2 * sin2W
+                    val denReal = 1f + a1 * cosW + a2 * cos2W
+                    val denImag = a1 * sinW + a2 * sin2W
+        
+                    val magSq = (numReal * numReal + numImag * numImag) / (denReal * denReal + denImag * denImag)
+                    val bandGain = 10f * kotlin.math.log10(magSq)
+                    
+                    val normalizedGain = bandGain / dynamicDbMax
+                    val y = midY - normalizedGain * (drawH / 2f)
 
-                if (j == 0) {
-                    singleBandPath.moveTo(x, y)
-                } else {
-                    singleBandPath.lineTo(x, y)
+                    if (j == 0) {
+                        singleBandPath.moveTo(x, y)
+                    } else {
+                        singleBandPath.lineTo(x, y)
+                    }
                 }
+            } else {
+                singleBandPath.moveTo(graphStartX, midY)
+                singleBandPath.lineTo(graphStartX + graphW, midY)
             }
 
             val baseColor = if (band.color == 0) originalColor else band.color.toQuarterAlpha()
@@ -677,12 +729,12 @@ class EqualizerWaveView @JvmOverloads constructor(
         private val FREQUENCY_LABELS = arrayOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
 
         /**
-         * Calculates the approximate magnitude response in dB of a single parametric EQ band at a given frequency.
-         * Uses the analog prototype response of peaking filters.
+         * Calculates the filter coefficients of a single parametric EQ band.
+         * Returns null if the band has 0 gain or invalid frequency (no effect).
          */
         @Suppress("LocalVariableName")
-        private fun getSingleBandResponseAt(frequency: Float, gainDb: Float, qFactor: Float, centerFrequency: Float, type: Int = 0): Float {
-            if (gainDb == 0f || centerFrequency <= 0f) return 0f
+        private fun getSingleBandCoefficients(gainDb: Float, qFactor: Float, centerFrequency: Float, type: Int = 0): FloatArray? {
+            if (gainDb == 0f || centerFrequency <= 0f) return null
 
             // Use a standard sample rate for visualization
             val sampleRate = 48000f
@@ -734,32 +786,8 @@ class EqualizerWaveView @JvmOverloads constructor(
                 }
             }
 
-            val w = 2f * Math.PI.toFloat() * frequency / sampleRate
-            val cosW = kotlin.math.cos(w)
-            val sinW = kotlin.math.sin(w)
-            val cos2W = kotlin.math.cos(2f * w)
-            val sin2W = kotlin.math.sin(2f * w)
-
-            val numReal = b0 + b1 * cosW + b2 * cos2W
-            val numImag = b1 * sinW + b2 * sin2W
-            val denReal = 1f + a1 * cosW + a2 * cos2W
-            val denImag = a1 * sinW + a2 * sin2W
-
-            val magSq = (numReal * numReal + numImag * numImag) / (denReal * denReal + denImag * denImag)
-            return 10f * kotlin.math.log10(magSq)
-        }
-
-        /**
-         * Calculates the approximate magnitude response in dB of a parametric EQ at a given frequency.
-         */
-        private fun getPeqResponseAt(frequency: Float, bands: List<ParsedBand>): Float {
-            var totalGainDb = 0f
-
-            for ((gainDb, qFactor, centerFrequency, _, type) in bands) {
-                totalGainDb += getSingleBandResponseAt(frequency, gainDb, qFactor, centerFrequency, type)
-            }
-
-            return totalGainDb
+            // Return float array: [b0, b1, b2, a1, a2]
+            return floatArrayOf(b0, b1, b2, a1, a2)
         }
     }
 }
