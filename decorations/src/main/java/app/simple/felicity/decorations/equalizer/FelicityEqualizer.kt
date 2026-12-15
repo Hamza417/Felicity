@@ -11,6 +11,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.os.VibrationEffect
 import android.util.AttributeSet
 import android.view.Gravity
@@ -28,6 +29,7 @@ import androidx.dynamicanimation.animation.FlingAnimation
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import app.simple.felicity.decoration.R
 import app.simple.felicity.decorations.drawables.ThumbPillDrawable
 import app.simple.felicity.decorations.equalizer.FelicityEqualizer.Companion.NO_ACTIVE_BAND
 import app.simple.felicity.decorations.knobs.FelicityKnobListener
@@ -242,6 +244,8 @@ class FelicityEqualizer @JvmOverloads constructor(
         orientation = LinearLayout.HORIZONTAL
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
         visibility = GONE
+        clipChildren = false
+        clipToPadding = false
     }
 
     var mode: Mode = Mode.GRAPHIC
@@ -573,6 +577,8 @@ class FelicityEqualizer @JvmOverloads constructor(
     // -------------------------------------------------------------------------
 
     init {
+        clipChildren = false
+        clipToPadding = false
         setWillNotDraw(false)
         addView(peqContainerLayout)
         isClickable = true
@@ -743,7 +749,9 @@ class FelicityEqualizer @JvmOverloads constructor(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         val peqLeft = (centeringOffset + columnWidth).toInt()
-        peqContainerLayout.layout(peqLeft, paddingTop, peqLeft + peqContainerLayout.measuredWidth, bottom - top - paddingBottom)
+        val bgTop = (trackTop - sliderVerticalPaddingPx * 0.5f).toInt()
+        val bgBottom = (bottom - top) - paddingBottom
+        peqContainerLayout.layout(peqLeft, bgTop, peqLeft + peqContainerLayout.measuredWidth, bgBottom)
         peqContainerLayout.translationX = -scrollOffset
     }
 
@@ -891,33 +899,58 @@ class FelicityEqualizer @JvmOverloads constructor(
             val band = peqBands[i]
             val view = peqContainerLayout.getChildAt(i) ?: continue
 
-            val gainSlider = view.findViewById<FelicitySeekbar>(app.simple.felicity.decoration.R.id.peq_gain_slider)
+            val gainSlider = view.findViewById<FelicitySeekbar>(R.id.peq_gain_slider)
             val currentProgress = ((band.gain - MIN_DB) / (MAX_DB - MIN_DB) * 100f).coerceIn(0f, 100f)
             if (abs((gainSlider?.getProgress() ?: 0f) - currentProgress) > 0.01f) {
                 gainSlider?.setProgress(currentProgress, false)
             }
 
-            val qKnob = view.findViewById<FelicityKnobView>(app.simple.felicity.decoration.R.id.q_knob)
+            val qKnob = view.findViewById<FelicityKnobView>(R.id.q_knob)
             val qTarget = qToNormalized(band.q) * 100f
             if (abs((qKnob?.getKnobPosition() ?: 0f) - qTarget) > 0.01f) {
                 qKnob?.setKnobPosition(qTarget, animate = false)
             }
 
-            val freqKnob = view.findViewById<FelicityKnobView>(app.simple.felicity.decoration.R.id.frequency_knob)
+            val freqKnob = view.findViewById<FelicityKnobView>(R.id.frequency_knob)
             val freqTarget = freqToNormalized(band.frequencyHz) * 100f
             if (abs((freqKnob?.getKnobPosition() ?: 0f) - freqTarget) > 0.01f) {
                 freqKnob?.setKnobPosition(freqTarget, animate = false)
             }
+
+            val bandColor = if (band.color == 0) accentColor else band.color
+            val bgDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * d
+                setColor(Color.argb(18, Color.red(bandColor), Color.green(bandColor), Color.blue(bandColor)))
+            }
+            view.background = bgDrawable
         }
     }
 
     private fun rebuildPeqBandsUI() {
         peqContainerLayout.removeAllViews()
         peqBands.forEachIndexed { index, band ->
-            val view = LayoutInflater.from(context).inflate(app.simple.felicity.decoration.R.layout.layout_peq_band, peqContainerLayout, false)
+            val view = LayoutInflater.from(context).inflate(R.layout.layout_peq_band, peqContainerLayout, false)
+            val layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT
+            ).apply {
+                val marginH = (4f * d).toInt()
+                setMargins(marginH, 0, marginH, 0)
+            }
+            view.layoutParams = layoutParams
+
+            val bandColor = if (band.color == 0) accentColor else band.color
+            val bgDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * d
+                setColor(Color.argb(18, Color.red(bandColor), Color.green(bandColor), Color.blue(bandColor)))
+            }
+            view.background = bgDrawable
+
             peqContainerLayout.addView(view)
 
-            val gainSlider = view.findViewById<FelicitySeekbar>(app.simple.felicity.decoration.R.id.peq_gain_slider)
+            val gainSlider = view.findViewById<FelicitySeekbar>(R.id.peq_gain_slider)
             gainSlider.setProgress(((band.gain - MIN_DB) / (MAX_DB - MIN_DB) * 100f).coerceIn(0f, 100f))
             gainSlider.setOnSeekChangeListener(object : FelicitySeekbar.OnSeekChangeListener {
                 override fun onProgressChanged(seekbar: FelicitySeekbar, progress: Float, fromUser: Boolean) {
@@ -940,7 +973,7 @@ class FelicityEqualizer @JvmOverloads constructor(
                 true
             }
 
-            val qKnob = view.findViewById<FelicityKnobView>(app.simple.felicity.decoration.R.id.q_knob)
+            val qKnob = view.findViewById<FelicityKnobView>(R.id.q_knob)
             qKnob.setTickTexts(formatQLabel(PEQ_Q_MIN), formatQLabel(PEQ_Q_MAX))
             qKnob.setKnobPosition(qToNormalized(band.q) * 100f, animate = false)
             qKnob.setListener(object : FelicityKnobListener {
@@ -960,7 +993,7 @@ class FelicityEqualizer @JvmOverloads constructor(
                 }
             })
 
-            val freqKnob = view.findViewById<FelicityKnobView>(app.simple.felicity.decoration.R.id.frequency_knob)
+            val freqKnob = view.findViewById<FelicityKnobView>(R.id.frequency_knob)
             freqKnob.setTickTexts(formatFreqLabel(PEQ_FREQ_MIN_HZ), formatFreqLabel(PEQ_FREQ_MAX_HZ))
             freqKnob.setKnobPosition(freqToNormalized(band.frequencyHz) * 100f, animate = false)
             freqKnob.setListener(object : FelicityKnobListener {
@@ -980,12 +1013,12 @@ class FelicityEqualizer @JvmOverloads constructor(
                 }
             })
 
-            val editBtn = view.findViewById<View>(app.simple.felicity.decoration.R.id.peq_edit_button)
+            val editBtn = view.findViewById<View>(R.id.peq_edit_button)
             editBtn.setOnClickListener {
                 peqBandEditClickListener?.onPeqBandEditClick(index, band)
             }
 
-            val deleteBtn = view.findViewById<View>(app.simple.felicity.decoration.R.id.peq_delete_button)
+            val deleteBtn = view.findViewById<View>(R.id.peq_delete_button)
             deleteBtn.setOnClickListener {
                 peqBands.removeAt(index)
                 rebuildPeqBandsUI()
@@ -1343,7 +1376,7 @@ class FelicityEqualizer @JvmOverloads constructor(
 
     /** Returns a short human-readable frequency string (e.g., "1.2k", "250"). */
     private fun formatFreqLabel(hz: Float): String = when {
-        hz >= 1000f -> "${"%.1f".format(hz / 1000f)}k Hz"
+        hz >= 1000f -> "${"%.1f".format(hz / 1000f)} kHz"
         else -> "${hz.toInt()} Hz"
     }
 
@@ -1686,12 +1719,16 @@ class FelicityEqualizer @JvmOverloads constructor(
                 (paddingTop + paddingBottom + 240f * d).toInt(),
                 heightMeasureSpec
         )
+
         setMeasuredDimension(resolvedWidth, resolvedHeight)
 
         if (mode == Mode.PARAMETRIC) {
-            val hSpec = MeasureSpec.makeMeasureSpec(resolvedHeight - paddingTop - paddingBottom, MeasureSpec.EXACTLY)
+            val bgTop = (paddingTop + sliderVerticalPaddingPx - sliderVerticalPaddingPx * 0.5f).toInt()
+            val bgBottom = resolvedHeight - paddingBottom
+            val hSpec = MeasureSpec.makeMeasureSpec(bgBottom - bgTop, MeasureSpec.EXACTLY)
             peqContainerLayout.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), hSpec)
         }
+
         if (resolvedWidth > 0 && resolvedHeight > 0) recalculateLayout(resolvedWidth, resolvedHeight)
     }
 }
