@@ -731,11 +731,8 @@ class FelicityAudioSink(
      * @return true if fully consumed, false if the mixer should retry
      */
     fun pushMixedBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int = 1): Boolean {
-        if (!isReleased) {
-            // Goes through handleBuffer so a pending Bluetooth reroute is applied first.
-            return handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        }
-        return false
+        return !isReleased && handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        // Goes through handleBuffer so a pending Bluetooth reroute is applied first.
     }
 
     // -----------------------------------------------------------------------------------------
