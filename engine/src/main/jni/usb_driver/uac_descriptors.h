@@ -225,6 +225,16 @@ struct UacAltSetting {
     uint16_t wMaxPacketSize;
     uint8_t bInterval;
 
+    /**
+     * Optional explicit-feedback endpoint (isochronous IN) that belongs to this alt-setting.
+     * Asynchronous DACs run on their own clock and use it to tell the host how many samples
+     * per (micro)frame they actually consume. 0 when the DAC is adaptive/synchronous and
+     * has no feedback endpoint.
+     */
+    uint8_t feedbackEndpointAddress;
+    uint16_t feedbackMaxPacketSize;
+    uint8_t feedbackInterval;
+
     /** For UAC2: the entity ID of the Clock Source linked to this stream. */
     uint8_t bClockId;
 };

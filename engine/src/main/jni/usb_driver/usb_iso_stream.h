@@ -193,4 +193,42 @@ private:
     uint32_t uframeFraction_ = 0;
 
     int framesForCurrentPacket();
+
+    // ---- Explicit feedback (asynchronous DACs) ----
+
+    /** Feedback URBs kept in flight. The DAC's rate drifts slowly, so a small pool is plenty. */
+    static constexpr int NUM_FEEDBACK_TRANSFERS = 4;
+    static constexpr int PACKETS_PER_FEEDBACK_URB = 4;
+
+    bool allocateFeedbackTransfers(libusb_device_handle *handle,
+                                   uint8_t endpointAddr,
+                                   uint16_t maxPacketSize);
+
+    void freeFeedbackTransfers();
+
+public:
+    /**
+     * Reads the newest valid rate report out of a completed feedback URB and resubmits it.
+     * Called from the libusb transfer callback on the USB event thread, the same thread
+     * that sizes the audio packets — not for external use.
+     */
+    void onFeedbackComplete(libusb_transfer *transfer);
+
+private:
+    libusb_transfer *feedbackTransfers_[NUM_FEEDBACK_TRANSFERS]{};
+    std::atomic<int> feedbackPending_{0};
+
+    bool useFeedback_ = false;
+
+    /** Latest DAC-reported rate in samples per base unit (microframe / frame), Q16.16. 0 = none yet. */
+    std::atomic<uint32_t> feedbackQ16_{0};
+
+    /** Nominal samples per base unit in Q16.16, used to sanity-check feedback values. */
+    uint32_t nominalQ16_ = 0;
+
+    /** Fractional sample carry (low 16 bits) of the feedback-driven packet sizing. */
+    uint32_t feedbackPhase_ = 0;
+
+    /** log2 of the number of base units one packet spans (bInterval - 1 on high speed). */
+    int packetShift_ = 0;
 };

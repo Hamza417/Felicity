@@ -309,6 +309,31 @@ static void parse_as_alt_setting(const libusb_interface_descriptor *alt,
             as.bInterval = ep.bInterval;
             LOGI("Alt %d: ISO OUT endpoint 0x%02X maxPkt=%d interval=%d",
                  as.bAlternateSetting, as.endpointAddress, as.wMaxPacketSize, as.bInterval);
+
+            // Asynchronous DACs expose an isochronous IN feedback endpoint in the same
+            // alt-setting. It is either named by bSynchAddress on the data endpoint or
+            // flagged with usage type "feedback" (bmAttributes bits 5:4 = 01). Implicit
+            // feedback (usage 10) is a capture data endpoint and is deliberately skipped.
+            for (int f = 0; f < alt->bNumEndpoints; f++) {
+                const libusb_endpoint_descriptor &fb = alt->endpoint[f];
+                const bool fbIsoIn = (fb.bmAttributes & 0x03) == LIBUSB_TRANSFER_TYPE_ISOCHRONOUS &&
+                                     (fb.bEndpointAddress & LIBUSB_ENDPOINT_DIR_MASK) == LIBUSB_ENDPOINT_IN;
+                if (!fbIsoIn)
+                    continue;
+
+                const uint8_t usage = (fb.bmAttributes >> 4) & 0x03;
+                const bool namedBySynch = ep.bSynchAddress != 0 &&
+                                          fb.bEndpointAddress == ep.bSynchAddress;
+                if (usage == 0x01 || (namedBySynch && usage != 0x02)) {
+                    as.feedbackEndpointAddress = fb.bEndpointAddress;
+                    as.feedbackMaxPacketSize = fb.wMaxPacketSize & 0x07FF;
+                    as.feedbackInterval = fb.bInterval;
+                    LOGI("Alt %d: feedback endpoint 0x%02X maxPkt=%d interval=%d",
+                         as.bAlternateSetting, as.feedbackEndpointAddress,
+                         as.feedbackMaxPacketSize, as.feedbackInterval);
+                    break;
+                }
+            }
             break;
         }
     }
