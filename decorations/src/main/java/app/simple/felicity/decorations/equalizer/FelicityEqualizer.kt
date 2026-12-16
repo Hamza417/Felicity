@@ -920,8 +920,9 @@ class FelicityEqualizer @JvmOverloads constructor(
         }
         
         // Add the new band view and then re-add the "ADD BAND" button
-        val view = createPeqBandView(band)
+        val view = createPeqBandView()
         peqContainerLayout.addView(view)
+        updatePeqBandsUI()
         addAddBandButton()
         
         updateBandIndicesUI()
@@ -941,20 +942,12 @@ class FelicityEqualizer @JvmOverloads constructor(
             }
 
             val qKnob = view.findViewById<FelicityKnobView>(R.id.q_knob)
-            qKnob.knobMode = KnobMode.FIXED
-            qKnob.majorTickCount = 12
-            qKnob.minorTicksPerInterval = 3
-
             val qTarget = qToNormalized(band.q) * 100f
             if (abs((qKnob?.getKnobPosition() ?: 0f) - qTarget) > 0.01f) {
                 qKnob?.setKnobPosition(qTarget, animate = false)
             }
 
             val freqKnob = view.findViewById<FelicityKnobView>(R.id.frequency_knob)
-            freqKnob.knobMode = KnobMode.FIXED
-            freqKnob.majorTickCount = 20
-            freqKnob.minorTicksPerInterval = 5
-
             val freqTarget = freqToNormalized(band.frequencyHz) * 100f
             if (abs((freqKnob?.getKnobPosition() ?: 0f) - freqTarget) > 0.01f) {
                 freqKnob?.setKnobPosition(freqTarget, animate = false)
@@ -966,28 +959,40 @@ class FelicityEqualizer @JvmOverloads constructor(
                 cornerRadius = 10f * d
                 setColor(Color.argb(18, Color.red(bandColor), Color.green(bandColor), Color.blue(bandColor)))
             }
-
             view.background = bgDrawable
+            
+            gainSlider?.setProgressColor(bandColor)
+            gainSlider?.setLabelBackgroundColor(bandColor)
 
             val currentBand = view.findViewById<android.widget.TextView>(R.id.current_band)
-
-            currentBand.text = buildString {
-                append("B")
-                append(i + 1)
-            }
-
             currentBand.setDrawableTint(bandColor)
         }
     }
 
     private fun rebuildPeqBandsUI() {
-        peqContainerLayout.removeAllViews()
-        peqBands.forEach { band ->
-            val view = createPeqBandView(band)
-            peqContainerLayout.addView(view)
+        val currentViewCount = if (peqContainerLayout.childCount > 0) peqContainerLayout.childCount - 1 else 0
+        val targetCount = peqBands.size
+
+        if (currentViewCount > targetCount) {
+            peqContainerLayout.removeViews(targetCount, currentViewCount - targetCount)
+        } else if (currentViewCount < targetCount) {
+            // Remove the addBandBtn temporarily if it exists
+            if (peqContainerLayout.childCount > 0) {
+                val lastView = peqContainerLayout.getChildAt(peqContainerLayout.childCount - 1)
+                if (lastView is DynamicRippleTextView) {
+                    peqContainerLayout.removeView(lastView)
+                }
+            }
+
+            repeat(targetCount - currentViewCount) {
+                val view = createPeqBandView()
+                peqContainerLayout.addView(view)
+            }
+            
+            addAddBandButton()
         }
-        
-        addAddBandButton()
+
+        updatePeqBandsUI()
         updateBandIndicesUI()
     }
     
@@ -1014,7 +1019,7 @@ class FelicityEqualizer @JvmOverloads constructor(
         peqContainerLayout.addView(addBandBtn)
     }
 
-    private fun createPeqBandView(band: PeqBand): View {
+    private fun createPeqBandView(): View {
         val view = LayoutInflater.from(context).inflate(R.layout.layout_peq_band, peqContainerLayout, false)
         val layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1025,27 +1030,22 @@ class FelicityEqualizer @JvmOverloads constructor(
         }
         view.layoutParams = layoutParams
 
-        val bandColor = if (band.color == 0) accentColor else band.color
-        val bgDrawable = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 10f * d
-            setColor(Color.argb(18, Color.red(bandColor), Color.green(bandColor), Color.blue(bandColor)))
-        }
-        view.background = bgDrawable
-
         val gainSlider = view.findViewById<FelicitySeekbar>(R.id.peq_gain_slider)
-        gainSlider.setProgressColor(bandColor)
-        gainSlider.setLabelBackgroundColor(bandColor)
         gainSlider.setLabelTextColor(Color.WHITE)
         gainSlider.setLabelHighlightColor(Color.WHITE)
         gainSlider.dualMode = true
-        gainSlider.setProgress(((band.gain - MIN_DB) / (MAX_DB - MIN_DB) * 100f).coerceIn(0f, 100f))
-        gainSlider.setLeftLabelProvider { _, _, _ -> formatGain(band.gain) }
+        gainSlider.setLeftLabelProvider { _, _, _ -> 
+            val index = peqContainerLayout.indexOfChild(view)
+            if (index in peqBands.indices) formatGain(peqBands[index].gain) else "0" 
+        }
         gainSlider.setOnSeekChangeListener(object : FelicitySeekbar.OnSeekChangeListener {
             override fun onProgressChanged(seekbar: FelicitySeekbar, progress: Float, fromUser: Boolean) {
                 if (fromUser) {
-                    band.gain = MIN_DB + (progress / 100f) * (MAX_DB - MIN_DB)
-                    peqBandChangedListener?.onPeqBandsChanged(peqBands)
+                    val index = peqContainerLayout.indexOfChild(view)
+                    if (index in peqBands.indices) {
+                        peqBands[index].gain = MIN_DB + (progress / 100f) * (MAX_DB - MIN_DB)
+                        peqBandChangedListener?.onPeqBandsChanged(peqBands)
+                    }
                 }
             }
 
@@ -1059,20 +1059,25 @@ class FelicityEqualizer @JvmOverloads constructor(
         })
         gainSlider.setOnLongClickListener {
             val currentIndex = peqContainerLayout.indexOfChild(view)
-            if (currentIndex != -1) {
-                bandLongClickListener?.onBandLongClick(currentIndex, band.gain)
+            if (currentIndex in peqBands.indices) {
+                bandLongClickListener?.onBandLongClick(currentIndex, peqBands[currentIndex].gain)
             }
             true
         }
 
         val qKnob = view.findViewById<FelicityKnobView>(R.id.q_knob)
+        qKnob.knobMode = KnobMode.FIXED
+        qKnob.majorTickCount = 12
+        qKnob.minorTicksPerInterval = 3
         qKnob.setTickTexts(formatQLabel(PEQ_Q_MIN), formatQLabel(PEQ_Q_MAX))
-        qKnob.setKnobPosition(qToNormalized(band.q) * 100f, animate = false)
         qKnob.setListener(object : FelicityKnobListener {
             override fun onIncrement(value: Float) {}
             override fun onRotate(value: Float) {
-                band.q = normalizedToQ(value / 100f)
-                peqBandChangedListener?.onPeqBandsChanged(peqBands)
+                val index = peqContainerLayout.indexOfChild(view)
+                if (index in peqBands.indices) {
+                    peqBands[index].q = normalizedToQ(value / 100f)
+                    peqBandChangedListener?.onPeqBandsChanged(peqBands)
+                }
             }
 
             override fun onLabel(value: Float): String = "Q ${formatQLabel(normalizedToQ(value / 100f))}"
@@ -1086,13 +1091,18 @@ class FelicityEqualizer @JvmOverloads constructor(
         })
 
         val freqKnob = view.findViewById<FelicityKnobView>(R.id.frequency_knob)
+        freqKnob.knobMode = KnobMode.FIXED
+        freqKnob.majorTickCount = 20
+        freqKnob.minorTicksPerInterval = 5
         freqKnob.setTickTexts(formatFreqLabel(PEQ_FREQ_MIN_HZ), formatFreqLabel(PEQ_FREQ_MAX_HZ))
-        freqKnob.setKnobPosition(freqToNormalized(band.frequencyHz) * 100f, animate = false)
         freqKnob.setListener(object : FelicityKnobListener {
             override fun onIncrement(value: Float) {}
             override fun onRotate(value: Float) {
-                band.frequencyHz = normalizedToFreq(value / 100f)
-                peqBandChangedListener?.onPeqBandsChanged(peqBands)
+                val index = peqContainerLayout.indexOfChild(view)
+                if (index in peqBands.indices) {
+                    peqBands[index].frequencyHz = normalizedToFreq(value / 100f)
+                    peqBandChangedListener?.onPeqBandsChanged(peqBands)
+                }
             }
 
             override fun onLabel(value: Float): String = formatFreqLabel(normalizedToFreq(value / 100f))
@@ -1108,15 +1118,15 @@ class FelicityEqualizer @JvmOverloads constructor(
         val editBtn = view.findViewById<View>(R.id.peq_edit_button)
         editBtn.setOnClickListener {
             val currentIndex = peqContainerLayout.indexOfChild(view)
-            if (currentIndex != -1) {
-                peqBandEditClickListener?.onPeqBandEditClick(currentIndex, band)
+            if (currentIndex in peqBands.indices) {
+                peqBandEditClickListener?.onPeqBandEditClick(currentIndex, peqBands[currentIndex])
             }
         }
 
         val deleteBtn = view.findViewById<View>(R.id.peq_delete_button)
         deleteBtn.setOnClickListener {
             val currentIndex = peqContainerLayout.indexOfChild(view)
-            if (currentIndex != -1) {
+            if (currentIndex in peqBands.indices) {
                 peqBands.removeAt(currentIndex)
                 peqContainerLayout.removeView(view)
                 updateBandIndicesUI()
@@ -1126,9 +1136,6 @@ class FelicityEqualizer @JvmOverloads constructor(
             }
         }
 
-        val currentBand = view.findViewById<android.widget.TextView>(R.id.current_band)
-        currentBand.setDrawableTint(bandColor)
-        
         return view
     }
 
