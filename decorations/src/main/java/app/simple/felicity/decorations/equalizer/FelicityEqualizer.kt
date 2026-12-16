@@ -969,32 +969,77 @@ class FelicityEqualizer @JvmOverloads constructor(
         }
     }
 
+    private var pendingBandsToAdd = 0
+    private val loadNextBandRunnable = object : Runnable {
+        override fun run() {
+            if (pendingBandsToAdd > 0) {
+                val view = createPeqBandView()
+                view.alpha = 0f
+                view.scaleY = 0.7f
+                view.scaleX = 0.7f
+                peqContainerLayout.addView(view)
+                
+                updatePeqBandsUI()
+                updateBandIndicesUI()
+
+                view.animate()
+                    .alpha(1f)
+                    .scaleY(1f)
+                    .scaleX(1f)
+                    .setDuration(500)
+                    .setInterpolator(DecelerateInterpolator(3F))
+                    .start()
+                
+                if (width > 0 && height > 0) recalculateLayout(width, height)
+                    
+                pendingBandsToAdd--
+                if (pendingBandsToAdd > 0) {
+                    postDelayed(this, 30)
+                } else {
+                    addAddBandButton()
+                    if (width > 0 && height > 0) recalculateLayout(width, height)
+                    invalidate()
+                }
+            }
+        }
+    }
+
     private fun rebuildPeqBandsUI() {
-        val currentViewCount = if (peqContainerLayout.childCount > 0) peqContainerLayout.childCount - 1 else 0
+        val currentViewCount = if (peqContainerLayout.isNotEmpty()) {
+            if (peqContainerLayout.getChildAt(peqContainerLayout.childCount - 1) is DynamicRippleTextView) {
+                peqContainerLayout.childCount - 1
+            } else {
+                peqContainerLayout.childCount
+            }
+        } else {
+            peqContainerLayout.childCount
+        }
         val targetCount = peqBands.size
+
+        removeCallbacks(loadNextBandRunnable)
 
         if (currentViewCount > targetCount) {
             peqContainerLayout.removeViews(targetCount, currentViewCount - targetCount)
+            updatePeqBandsUI()
+            updateBandIndicesUI()
         } else if (currentViewCount < targetCount) {
             // Remove the addBandBtn temporarily if it exists
-            if (peqContainerLayout.childCount > 0) {
+            if (peqContainerLayout.isNotEmpty()) {
                 val lastView = peqContainerLayout.getChildAt(peqContainerLayout.childCount - 1)
                 if (lastView is DynamicRippleTextView) {
                     peqContainerLayout.removeView(lastView)
                 }
             }
 
-            repeat(targetCount - currentViewCount) {
-                val view = createPeqBandView()
-                peqContainerLayout.addView(view)
-            }
-            
-            addAddBandButton()
+            pendingBandsToAdd = targetCount - currentViewCount
+            post(loadNextBandRunnable)
+        } else {
+            updatePeqBandsUI()
+            updateBandIndicesUI()
         }
-
-        updatePeqBandsUI()
-        updateBandIndicesUI()
     }
+            
+
     
     private fun addAddBandButton() {
         val addBandBtn = DynamicRippleTextView(context).apply {
