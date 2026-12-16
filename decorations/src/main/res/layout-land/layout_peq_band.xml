@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/band_container"
+    android:layout_width="wrap_content"
+    android:layout_height="match_parent"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:padding="@dimen/padding_10">
+
+    <app.simple.felicity.decorations.seekbars.FelicitySeekbar
+        android:id="@+id/peq_gain_slider"
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+        app:felicityUseVerticalMode="true"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
+        android:id="@+id/peq_delete_button"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:padding="5dp"
+        android:src="@drawable/ic_delete_16dp"
+        app:buttonTintType="accent"
+        app:highlightMode="both"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
+        android:id="@+id/peq_edit_button"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:layout_marginEnd="@dimen/padding_5"
+        android:padding="5dp"
+        android:src="@drawable/ic_edit_16dp"
+        app:buttonTintType="accent"
+        app:highlightMode="both"
+        app:layout_constraintEnd_toStartOf="@+id/peq_delete_button"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <app.simple.felicity.decorations.knobs.FelicityKnobView
+        android:id="@+id/q_knob"
+        android:layout_width="@dimen/balance_knob_dimension"
+        android:layout_height="@dimen/balance_knob_dimension"
+        android:layout_marginStart="16dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@+id/frequency_knob"
+        app:layout_constraintStart_toEndOf="@+id/peq_gain_slider"
+        app:layout_constraintTop_toBottomOf="@+id/peq_edit_button"
+        app:layout_constraintHorizontal_chainStyle="spread" />
+
+    <app.simple.felicity.decorations.knobs.FelicityKnobView
+        android:id="@+id/frequency_knob"
+        android:layout_width="@dimen/balance_knob_dimension"
+        android:layout_height="@dimen/balance_knob_dimension"
+        android:layout_marginStart="16dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@+id/q_knob"
+        app:layout_constraintTop_toBottomOf="@+id/peq_edit_button" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>
