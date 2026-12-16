@@ -999,7 +999,7 @@ class FelicityEqualizer @JvmOverloads constructor(
                 override fun onProgressChanged(seekbar: FelicitySeekbar, progress: Float, fromUser: Boolean) {
                     if (fromUser) {
                         band.gain = MIN_DB + (progress / 100f) * (MAX_DB - MIN_DB)
-                        peqBandChangedListener?.onPeqBandsChanged(peqBands.toList())
+                        peqBandChangedListener?.onPeqBandsChanged(peqBands)
                     }
                 }
 
@@ -1012,7 +1012,10 @@ class FelicityEqualizer @JvmOverloads constructor(
                 }
             })
             gainSlider.setOnLongClickListener {
-                bandLongClickListener?.onBandLongClick(index, band.gain)
+                val currentIndex = peqContainerLayout.indexOfChild(view)
+                if (currentIndex != -1) {
+                    bandLongClickListener?.onBandLongClick(currentIndex, band.gain)
+                }
                 true
             }
 
@@ -1023,7 +1026,7 @@ class FelicityEqualizer @JvmOverloads constructor(
                 override fun onIncrement(value: Float) {}
                 override fun onRotate(value: Float) {
                     band.q = normalizedToQ(value / 100f)
-                    peqBandChangedListener?.onPeqBandsChanged(peqBands.toList())
+                    peqBandChangedListener?.onPeqBandsChanged(peqBands)
                 }
 
                 override fun onLabel(value: Float): String = "Q ${formatQLabel(normalizedToQ(value / 100f))}"
@@ -1043,7 +1046,7 @@ class FelicityEqualizer @JvmOverloads constructor(
                 override fun onIncrement(value: Float) {}
                 override fun onRotate(value: Float) {
                     band.frequencyHz = normalizedToFreq(value / 100f)
-                    peqBandChangedListener?.onPeqBandsChanged(peqBands.toList())
+                    peqBandChangedListener?.onPeqBandsChanged(peqBands)
                 }
 
                 override fun onLabel(value: Float): String = formatFreqLabel(normalizedToFreq(value / 100f))
@@ -1058,15 +1061,27 @@ class FelicityEqualizer @JvmOverloads constructor(
 
             val editBtn = view.findViewById<View>(R.id.peq_edit_button)
             editBtn.setOnClickListener {
-                peqBandEditClickListener?.onPeqBandEditClick(index, band)
+                val currentIndex = peqContainerLayout.indexOfChild(view)
+                if (currentIndex != -1) {
+                    peqBandEditClickListener?.onPeqBandEditClick(currentIndex, band)
+                }
             }
 
             val deleteBtn = view.findViewById<View>(R.id.peq_delete_button)
             deleteBtn.setOnClickListener {
-                peqBands.removeAt(index)
-                rebuildPeqBandsUI()
-                if (width > 0 && height > 0) recalculateLayout(width, height)
-                invalidate()
+                val currentIndex = peqContainerLayout.indexOfChild(view)
+                if (currentIndex != -1) {
+                    peqBands.removeAt(currentIndex)
+                    peqContainerLayout.removeView(view)
+                    for (i in 0 until peqContainerLayout.childCount - 1) {
+                        val child = peqContainerLayout.getChildAt(i)
+                        val cb = child.findViewById<android.widget.TextView>(R.id.current_band)
+                        cb?.text = "B${i + 1}"
+                    }
+                    if (width > 0 && height > 0) recalculateLayout(width, height)
+                    invalidate()
+                    peqBandChangedListener?.onPeqBandsChanged(peqBands)
+                }
             }
 
             val currentBand = view.findViewById<android.widget.TextView>(R.id.current_band)
