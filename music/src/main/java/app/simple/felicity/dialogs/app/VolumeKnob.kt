@@ -266,8 +266,6 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                     binding.speedKnobLayout.speedKnob.setKnobPosition(speedToKnobValue(linkedSpeed), animate = true)
                     Log.d(TAG, "Pitch lock → speed synced to ${linkedSpeed}x")
                 }
-
-                startCloseRunnable()
             }
 
             override fun onLabel(value: Float): String {
@@ -311,8 +309,6 @@ class VolumeKnob : ScopedBottomSheetFragment() {
                     binding.speedKnobLayout.pitchKnob.setKnobPosition(pitchSemitonesToKnobValue(linkedSemitones), animate = true)
                     Log.d(TAG, "Speed lock → pitch synced to $linkedSemitones st")
                 }
-
-                startCloseRunnable()
             }
 
             override fun onLabel(value: Float): String {
@@ -336,7 +332,6 @@ class VolumeKnob : ScopedBottomSheetFragment() {
             EqualizerPreferences.setPitchSpeedLocked(nowLocked)
             lockButton.setImageResource(if (nowLocked) app.simple.felicity.R.drawable.ic_locked_16dp else app.simple.felicity.R.drawable.ic_unlocked_16dp)
             Log.d(TAG, "Pitch/speed lock toggled: $nowLocked")
-            startCloseRunnable()
         }
 
         binding.speedKnobLayout.resetSpeedButton.setOnClickListener {
@@ -344,7 +339,6 @@ class VolumeKnob : ScopedBottomSheetFragment() {
             EqualizerPreferences.setPitch(0.0f)
             binding.speedKnobLayout.speedKnob.setKnobPosition(speedToKnobValue(1.0f), animate = true)
             binding.speedKnobLayout.pitchKnob.setKnobPosition(pitchSemitonesToKnobValue(0.0f), animate = true)
-            startCloseRunnable()
         }
 
         binding.viewFlipper.setOnScreenChangedListener {
