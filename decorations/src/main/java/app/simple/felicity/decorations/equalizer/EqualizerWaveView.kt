@@ -25,6 +25,13 @@ import app.simple.felicity.theme.interfaces.ThemeChangedListener
 import app.simple.felicity.theme.managers.ThemeManager
 import app.simple.felicity.theme.models.Accent
 import app.simple.felicity.theme.models.Theme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.pow
 
@@ -118,6 +125,9 @@ class EqualizerWaveView @JvmOverloads constructor(
     private val peqSinW = FloatArray(PEQ_CURVE_RESOLUTION)
     private val peqCos2W = FloatArray(PEQ_CURVE_RESOLUTION)
     private val peqSin2W = FloatArray(PEQ_CURVE_RESOLUTION)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var calculationJob: Job? = null
 
     private data class Dot(val xFrac: Float, val gainDb: Float, val color: Int)
 
@@ -261,28 +271,35 @@ class EqualizerWaveView @JvmOverloads constructor(
         currentDots.clear()
         if (isPeq) {
             val bandCoeffs = peqBands.mapNotNull { getSingleBandCoefficients(it.gain, it.q, it.frequencyHz, it.type) }
-            for (j in 0 until PEQ_CURVE_RESOLUTION) {
-                val cosW = peqCosW[j]
-                val sinW = peqSinW[j]
-                val cos2W = peqCos2W[j]
-                val sin2W = peqSin2W[j]
-                
-                var totalGainDb = 0f
-                for (coeffs in bandCoeffs) {
-                    val b0 = coeffs[0]; val b1 = coeffs[1]; val b2 = coeffs[2]; val a1 = coeffs[3]; val a2 = coeffs[4]
-                    val numReal = b0 + b1 * cosW + b2 * cos2W
-                    val numImag = b1 * sinW + b2 * sin2W
-                    val denReal = 1f + a1 * cosW + a2 * cos2W
-                    val denImag = a1 * sinW + a2 * sin2W
-                    val magSq = (numReal * numReal + numImag * numImag) / (denReal * denReal + denImag * denImag)
-                    totalGainDb += 10f * kotlin.math.log10(magSq)
-                }
-                currentCurve[j] = totalGainDb
-            }
             for ((gain, _, frequencyHz, color) in peqBands) {
                 val log2fRatio = kotlin.math.log2(frequencyHz / BASE_FREQ_HZ)
                 val xFrac = (log2fRatio + 0.5f) / BAND_COUNT
                 currentDots.add(Dot(xFrac, gain, color))
+            }
+            
+            calculationJob?.cancel()
+            calculationJob = scope.launch(Dispatchers.Default) {
+                for (j in 0 until PEQ_CURVE_RESOLUTION) {
+                    val cosW = peqCosW[j]
+                    val sinW = peqSinW[j]
+                    val cos2W = peqCos2W[j]
+                    val sin2W = peqSin2W[j]
+                    
+                    var totalGainDb = 0f
+                    for (coeffs in bandCoeffs) {
+                        val b0 = coeffs[0]; val b1 = coeffs[1]; val b2 = coeffs[2]; val a1 = coeffs[3]; val a2 = coeffs[4]
+                        val numReal = b0 + b1 * cosW + b2 * cos2W
+                        val numImag = b1 * sinW + b2 * sin2W
+                        val denReal = 1f + a1 * cosW + a2 * cos2W
+                        val denImag = a1 * sinW + a2 * sin2W
+                        val magSq = (numReal * numReal + numImag * numImag) / (denReal * denReal + denImag * denImag)
+                        totalGainDb += 10f * kotlin.math.log10(magSq)
+                    }
+                    currentCurve[j] = totalGainDb
+                }
+                withContext(Dispatchers.Main) {
+                    invalidate()
+                }
             }
         } else {
             for (j in 0 until PEQ_CURVE_RESOLUTION) {
@@ -563,6 +580,7 @@ class EqualizerWaveView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        scope.cancel()
         if (!isInEditMode) {
             ThemeManager.removeListener(this)
         }
