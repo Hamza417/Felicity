@@ -42,6 +42,7 @@ import app.simple.felicity.decorations.seekbars.FelicitySeekbar
 import app.simple.felicity.decorations.typeface.TypeFace
 import app.simple.felicity.decorations.typeface.TypeFaceTextView
 import app.simple.felicity.decorations.typeface.TypefaceStyle
+import app.simple.felicity.decorations.utils.TextViewUtils.setDrawableTint
 import app.simple.felicity.decorations.utils.VibrateUtils.vibrateEffect
 import app.simple.felicity.manager.SharedPreferences.registerSharedPreferenceChangeListener
 import app.simple.felicity.manager.SharedPreferences.unregisterSharedPreferenceChangeListener
@@ -949,7 +950,17 @@ class FelicityEqualizer @JvmOverloads constructor(
                 cornerRadius = 10f * d
                 setColor(Color.argb(18, Color.red(bandColor), Color.green(bandColor), Color.blue(bandColor)))
             }
+
             view.background = bgDrawable
+
+            val currentBand = view.findViewById<android.widget.TextView>(R.id.current_band)
+
+            currentBand.text = buildString {
+                append("B")
+                append(i + 1)
+            }
+
+            currentBand.setDrawableTint(bandColor)
         }
     }
 
@@ -1057,6 +1068,15 @@ class FelicityEqualizer @JvmOverloads constructor(
                 if (width > 0 && height > 0) recalculateLayout(width, height)
                 invalidate()
             }
+
+            val currentBand = view.findViewById<android.widget.TextView>(R.id.current_band)
+
+            currentBand.text = buildString {
+                append("B")
+                append(index + 1)
+            }
+
+            currentBand.setDrawableTint(bandColor)
         }
 
         val addBandBtn = DynamicRippleTextView(context).apply {

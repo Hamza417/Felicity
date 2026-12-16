@@ -12,10 +12,11 @@
         android:id="@+id/peq_gain_slider"
         android:layout_width="wrap_content"
         android:layout_height="0dp"
+        android:layout_marginTop="16dp"
         app:felicityUseVerticalMode="true"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toBottomOf="@+id/current_band" />
 
     <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
         android:id="@+id/peq_delete_button"
@@ -60,5 +61,17 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@+id/peq_gain_slider"
         app:layout_constraintTop_toBottomOf="@+id/q_knob" />
+
+    <app.simple.felicity.decorations.typeface.TypeFaceTextView
+        android:id="@+id/current_band"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="@dimen/text_size_12"
+        app:appFontStyle="bold"
+        app:drawableStartCompat="@drawable/ic_dot_16dp"
+        app:drawableTintStyle="accent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:textColorStyle="tertiary" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
