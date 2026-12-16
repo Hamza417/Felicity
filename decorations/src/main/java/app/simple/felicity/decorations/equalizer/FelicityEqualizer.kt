@@ -14,6 +14,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Looper
+import android.os.MessageQueue
 import android.os.VibrationEffect
 import android.util.AttributeSet
 import android.view.Gravity
@@ -25,7 +27,9 @@ import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.annotation.ColorInt
+import androidx.asynclayoutinflater.view.AsyncLayoutInflater
 import androidx.core.view.isNotEmpty
 import androidx.core.view.setPadding
 import androidx.dynamicanimation.animation.FlingAnimation
@@ -101,10 +105,11 @@ class FelicityEqualizer @JvmOverloads constructor(
      * the user is dragging the gain slider, turning the Q knob, or turning the
      * frequency knob. The full band list is provided so the listener can push a
      * complete snapshot to the DSP without having to query the view again.
-     *
-     * @param bands A snapshot of all PEQ bands in their updated state.
      */
     fun interface OnPeqBandChangedListener {
+        /**
+         * @param bands A snapshot of all PEQ bands in their updated state.
+         */
         fun onPeqBandsChanged(bands: List<PeqBand>)
     }
 
@@ -172,16 +177,19 @@ class FelicityEqualizer @JvmOverloads constructor(
         private const val TAG = "FelicityEqualizer"
 
         /**
+         * Fallback delay (ms) to kick off async PEQ inflation if the main thread
+         * never reaches an idle state (e.g., due to continuous animations).
+         */
+        private const val PEQ_DEFER_FALLBACK_MS = 120L
+
+        /**
          * Knob body diameter in dp. Section width is derived from this so the layout
          * always wraps its contents rather than relying on a hard-coded section size.
          */
         private const val PEQ_KNOB_DIAMETER_DP = 112f
 
         /** Horizontal inset on both sides of each section, in dp. */
-        private const val PEQ_SECTION_H_PADDING_DP = 16F
-
-        /** Radius of the delete button circle drawn at the top-right corner of each section. */
-        private const val PEQ_DELETE_BTN_RADIUS_DP = 12f
+        private const val PEQ_SECTION_H_PADDING_DP = 16f
 
         /** Minimum Q value exposed by the frequency knob. */
         const val PEQ_Q_MIN = 0.1f
@@ -211,15 +219,35 @@ class FelicityEqualizer @JvmOverloads constructor(
         enum class Mode { GRAPHIC, PARAMETRIC }
     }
 
+    /**
+     * Caches child views and the background drawable for a single PEQ band item
+     * so binding runs in O(1) without repeated findViewById or drawable allocations.
+     */
+    private class PeqBandHolder(root: View) {
+        val gainSlider: FelicitySeekbar = root.findViewById(R.id.peq_gain_slider)
+        val qKnob: FelicityKnobView = root.findViewById(R.id.q_knob)
+        val freqKnob: FelicityKnobView = root.findViewById(R.id.frequency_knob)
+        val editBtn: View = root.findViewById(R.id.peq_edit_button)
+        val deleteBtn: View = root.findViewById(R.id.peq_delete_button)
+        val currentBand: TextView = root.findViewById(R.id.current_band)
+        val bgDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+        }
+
+        init {
+            root.background = bgDrawable
+        }
+    }
+
     // -------------------------------------------------------------------------
     // State
     // -------------------------------------------------------------------------
 
     /** Raw gain values for EQ bands 0–9 in dB. */
-    private val gains = FloatArray(BAND_COUNT) { DEFAULT_DB }
+    private val gains = FloatArray(BAND_COUNT)
 
     /** Animated display values for EQ bands 0–9 (driven by ValueAnimator). */
-    private val displayGains = FloatArray(BAND_COUNT) { DEFAULT_DB }
+    private val displayGains = FloatArray(BAND_COUNT)
     private val gainAnimators = arrayOfNulls<ValueAnimator>(BAND_COUNT)
 
     /** Raw gain for the preamp in dB. */
@@ -245,8 +273,7 @@ class FelicityEqualizer @JvmOverloads constructor(
     // -------------------------------------------------------------------------
 
     /**
-     * Switches between the 10-band graphic EQ and the parametric EQ.
-     * Changing this triggers a full layout recalculation and redraw.
+     * Container for parametric EQ band views.
      */
     private val peqContainerLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -256,10 +283,37 @@ class FelicityEqualizer @JvmOverloads constructor(
         clipToPadding = false
     }
 
+    private val asyncInflater by lazy { AsyncLayoutInflater(context) }
+
+    /** Monotonic token used to discard stale async inflation callbacks. */
+    private var peqLoadGeneration = 0
+
+    /** True whenever [peqContainerLayout] has not yet finished reflecting [peqBands]. */
+    private var peqViewsDirty = true
+
+    /** Active IdleHandler waiting to start deferred PEQ inflation after open frames settle. */
+    private var pendingIdleHandler: MessageQueue.IdleHandler? = null
+
+    /** Fallback runnable that starts deferred PEQ inflation if IdleHandler doesn't fire in time. */
+    private var pendingDeferFallback: Runnable? = null
+
+    /**
+     * Switches between the 10-band graphic EQ and the parametric EQ.
+     * Changing this triggers a full layout recalculation and redraw, while deferring
+     * PEQ band inflation until parametric mode is actually visible.
+     */
     var mode: Mode = Mode.GRAPHIC
         set(value) {
+            if (field == value) return
             field = value
             peqContainerLayout.visibility = if (value == Mode.PARAMETRIC) VISIBLE else GONE
+            if (value == Mode.PARAMETRIC) {
+                if (peqViewsDirty && isAttachedToWindow) {
+                    scheduleDeferredPeqRebuild()
+                }
+            } else {
+                cancelPendingPeqLoad()
+            }
             if (width > 0 && height > 0) recalculateLayout(width, height)
             invalidate()
         }
@@ -397,9 +451,6 @@ class FelicityEqualizer @JvmOverloads constructor(
      * Uniform vertical padding applied to both the top of the slider track and the
      * bottom of the label row. Increase this to add breathing room above the sliders
      * and below the frequency/value text; decrease it to make the widget more compact.
-     *
-     * Defaults to 8 dp, which avoids the excessive bottom gap that `sliderVerticalPaddingPx`
-     * used to produce when it was reused for both ends of the layout.
      */
     var verticalPaddingDp: Float = 16f
         set(value) {
@@ -457,8 +508,6 @@ class FelicityEqualizer @JvmOverloads constructor(
 
     /**
      * Filled gradient paint used to draw the translucent fade below the Bézier curve.
-     * The [LinearGradient] shader is rebuilt dynamically in [drawBezierFill] each frame
-     * because the gradient bounds change as the user drags the band thumbs.
      */
     private val bezierFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -579,11 +628,6 @@ class FelicityEqualizer @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
-    /**
-     * The trash/delete icon loaded from ic_delete.xml, tinted red so it reads clearly
-     * against the translucent button background. Loaded once and reused each frame.
-     */
-
     // -------------------------------------------------------------------------
     // Init
     // -------------------------------------------------------------------------
@@ -627,13 +671,11 @@ class FelicityEqualizer @JvmOverloads constructor(
         bezierPaint.color = bezierColor
         bezierPaint.strokeWidth = bezierStrokePx
 
-
         thumbPillDrawable.fillColor = thumbInnerColor
         thumbPillDrawable.ringColor = thumbRingColor
 
         trackProgressPaint.color = accentColor
         trackProgressPaint.strokeWidth = trackStrokePx
-
 
         pressRingPaint.color = accentColor
         pressRingPaint.strokeWidth = 1.5f * d
@@ -692,6 +734,18 @@ class FelicityEqualizer @JvmOverloads constructor(
             setCornerRadius(10f * d)
             callback = this@FelicityEqualizer
         }
+
+        // Refresh already-inflated PEQ band accents and the add-band button background
+        if (peqContainerLayout.isNotEmpty()) {
+            val bandCount = currentPeqBandViewCount()
+            for (i in 0 until bandCount) {
+                peqContainerLayout.getChildAt(i)?.let { bindPeqBandView(it, i) }
+            }
+            val lastView = peqContainerLayout.getChildAt(peqContainerLayout.childCount - 1)
+            if (lastView is DynamicRippleTextView) {
+                lastView.background = addBandRipple
+            }
+        }
     }
 
     private fun setupTextPaints() {
@@ -707,38 +761,29 @@ class FelicityEqualizer @JvmOverloads constructor(
 
     /**
      * Applies or removes GPU shadow layers on [bezierPaint] and [trackProgressPaint].
-     *
-     * [Paint.setShadowLayer] is composited on the GPU by the HWUI RenderThread pipeline
-     * (API 28+) without requiring [LAYER_TYPE_SOFTWARE], so the view stays hardware
-     * accelerated and renders at full frame rate. The shadow radius and color are
-     * derived from the current accent color so the glow always matches the UI theme.
-     *
-     * Called from [updateShadowEffect] when the preference changes and from
-     * [applyPaintColors] whenever the accent or theme colors are updated.
      */
     private fun applyShadowLayers() {
+        val r = Color.red(bezierColor)
+        val g = Color.green(bezierColor)
+        val b = Color.blue(bezierColor)
+
         if (shadowEffectEnabled) {
-            val r = Color.red(bezierColor)
-            val g = Color.green(bezierColor)
-            val b = Color.blue(bezierColor)
             val glowColor = Color.argb(200, r, g, b)
             val progressGlowColor = Color.argb(160, r, g, b)
 
             bezierPaint.setShadowLayer(10f * d, 0f, 0f, glowColor)
             trackProgressPaint.setShadowLayer(8f * d, 0f, 0f, progressGlowColor)
-
-            bezierGradient = LinearGradient(0f, 0f, 0f, 1f, Color.argb(52, r, g, b), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-            bezierFillPaint.shader = bezierGradient
         } else {
             bezierPaint.clearShadowLayer()
             trackProgressPaint.clearShadowLayer()
-
-            val r = Color.red(bezierColor)
-            val g = Color.green(bezierColor)
-            val b = Color.blue(bezierColor)
-            bezierGradient = LinearGradient(0f, 0f, 0f, 1f, Color.argb(52, r, g, b), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-            bezierFillPaint.shader = bezierGradient
         }
+
+        bezierGradient = LinearGradient(
+                0f, 0f, 0f, 1f,
+                Color.argb(52, r, g, b), Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+        )
+        bezierFillPaint.shader = bezierGradient
     }
 
     /**
@@ -756,15 +801,8 @@ class FelicityEqualizer @JvmOverloads constructor(
     // Layout geometry
     // -------------------------------------------------------------------------
 
-    /**
-     * Tells the View that every PEQ knob drawable belongs to this view, so when a
-     * drawable calls [android.graphics.drawable.Drawable.invalidateSelf] — for example
-     * during a press-color animation — the invalidation actually reaches [onDraw].
-     * Without this, the base [invalidateDrawable] silently discards the call.
-     */
     override fun verifyDrawable(who: Drawable): Boolean {
-        if (who === addBandRipple) return true
-        return super.verifyDrawable(who)
+        return who === addBandRipple || super.verifyDrawable(who)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -886,22 +924,33 @@ class FelicityEqualizer @JvmOverloads constructor(
     /** Replaces the PEQ band list with the given bands and refreshes the layout. */
     fun setPeqBands(bands: List<PeqBand>) {
         if (isUserInteracting) return
-        if (bands.size == peqBands.size) {
+
+        val currentBandViews = currentPeqBandViewCount()
+        if (bands.size == peqBands.size && currentBandViews == bands.size && !peqViewsDirty) {
             for (i in bands.indices) {
                 peqBands[i].gain = bands[i].gain
                 peqBands[i].q = bands[i].q
                 peqBands[i].frequencyHz = bands[i].frequencyHz
                 peqBands[i].color = bands[i].color
                 peqBands[i].type = bands[i].type
+                if (mode == Mode.PARAMETRIC) {
+                    peqContainerLayout.getChildAt(i)?.let { bindPeqBandView(it, i) }
+                }
             }
-            updatePeqBandsUI()
+            if (mode != Mode.PARAMETRIC) {
+                peqViewsDirty = true
+            }
             invalidate()
             return
         }
 
         peqBands.clear()
         peqBands.addAll(bands)
-        rebuildPeqBandsUI()
+        peqViewsDirty = true
+
+        if (mode == Mode.PARAMETRIC && isAttachedToWindow) {
+            scheduleDeferredPeqRebuild()
+        }
         if (width > 0 && height > 0) recalculateLayout(width, height)
         invalidate()
     }
@@ -910,138 +959,216 @@ class FelicityEqualizer @JvmOverloads constructor(
     fun addPeqBand(band: PeqBand = PeqBand()) {
         if (isUserInteracting) return
         peqBands.add(band)
-        
-        // Remove the "ADD BAND" button if it exists
+
+        if (mode != Mode.PARAMETRIC || !isAttachedToWindow) {
+            peqViewsDirty = true
+            return
+        }
+
+        // If an async load is still in flight or views are out of sync, let the async pipeline finish cleanly
+        if (peqViewsDirty || currentPeqBandViewCount() < peqBands.size - 1) {
+            peqViewsDirty = true
+            scheduleDeferredPeqRebuild()
+            return
+        }
+
+        removeAddBandButtonIfPresent()
+
+        val newIndex = peqBands.lastIndex
+        val view = createPeqBandView()
+        peqContainerLayout.addView(view)
+        bindPeqBandView(view, newIndex)
+        addAddBandButton()
+
+        if (width > 0 && height > 0) recalculateLayout(width, height)
+        invalidate()
+    }
+
+    // -------------------------------------------------------------------------
+    // PEQ deferred & async view management
+    // -------------------------------------------------------------------------
+
+    private fun currentPeqBandViewCount(): Int {
+        val count = peqContainerLayout.childCount
+        if (count == 0) return 0
+        val last = peqContainerLayout.getChildAt(count - 1)
+        return if (last is DynamicRippleTextView) count - 1 else count
+    }
+
+    private fun removeAddBandButtonIfPresent() {
         if (peqContainerLayout.isNotEmpty()) {
             val lastView = peqContainerLayout.getChildAt(peqContainerLayout.childCount - 1)
             if (lastView is DynamicRippleTextView) {
                 peqContainerLayout.removeView(lastView)
             }
         }
-        
-        // Add the new band view and then re-add the "ADD BAND" button
-        val view = createPeqBandView()
-        peqContainerLayout.addView(view)
-        updatePeqBandsUI()
-        addAddBandButton()
-        
-        updateBandIndicesUI()
-        if (width > 0 && height > 0) recalculateLayout(width, height)
-        invalidate()
     }
 
-    private fun updatePeqBandsUI() {
-        for (i in peqBands.indices) {
-            val band = peqBands[i]
-            val view = peqContainerLayout.getChildAt(i) ?: continue
-
-            val gainSlider = view.findViewById<FelicitySeekbar>(R.id.peq_gain_slider)
-            val currentProgress = ((band.gain - MIN_DB) / (MAX_DB - MIN_DB) * 100f).coerceIn(0f, 100f)
-            if (abs((gainSlider?.getProgress() ?: 0f) - currentProgress) > 0.01f) {
-                gainSlider?.setProgress(currentProgress, false)
-            }
-
-            val qKnob = view.findViewById<FelicityKnobView>(R.id.q_knob)
-            val qTarget = qToNormalized(band.q) * 100f
-            if (abs((qKnob?.getKnobPosition() ?: 0f) - qTarget) > 0.01f) {
-                qKnob?.setKnobPosition(qTarget, animate = false)
-            }
-
-            val freqKnob = view.findViewById<FelicityKnobView>(R.id.frequency_knob)
-            val freqTarget = freqToNormalized(band.frequencyHz) * 100f
-            if (abs((freqKnob?.getKnobPosition() ?: 0f) - freqTarget) > 0.01f) {
-                freqKnob?.setKnobPosition(freqTarget, animate = false)
-            }
-
-            val bandColor = if (band.color == 0) accentColor else band.color
-            val bgDrawable = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10f * d
-                setColor(Color.argb(18, Color.red(bandColor), Color.green(bandColor), Color.blue(bandColor)))
-            }
-            view.background = bgDrawable
-            
-            gainSlider?.setProgressColor(bandColor)
-            gainSlider?.setLabelBackgroundColor(bandColor)
-
-            val currentBand = view.findViewById<android.widget.TextView>(R.id.current_band)
-            currentBand.setDrawableTint(bandColor)
+    private fun cancelPendingPeqLoad() {
+        peqLoadGeneration++
+        pendingIdleHandler?.let {
+            Looper.myQueue().removeIdleHandler(it)
+            pendingIdleHandler = null
+        }
+        pendingDeferFallback?.let {
+            removeCallbacks(it)
+            pendingDeferFallback = null
         }
     }
 
-    private var pendingBandsToAdd = 0
-    private val loadNextBandRunnable = object : Runnable {
-        override fun run() {
-            if (pendingBandsToAdd > 0) {
-                val view = createPeqBandView()
-                view.alpha = 0f
-                view.scaleY = 0.7f
-                view.scaleX = 0.7f
-                peqContainerLayout.addView(view)
-                
-                updatePeqBandsUI()
-                updateBandIndicesUI()
+    /**
+     * Defers PEQ view inflation until the main thread finishes its initial open/transition
+     * frames (via [MessageQueue.IdleHandler]), with a short fallback timeout so continuous
+     * animations elsewhere on screen can never starve the load.
+     */
+    private fun scheduleDeferredPeqRebuild() {
+        cancelPendingPeqLoad()
+        val generation = peqLoadGeneration
 
-                view.animate()
-                    .alpha(1f)
-                    .scaleY(1f)
-                    .scaleX(1f)
-                    .setDuration(500)
-                    .setInterpolator(DecelerateInterpolator(3F))
-                    .start()
-                
-                if (width > 0 && height > 0) recalculateLayout(width, height)
-                    
-                pendingBandsToAdd--
-                if (pendingBandsToAdd > 0) {
-                    postDelayed(this, 30)
-                } else {
-                    addAddBandButton()
-                    if (width > 0 && height > 0) recalculateLayout(width, height)
-                    invalidate()
-                }
+        val startRebuild = {
+            pendingIdleHandler?.let {
+                Looper.myQueue().removeIdleHandler(it)
+                pendingIdleHandler = null
+            }
+            pendingDeferFallback?.let {
+                removeCallbacks(it)
+                pendingDeferFallback = null
+            }
+            if (generation == peqLoadGeneration && isAttachedToWindow && mode == Mode.PARAMETRIC) {
+                rebuildPeqBandsAsync(generation)
             }
         }
+
+        val idleHandler = MessageQueue.IdleHandler {
+            startRebuild()
+            false
+        }
+        val fallback = Runnable { startRebuild() }
+
+        pendingIdleHandler = idleHandler
+        pendingDeferFallback = fallback
+        Looper.myQueue().addIdleHandler(idleHandler)
+        postDelayed(fallback, PEQ_DEFER_FALLBACK_MS)
     }
 
-    private fun rebuildPeqBandsUI() {
-        val currentViewCount = if (peqContainerLayout.isNotEmpty()) {
-            if (peqContainerLayout.getChildAt(peqContainerLayout.childCount - 1) is DynamicRippleTextView) {
-                peqContainerLayout.childCount - 1
-            } else {
-                peqContainerLayout.childCount
-            }
-        } else {
-            peqContainerLayout.childCount
-        }
+    private fun rebuildPeqBandsAsync(generation: Int) {
+        if (generation != peqLoadGeneration || !isAttachedToWindow || mode != Mode.PARAMETRIC) return
+
+        removeAddBandButtonIfPresent()
+        val currentCount = peqContainerLayout.childCount
         val targetCount = peqBands.size
 
-        removeCallbacks(loadNextBandRunnable)
-
-        if (currentViewCount > targetCount) {
-            peqContainerLayout.removeViews(targetCount, currentViewCount - targetCount)
-            updatePeqBandsUI()
-            updateBandIndicesUI()
-        } else if (currentViewCount < targetCount) {
-            // Remove the addBandBtn temporarily if it exists
-            if (peqContainerLayout.isNotEmpty()) {
-                val lastView = peqContainerLayout.getChildAt(peqContainerLayout.childCount - 1)
-                if (lastView is DynamicRippleTextView) {
-                    peqContainerLayout.removeView(lastView)
-                }
+        if (currentCount > targetCount) {
+            peqContainerLayout.removeViews(targetCount, currentCount - targetCount)
+            for (i in 0 until targetCount) {
+                peqContainerLayout.getChildAt(i)?.let { bindPeqBandView(it, i) }
             }
+            addAddBandButton()
+            peqViewsDirty = false
+            if (width > 0 && height > 0) recalculateLayout(width, height)
+            invalidate()
+            return
+        }
 
-            pendingBandsToAdd = targetCount - currentViewCount
-            post(loadNextBandRunnable)
-        } else {
-            updatePeqBandsUI()
-            updateBandIndicesUI()
+        // Re-bind any already-inflated band views in place (O(1) per band)
+        for (i in 0 until currentCount) {
+            peqContainerLayout.getChildAt(i)?.let { bindPeqBandView(it, i) }
+        }
+
+        if (currentCount == targetCount) {
+            addAddBandButton()
+            peqViewsDirty = false
+            if (width > 0 && height > 0) recalculateLayout(width, height)
+            invalidate()
+            return
+        }
+
+        // Inflate remaining bands off the main thread one by one
+        inflateNextBandAsync(currentCount, targetCount, generation)
+    }
+
+    private fun inflateNextBandAsync(index: Int, targetCount: Int, generation: Int) {
+        if (generation != peqLoadGeneration || !isAttachedToWindow || mode != Mode.PARAMETRIC) return
+
+        asyncInflater.inflate(R.layout.layout_peq_band, peqContainerLayout) { view, _, _ ->
+            if (generation != peqLoadGeneration || !isAttachedToWindow || mode != Mode.PARAMETRIC) return@inflate
+            if (index >= peqBands.size) return@inflate
+
+            setupPeqBandView(view)
+            view.alpha = 0f
+            view.scaleX = 0.8f
+            view.scaleY = 0.8f
+            peqContainerLayout.addView(view)
+            bindPeqBandView(view, index)
+
+            view.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(500L)
+                .withLayer()
+                .setInterpolator(DecelerateInterpolator(2.5f))
+                .start()
+
+            if (width > 0 && height > 0) recalculateLayout(width, height)
+
+            val nextIndex = index + 1
+            if (nextIndex < targetCount && nextIndex < peqBands.size) {
+                // Yield one frame before starting the next band so layout/draw stays responsive
+                postOnAnimation { inflateNextBandAsync(nextIndex, targetCount, generation) }
+            } else {
+                addAddBandButton()
+                peqViewsDirty = false
+                if (width > 0 && height > 0) recalculateLayout(width, height)
+                invalidate()
+            }
         }
     }
-            
 
-    
+    /**
+     * Binds a single PEQ band view at [index] in O(1) using its cached [PeqBandHolder].
+     */
+    private fun bindPeqBandView(view: View, index: Int) {
+        if (index !in peqBands.indices) return
+        val holder = view.tag as? PeqBandHolder ?: return
+        val band = peqBands[index]
+
+        val currentProgress = ((band.gain - MIN_DB) / (MAX_DB - MIN_DB) * 100f).coerceIn(0f, 100f)
+        if (abs(holder.gainSlider.getProgress() - currentProgress) > 0.01f) {
+            holder.gainSlider.setProgress(currentProgress, false)
+        }
+
+        val qTarget = qToNormalized(band.q) * 100f
+        if (abs(holder.qKnob.getKnobPosition() - qTarget) > 0.01f) {
+            holder.qKnob.setKnobPosition(qTarget, animate = false)
+        }
+
+        val freqTarget = freqToNormalized(band.frequencyHz) * 100f
+        if (abs(holder.freqKnob.getKnobPosition() - freqTarget) > 0.01f) {
+            holder.freqKnob.setKnobPosition(freqTarget, animate = false)
+        }
+
+        val bandColor = if (band.color == 0) accentColor else band.color
+        holder.bgDrawable.cornerRadius = 10f * d
+        holder.bgDrawable.setColor(
+                Color.argb(18, Color.red(bandColor), Color.green(bandColor), Color.blue(bandColor))
+        )
+
+        holder.gainSlider.setProgressColor(bandColor)
+        holder.gainSlider.setLabelBackgroundColor(bandColor)
+        holder.currentBand.setDrawableTint(bandColor)
+        holder.currentBand.text = buildString {
+            append("B")
+            append(index + 1)
+        }
+    }
+
     private fun addAddBandButton() {
+        if (peqContainerLayout.isNotEmpty() &&
+                peqContainerLayout.getChildAt(peqContainerLayout.childCount - 1) is DynamicRippleTextView) {
+            return
+        }
+
         val addBandBtn = DynamicRippleTextView(context).apply {
             text = context.getString(R.string.add_band)
             setTypeFaceStyle(TypefaceStyle.BOLD.style)
@@ -1066,6 +1193,11 @@ class FelicityEqualizer @JvmOverloads constructor(
 
     private fun createPeqBandView(): View {
         val view = LayoutInflater.from(context).inflate(R.layout.layout_peq_band, peqContainerLayout, false)
+        setupPeqBandView(view)
+        return view
+    }
+
+    private fun setupPeqBandView(view: View) {
         val layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.MATCH_PARENT
@@ -1075,15 +1207,17 @@ class FelicityEqualizer @JvmOverloads constructor(
         }
         view.layoutParams = layoutParams
 
-        val gainSlider = view.findViewById<FelicitySeekbar>(R.id.peq_gain_slider)
-        gainSlider.setLabelTextColor(Color.WHITE)
-        gainSlider.setLabelHighlightColor(Color.WHITE)
-        gainSlider.dualMode = true
-        gainSlider.setLeftLabelProvider { _, _, _ -> 
+        val holder = PeqBandHolder(view)
+        view.tag = holder
+
+        holder.gainSlider.setLabelTextColor(Color.WHITE)
+        holder.gainSlider.setLabelHighlightColor(Color.WHITE)
+        holder.gainSlider.dualMode = true
+        holder.gainSlider.setLeftLabelProvider { _, _, _ ->
             val index = peqContainerLayout.indexOfChild(view)
-            if (index in peqBands.indices) formatGain(peqBands[index].gain) else "0" 
+            if (index in peqBands.indices) formatGain(peqBands[index].gain) else "0"
         }
-        gainSlider.setOnSeekChangeListener(object : FelicitySeekbar.OnSeekChangeListener {
+        holder.gainSlider.setOnSeekChangeListener(object : FelicitySeekbar.OnSeekChangeListener {
             override fun onProgressChanged(seekbar: FelicitySeekbar, progress: Float, fromUser: Boolean) {
                 if (fromUser) {
                     val index = peqContainerLayout.indexOfChild(view)
@@ -1102,7 +1236,7 @@ class FelicityEqualizer @JvmOverloads constructor(
                 isUserInteracting = false
             }
         })
-        gainSlider.setOnLongClickListener {
+        holder.gainSlider.setOnLongClickListener {
             val currentIndex = peqContainerLayout.indexOfChild(view)
             if (currentIndex in peqBands.indices) {
                 bandLongClickListener?.onBandLongClick(currentIndex, peqBands[currentIndex].gain)
@@ -1110,12 +1244,11 @@ class FelicityEqualizer @JvmOverloads constructor(
             true
         }
 
-        val qKnob = view.findViewById<FelicityKnobView>(R.id.q_knob)
-        qKnob.knobMode = KnobMode.FIXED
-        qKnob.majorTickCount = 12
-        qKnob.minorTicksPerInterval = 3
-        qKnob.setTickTexts(formatQLabel(PEQ_Q_MIN), formatQLabel(PEQ_Q_MAX))
-        qKnob.setListener(object : FelicityKnobListener {
+        holder.qKnob.knobMode = KnobMode.FIXED
+        holder.qKnob.majorTickCount = 12
+        holder.qKnob.minorTicksPerInterval = 3
+        holder.qKnob.setTickTexts(formatQLabel(PEQ_Q_MIN), formatQLabel(PEQ_Q_MAX))
+        holder.qKnob.setListener(object : FelicityKnobListener {
             override fun onIncrement(value: Float) {}
             override fun onRotate(value: Float) {
                 val index = peqContainerLayout.indexOfChild(view)
@@ -1135,12 +1268,11 @@ class FelicityEqualizer @JvmOverloads constructor(
             }
         })
 
-        val freqKnob = view.findViewById<FelicityKnobView>(R.id.frequency_knob)
-        freqKnob.knobMode = KnobMode.FIXED
-        freqKnob.majorTickCount = 20
-        freqKnob.minorTicksPerInterval = 5
-        freqKnob.setTickTexts(formatFreqLabel(PEQ_FREQ_MIN_HZ), formatFreqLabel(PEQ_FREQ_MAX_HZ))
-        freqKnob.setListener(object : FelicityKnobListener {
+        holder.freqKnob.knobMode = KnobMode.FIXED
+        holder.freqKnob.majorTickCount = 20
+        holder.freqKnob.minorTicksPerInterval = 5
+        holder.freqKnob.setTickTexts(formatFreqLabel(PEQ_FREQ_MIN_HZ), formatFreqLabel(PEQ_FREQ_MAX_HZ))
+        holder.freqKnob.setListener(object : FelicityKnobListener {
             override fun onIncrement(value: Float) {}
             override fun onRotate(value: Float) {
                 val index = peqContainerLayout.indexOfChild(view)
@@ -1160,39 +1292,39 @@ class FelicityEqualizer @JvmOverloads constructor(
             }
         })
 
-        val editBtn = view.findViewById<View>(R.id.peq_edit_button)
-        editBtn.setOnClickListener {
+        holder.editBtn.setOnClickListener {
             val currentIndex = peqContainerLayout.indexOfChild(view)
             if (currentIndex in peqBands.indices) {
                 peqBandEditClickListener?.onPeqBandEditClick(currentIndex, peqBands[currentIndex])
             }
         }
 
-        val deleteBtn = view.findViewById<View>(R.id.peq_delete_button)
-        deleteBtn.setOnClickListener {
+        holder.deleteBtn.setOnClickListener {
             val currentIndex = peqContainerLayout.indexOfChild(view)
             if (currentIndex in peqBands.indices) {
+                val wasLoading = peqViewsDirty
+                cancelPendingPeqLoad()
                 peqBands.removeAt(currentIndex)
                 peqContainerLayout.removeView(view)
                 updateBandIndicesUI()
+                if (wasLoading && currentPeqBandViewCount() < peqBands.size) {
+                    peqViewsDirty = true
+                    scheduleDeferredPeqRebuild()
+                }
                 if (width > 0 && height > 0) recalculateLayout(width, height)
                 invalidate()
                 peqBandChangedListener?.onPeqBandsChanged(peqBands)
             }
         }
-
-        return view
     }
 
     private fun updateBandIndicesUI() {
-        for (i in 0 until peqContainerLayout.childCount - 1) { // -1 to skip "ADD BAND" button
-            val child = peqContainerLayout.getChildAt(i)
-            val currentBand = child.findViewById<android.widget.TextView>(R.id.current_band)
-            if (currentBand != null) {
-                currentBand.text = buildString {
-                    append("B")
-                    append(i + 1)
-                }
+        val count = currentPeqBandViewCount()
+        for (i in 0 until count) {
+            val holder = peqContainerLayout.getChildAt(i)?.tag as? PeqBandHolder ?: continue
+            holder.currentBand.text = buildString {
+                append("B")
+                append(i + 1)
             }
         }
     }
@@ -1293,7 +1425,6 @@ class FelicityEqualizer @JvmOverloads constructor(
 
     private fun drawCenterLine(canvas: Canvas) {
         val zeroY = gainToThumbY(0f)
-        // Span the full content including the preamp column.
         val lineLeft = centeringOffset - scrollOffset
         val lineRight = lineLeft + contentWidth
         canvas.drawLine(lineLeft, zeroY, lineRight, zeroY, centerLinePaint)
@@ -1321,13 +1452,15 @@ class FelicityEqualizer @JvmOverloads constructor(
     /**
      * Draws the track line, progress segment (with optional glow), and pill thumb for a
      * single column at [cx] with the thumb positioned at [thumbY].
-     *
-     * @param cx        View-space X center of the column.
-     * @param thumbY    View-space Y of the thumb center.
-     * @param zeroY     View-space Y corresponding to 0 dB reference.
-     * @param scale     Current press-scale for the thumb.
      */
-    private fun drawColumnTrackAndThumb(canvas: Canvas, cx: Float, thumbY: Float, zeroY: Float, scale: Float, @ColorInt bandColor: Int = accentColor) {
+    private fun drawColumnTrackAndThumb(
+            canvas: Canvas,
+            cx: Float,
+            thumbY: Float,
+            zeroY: Float,
+            scale: Float,
+            @ColorInt bandColor: Int = accentColor
+    ) {
         val originalTrackColor = trackProgressPaint.color
         val originalPressColor = pressRingPaint.color
         val originalThumbColor = thumbPillDrawable.fillColor
@@ -1374,8 +1507,6 @@ class FelicityEqualizer @JvmOverloads constructor(
 
     /**
      * Draws the Catmull-Rom spline connecting the 10 EQ-band thumbs (not the preamp).
-     * The glow effect is applied via [Paint.setShadowLayer] directly on [bezierPaint],
-     * keeping rendering on the hardware-accelerated layer at all times.
      */
     private fun drawBezierCurve(canvas: Canvas) {
         bezierPath.reset()
@@ -1403,18 +1534,10 @@ class FelicityEqualizer @JvmOverloads constructor(
 
     /**
      * Draws a translucent gradient fill below the Catmull-Rom spline to add visual depth.
-     *
-     * The filled path traces the same spline as [drawBezierCurve] and then closes
-     * downward to [trackBottom]. A vertical [LinearGradient] fades from the accent
-     * color (low opacity) at the topmost visible point of the curve to fully transparent
-     * at [trackBottom], so the fill never reaches the label row at the bottom of the view.
-     *
-     * Must be called BEFORE [drawBezierCurve] in [onDraw] so the stroke renders on top.
      */
     private fun drawBezierFill(canvas: Canvas) {
         bezierFillPath.reset()
 
-        // Trace the same Catmull-Rom spline as drawBezierCurve.
         bezierFillPath.moveTo(bezierPtsX[0], bezierPtsY[0])
         for (i in 0 until BAND_COUNT - 1) {
             val p0x = if (i > 0) bezierPtsX[i - 1] else bezierPtsX[i]
@@ -1433,14 +1556,10 @@ class FelicityEqualizer @JvmOverloads constructor(
             bezierFillPath.cubicTo(cp1x, cp1y, cp2x, cp2y, p2x, p2y)
         }
 
-        // Close the path straight down to trackBottom, across, and back up to the start,
-        // so the filled area sits entirely below the spline line.
         bezierFillPath.lineTo(bezierPtsX.last(), trackBottom)
         bezierFillPath.lineTo(bezierPtsX.first(), trackBottom)
         bezierFillPath.close()
 
-        // Gradient runs from the topmost (smallest Y) visible curve point to trackBottom.
-        // This makes the fill feel anchored to wherever the curve sits at any given moment.
         var topY = bezierPtsY[0]
         for (i in 1 until BAND_COUNT) {
             if (bezierPtsY[i] < topY) topY = bezierPtsY[i]
@@ -1478,7 +1597,6 @@ class FelicityEqualizer @JvmOverloads constructor(
         val freqY = textRegionTop + freqTextPaint.fontSpacing * 0.85f
         val valueY = freqY + freqTextPaint.fontSpacing
 
-        // Draw "PREAMP" in the accent color to match the highlighted region.
         val savedFreqColor = freqTextPaint.color
         freqTextPaint.color = accentColor
         canvas.drawText("PREAMP", cx, freqY, freqTextPaint)
@@ -1493,11 +1611,10 @@ class FelicityEqualizer @JvmOverloads constructor(
     // -------------------------------------------------------------------------
 
     /**
-     * Draws the entire parametric EQ layout: the shared preamp slider on the left,
-     * then one section per PEQ band, then an "Add Band" button at the end.
+     * Draws the parametric EQ preamp column on the left; PEQ band views are hosted
+     * inside [peqContainerLayout].
      */
     private fun drawParametricMode(canvas: Canvas) {
-        // Preamp column is shared with graphic mode and stays on the left.
         drawPreampBackground(canvas)
         drawPreampSeparator(canvas)
         drawPreampTrackAndThumb(canvas)
@@ -1507,7 +1624,7 @@ class FelicityEqualizer @JvmOverloads constructor(
     /** Returns a compact Q label string (e.g., "1.0" or "0.5"). */
     private fun formatQLabel(q: Float): String = "%.1f".format(q)
 
-    /** Maps Q factor (0.1..10) to a normalized 0..1 value on a log scale. */
+    /** Maps Q factor (0.1..12) to a normalized 0..1 value on a log scale. */
     private fun qToNormalized(q: Float): Float {
         val clamped = q.coerceIn(PEQ_Q_MIN, PEQ_Q_MAX)
         return (ln(clamped.toDouble()) - ln(PEQ_Q_MIN.toDouble())).toFloat() /
@@ -1535,7 +1652,7 @@ class FelicityEqualizer @JvmOverloads constructor(
         return exp(logMin + norm.coerceIn(0f, 1f) * (logMax - logMin)).toFloat()
     }
 
-    /** Returns a short human-readable frequency string (e.g., "1.2k", "250"). */
+    /** Returns a short human-readable frequency string (e.g., "1.2 kHz", "250 Hz"). */
     private fun formatFreqLabel(hz: Float): String = when {
         hz >= 1000f -> "${"%.1f".format(hz / 1000f)} kHz"
         else -> "${hz.toInt()} Hz"
@@ -1584,10 +1701,6 @@ class FelicityEqualizer @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                // Only claim the event when the finger lands inside the slider content area.
-                // In landscape mode (or any configuration where the content is narrower than
-                // the view), touches in the horizontal blank/padding regions are passed back
-                // to the parent so they don't block scroll containers or other gestures.
                 if (!isTouchWithinContentBounds(event.x)) return false
                 handleDown(event)
             }
@@ -1602,14 +1715,6 @@ class FelicityEqualizer @JvmOverloads constructor(
         return true
     }
 
-    /**
-     * Returns true when [x] falls within the scrollable content area in view coordinates.
-     *
-     * The content spans from [centeringOffset] − [scrollOffset] (left edge of the first
-     * column) to that value plus [contentWidth] (right edge of the last column). Touches
-     * outside this range — e.g. in horizontal padding or centered-mode blank flanks —
-     * should not be consumed by this view.
-     */
     private fun isTouchWithinContentBounds(x: Float): Boolean {
         val contentLeft = centeringOffset - scrollOffset
         val effectiveWidth = if (mode == Mode.PARAMETRIC) columnWidth + peqContainerLayout.measuredWidth else contentWidth
@@ -1618,7 +1723,8 @@ class FelicityEqualizer @JvmOverloads constructor(
     }
 
     override fun performClick(): Boolean {
-        super.performClick(); return true
+        super.performClick()
+        return true
     }
 
     private fun handleDown(event: MotionEvent) {
@@ -1657,7 +1763,7 @@ class FelicityEqualizer @JvmOverloads constructor(
         if (isLongPressTriggered) return
 
         if (!isScrollGesture && !isBandGesture) {
-            val adx = abs(dx);
+            val adx = abs(dx)
             val ady = abs(dy)
             if (adx > touchSlop || ady > touchSlop) {
                 removeCallbacks(longPressRunnable)
@@ -1737,9 +1843,11 @@ class FelicityEqualizer @JvmOverloads constructor(
             }
         }
 
-        velocityTracker?.recycle(); velocityTracker = null
+        velocityTracker?.recycle()
+        velocityTracker = null
         activeBandIndex = NO_ACTIVE_BAND
-        isScrollGesture = false; isBandGesture = false
+        isScrollGesture = false
+        isBandGesture = false
         parent?.requestDisallowInterceptTouchEvent(false)
     }
 
@@ -1772,17 +1880,10 @@ class FelicityEqualizer @JvmOverloads constructor(
     // Press-scale animations
     // -------------------------------------------------------------------------
 
-    /**
-     * Dispatches a press animation to the correct per-band slot, handling both the
-     * preamp and EQ bands via a single call site.
-     *
-     * @param bandIndex [PREAMP_BAND_INDEX] for the preamp, 0–9 for EQ bands.
-     * @param pressed   True to animate to the pressed scale, false to release.
-     */
     private fun startBandPressAnimation(bandIndex: Int, pressed: Boolean) {
-        when {
-            bandIndex == PREAMP_BAND_INDEX -> startPreampPressAnimation(pressed)
-            bandIndex in 0 until BAND_COUNT -> startPressAnimation(bandIndex, pressed)
+        when (bandIndex) {
+            PREAMP_BAND_INDEX -> startPreampPressAnimation(pressed)
+            in 0 until BAND_COUNT -> startPressAnimation(bandIndex, pressed)
         }
     }
 
@@ -1837,7 +1938,8 @@ class FelicityEqualizer @JvmOverloads constructor(
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         when (key) {
             AppearancePreferences.APP_FONT -> {
-                setupTextPaints(); invalidate()
+                setupTextPaints()
+                invalidate()
             }
             AppearancePreferences.SHADOW_EFFECT -> updateShadowEffect()
         }
@@ -1852,18 +1954,24 @@ class FelicityEqualizer @JvmOverloads constructor(
         if (!isInEditMode) {
             registerSharedPreferenceChangeListener()
             ThemeManager.addListener(this)
+            if (mode == Mode.PARAMETRIC && peqViewsDirty) {
+                scheduleDeferredPeqRebuild()
+            }
         }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        cancelPendingPeqLoad()
+        removeCallbacks(longPressRunnable)
         if (!isInEditMode) {
             unregisterSharedPreferenceChangeListener()
             ThemeManager.removeListener(this)
         }
         scrollSpring.cancel()
         scrollFling.cancel()
-        velocityTracker?.recycle(); velocityTracker = null
+        velocityTracker?.recycle()
+        velocityTracker = null
         gainAnimators.forEach { it?.cancel() }
         pressScaleAnimators.forEach { it?.cancel() }
         preampGainAnimator?.cancel()
@@ -1893,4 +2001,3 @@ class FelicityEqualizer @JvmOverloads constructor(
         if (resolvedWidth > 0 && resolvedHeight > 0) recalculateLayout(resolvedWidth, resolvedHeight)
     }
 }
-
