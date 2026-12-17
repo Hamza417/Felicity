@@ -731,16 +731,11 @@ class FelicityKnobView @JvmOverloads constructor(
         // End-stop tick marks at the min (ARC_START_ANGLE) and max (ARC_START_ANGLE + ARC_SWEEP).
         tickPaint.strokeWidth = tickStrokeWidthPx
         tickPaint.color = currentArcColor()
-        drawTick(canvas, ARC_START_ANGLE, tickStartText)
-        drawTick(canvas, ARC_START_ANGLE + ARC_SWEEP, tickEndText)
+        drawTick(canvas, START_TICK_COS, START_TICK_SIN, tickStartText)
+        drawTick(canvas, END_TICK_COS, END_TICK_SIN, tickEndText)
 
         // Center-snap tick: a taller, accent-colored mark at the exact midpoint of the arc.
         if (centerSnapEnabled) {
-            val centreArcAngle = ARC_START_ANGLE + ARC_SWEEP / 2f  // 270° canvas = 12-o'clock
-
-            val centreRad = Math.toRadians(centreArcAngle.toDouble())
-            val cosCentre = cos(centreRad).toFloat()
-            val sinCentre = sin(centreRad).toFloat()
             val innerR = arcCentreRadiusPx - divProgressLengthPx
             val outerR = arcCentreRadiusPx + divProgressLengthPx
 
@@ -748,9 +743,11 @@ class FelicityKnobView @JvmOverloads constructor(
             centerTickPaint.strokeWidth = divStrokeWidthPx * 2f
             centerTickPaint.color = divisionAccentColor
             canvas.drawLine(
-                    cx + cosCentre * innerR, cy + sinCentre * innerR,
-                    cx + cosCentre * outerR, cy + sinCentre * outerR,
-                    centerTickPaint
+                    /* startX = */ cx + CENTRE_TICK_COS * innerR,
+                    /* startY = */ cy + CENTRE_TICK_SIN * innerR,
+                    /* stopX = */ cx + CENTRE_TICK_COS * outerR,
+                    /* stopY = */ cy + CENTRE_TICK_SIN * outerR,
+                    /* paint = */ centerTickPaint
             )
         }
 
@@ -818,17 +815,14 @@ class FelicityKnobView @JvmOverloads constructor(
 
     /**
      * Draws a single end-stop tick mark radiating outward from [tickStartRadiusPx] to
-     * [tickEndRadiusPx] at the given canvas-space angle, then renders [label] just beyond
-     * the tick end along the same radial direction when the string is non-empty.
+     * [tickEndRadiusPx] at the given precomputed canvas-space angle cosines/sines,
+     * then renders [label] just beyond the tick end along the same radial direction
+     * when the string is non-empty.
      *
      * The label text is sized by [tickLabelTextSizeFraction] — intentionally tiny so it
      * never competes visually with the arc ring or value label.
      */
-    private fun drawTick(canvas: Canvas, angleDeg: Float, label: String = "") {
-        val rad = Math.toRadians(angleDeg.toDouble())
-        val cosA = cos(rad).toFloat()
-        val sinA = sin(rad).toFloat()
-
+    private fun drawTick(canvas: Canvas, cosA: Float, sinA: Float, label: String = "") {
         // Tick line
         canvas.drawLine(
                 cx + cosA * tickStartRadiusPx, cy + sinA * tickStartRadiusPx,
@@ -1131,6 +1125,15 @@ class FelicityKnobView @JvmOverloads constructor(
 
         /** Total angular sweep of the arc from min to max (END − START = 300°). */
         private const val ARC_SWEEP = 300f
+
+        private val START_TICK_COS = cos(Math.toRadians(ARC_START_ANGLE.toDouble())).toFloat()
+        private val START_TICK_SIN = sin(Math.toRadians(ARC_START_ANGLE.toDouble())).toFloat()
+        
+        private val END_TICK_COS = cos(Math.toRadians((ARC_START_ANGLE + ARC_SWEEP).toDouble())).toFloat()
+        private val END_TICK_SIN = sin(Math.toRadians((ARC_START_ANGLE + ARC_SWEEP).toDouble())).toFloat()
+        
+        private val CENTRE_TICK_COS = cos(Math.toRadians((ARC_START_ANGLE + ARC_SWEEP / 2f).toDouble())).toFloat()
+        private val CENTRE_TICK_SIN = sin(Math.toRadians((ARC_START_ANGLE + ARC_SWEEP / 2f).toDouble())).toFloat()
 
         /**
          * Minimum cumulative rotation in degrees between successive light-tick haptic pulses.
