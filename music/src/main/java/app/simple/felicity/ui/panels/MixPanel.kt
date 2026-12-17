@@ -67,7 +67,12 @@ class MixPanel : BasePanelFragment() {
         setupClickListeners()
 
         mixesViewModel.mixes.collectWhenStarted { mixes ->
-            mixes.firstOrNull { it.type == mixType }?.let { updateSongsList(it) }
+            // The mix can disappear while this panel is open — for example when the
+            // user blacklists every source folder. Clear the list instead of leaving
+            // the previous songs on screen.
+            val mix = mixes.firstOrNull { it.type == mixType }
+                    ?: Mix(mixType, getTitleRes(), emptyList())
+            updateSongsList(mix)
         }
     }
 

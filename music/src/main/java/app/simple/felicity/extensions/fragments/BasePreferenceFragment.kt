@@ -40,6 +40,7 @@ import app.simple.felicity.theme.accents.AlbumArt
 import app.simple.felicity.ui.preferences.sub.AccentColors
 import app.simple.felicity.ui.preferences.sub.ArtistWhitelist
 import app.simple.felicity.ui.preferences.sub.Language
+import app.simple.felicity.ui.preferences.sub.MixesBlacklist
 import app.simple.felicity.ui.preferences.sub.MusicFolders
 import app.simple.felicity.ui.preferences.sub.PanelVisibility
 import app.simple.felicity.ui.preferences.sub.Themes
@@ -1462,6 +1463,22 @@ abstract class BasePreferenceFragment : MediaFragment() {
                 }
         )
 
+        val excludedFolderCount = LibraryPreferences.getMixesFolderBlacklist().size
+
+        val mixesBlacklist = Preference(
+                title = R.string.mixes_blacklist,
+                summary = if (excludedFolderCount == 0) {
+                    getString(R.string.mixes_blacklist_none)
+                } else {
+                    getString(R.string.mixes_blacklist_count, excludedFolderCount)
+                },
+                icon = R.drawable.ic_filter,
+                type = PreferenceType.PANEL,
+                onPreferenceAction = { view, callback ->
+                    openFragment(MixesBlacklist.newInstance(), MixesBlacklist.TAG)
+                }
+        )
+
         val cacheHeader = Preference(type = PreferenceType.SUB_HEADER, title = R.string.cache)
 
         val clearImageCache = Preference(
@@ -1506,6 +1523,7 @@ abstract class BasePreferenceFragment : MediaFragment() {
         preferences.add(filtersHeader)
         preferences.add(skipHiddenFilesToggle)
         preferences.add(skipHiddenFoldersToggle)
+        preferences.add(mixesBlacklist)
         preferences.add(cacheHeader)
         preferences.add(clearImageCache)
 
