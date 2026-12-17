@@ -39,6 +39,7 @@ import androidx.recyclerview.widget.RecyclerView.Adapter
 import app.simple.felicity.decoration.R
 import app.simple.felicity.decorations.drawables.ThumbPillDrawable
 import app.simple.felicity.decorations.equalizer.FelicityEqualizer.Companion.NO_ACTIVE_BAND
+import app.simple.felicity.decorations.highlight.HighlightTextView
 import app.simple.felicity.decorations.knobs.FelicityKnobListener
 import app.simple.felicity.decorations.knobs.FelicityKnobView
 import app.simple.felicity.decorations.knobs.KnobMode
@@ -200,8 +201,9 @@ class FelicityEqualizer @JvmOverloads constructor(
         enum class Mode { GRAPHIC, PARAMETRIC }
     }
 
-    private inner class PeqBandViewHolder(root: View) : RecyclerView.ViewHolder(root) {
+    private inner class PEQBandViewHolder(root: View) : RecyclerView.ViewHolder(root) {
         val gainSlider: FelicitySeekbar = root.findViewById(R.id.peq_gain_slider)
+        val gainValue: HighlightTextView = root.findViewById(R.id.peq_gain_value)
         val qKnob: FelicityKnobView = root.findViewById(R.id.q_knob)
         val freqKnob: FelicityKnobView = root.findViewById(R.id.frequency_knob)
         val editBtn: View = root.findViewById(R.id.peq_edit_button)
@@ -217,13 +219,7 @@ class FelicityEqualizer @JvmOverloads constructor(
         }
 
         private fun setupListeners() {
-            gainSlider.setLabelTextColor(Color.WHITE)
-            gainSlider.setLabelHighlightColor(Color.WHITE)
             gainSlider.dualMode = true
-            gainSlider.setLeftLabelProvider { _, _, _ ->
-                val index = bindingAdapterPosition
-                if (index in peqBands.indices) formatGain(peqBands[index].gain) else "0"
-            }
             gainSlider.setOnSeekChangeListener(object : FelicitySeekbar.OnSeekChangeListener {
                 override fun onProgressChanged(seekbar: FelicitySeekbar, progress: Float, fromUser: Boolean) {
                     if (fromUser) {
@@ -233,6 +229,8 @@ class FelicityEqualizer @JvmOverloads constructor(
                             peqBandChangedListener?.onPeqBandsChanged(peqBands)
                         }
                     }
+
+                    gainValue.text = formatGain(MIN_DB + (progress / 100f) * (MAX_DB - MIN_DB))
                 }
 
                 override fun onStartTrackingTouch(seekbar: FelicitySeekbar) {
@@ -243,12 +241,20 @@ class FelicityEqualizer @JvmOverloads constructor(
                     isUserInteracting = false
                 }
             })
+
             gainSlider.setOnLongClickListener {
                 val index = bindingAdapterPosition
                 if (index in peqBands.indices) {
                     bandLongClickListener?.onBandLongClick(index, peqBands[index].gain)
                 }
                 true
+            }
+
+            gainValue.setOnClickListener {
+                val index = bindingAdapterPosition
+                if (index in peqBands.indices) {
+                    peqBandEditClickListener?.onPeqBandEditClick(index, peqBands[index])
+                }
             }
 
             qKnob.knobMode = KnobMode.FIXED
@@ -348,6 +354,9 @@ class FelicityEqualizer @JvmOverloads constructor(
                     Color.argb(18, Color.red(bandColor), Color.green(bandColor), Color.blue(bandColor))
             )
 
+            gainValue.text = formatGain(band.gain)
+            gainValue.setCustomHighlightColor(bandColor)
+
             gainSlider.setProgressColor(bandColor)
             gainSlider.setLabelBackgroundColor(bandColor)
             currentBand.setDrawableTint(bandColor)
@@ -403,14 +412,14 @@ class FelicityEqualizer @JvmOverloads constructor(
                     setMargins(marginH, 0, marginH, 0)
                 }
                 view.layoutParams = layoutParams
-                return PeqBandViewHolder(view)
+                return PEQBandViewHolder(view)
             }
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             when {
                 getItemViewType(position) == VIEW_TYPE_BAND -> {
-                    (holder as PeqBandViewHolder).bind(peqBands[position], position)
+                    (holder as PEQBandViewHolder).bind(peqBands[position], position)
                 }
                 getItemViewType(position) == VIEW_TYPE_ADD -> {
                     (holder as AddBandViewHolder).bind()
@@ -420,7 +429,7 @@ class FelicityEqualizer @JvmOverloads constructor(
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
             when {
-                payloads.contains("LABEL_ONLY") && holder is PeqBandViewHolder -> {
+                payloads.contains("LABEL_ONLY") && holder is PEQBandViewHolder -> {
                     holder.currentBand.text = buildString {
                         append("B")
                         append(position + 1)
@@ -1006,7 +1015,7 @@ class FelicityEqualizer @JvmOverloads constructor(
         centeredMode = effectiveContentWidth <= availableWidth
         centeringOffset = paddingStart.toFloat() + if (centeredMode) (availableWidth - effectiveContentWidth) / 2f else 0f
         maxScroll = if (centeredMode) 0f else (effectiveContentWidth - availableWidth).coerceAtLeast(0f)
-        
+
         if (mode == Mode.GRAPHIC) {
             scrollOffset = scrollOffset.coerceIn(0f, maxScroll)
         }
@@ -1130,23 +1139,23 @@ class FelicityEqualizer @JvmOverloads constructor(
     private fun bandIndexAtX(x: Float): Int {
         val relX = x - centeringOffset
         if (relX < 0f) return NO_ACTIVE_BAND
-        
+
         if (relX < columnWidth) {
             return PREAMP_BAND_INDEX
         }
-        
+
         if (mode == Mode.PARAMETRIC) {
             val peqContentWidth = columnWidth + peqContainerRecyclerView.measuredWidth
             if (relX < peqContentWidth) return NO_ACTIVE_BAND // PEQ bands handle their own touches
             return NO_ACTIVE_BAND
         }
-        
+
         val scrolledRelX = relX + scrollOffset
         if (scrolledRelX < contentWidth) {
             val col = (scrolledRelX / columnWidth).toInt()
             return if (col > 0) col - 1 else NO_ACTIVE_BAND
         }
-        
+
         return NO_ACTIVE_BAND
     }
 
@@ -1226,7 +1235,7 @@ class FelicityEqualizer @JvmOverloads constructor(
         drawBezierCurve(canvas)
         drawTracksAndThumbs(canvas, visibleLeft - columnWidth, visibleRight)
         drawLabels(canvas, visibleLeft - columnWidth, visibleRight)
-        
+
         canvas.restore()
 
         drawPreampTrackAndThumb(canvas)

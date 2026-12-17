@@ -13,10 +13,26 @@
         android:layout_width="wrap_content"
         android:layout_height="0dp"
         android:layout_marginTop="16dp"
+        android:layout_marginBottom="16dp"
         app:felicityUseVerticalMode="true"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/peq_gain_value"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/current_band" />
+
+    <app.simple.felicity.decorations.highlight.HighlightTextView
+        android:id="@+id/peq_gain_value"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="@dimen/padding_5"
+        android:paddingVertical="3dp"
+        android:textSize="@dimen/text_size_12"
+        app:appFontStyle="medium"
+        app:highlightMode="flat"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="@+id/peq_gain_slider"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/peq_gain_slider"
+        app:textColorStyle="white" />
 
     <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
         android:id="@+id/peq_delete_button"
