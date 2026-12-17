@@ -24,13 +24,10 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.view.animation.AnimationUtils
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.LayoutAnimationController
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.annotation.ColorInt
-import androidx.core.view.setPadding
 import androidx.dynamicanimation.animation.FlingAnimation
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
@@ -43,12 +40,8 @@ import app.simple.felicity.decorations.equalizer.FelicityEqualizer.Companion.NO_
 import app.simple.felicity.decorations.knobs.FelicityKnobListener
 import app.simple.felicity.decorations.knobs.FelicityKnobView
 import app.simple.felicity.decorations.knobs.KnobMode
-import app.simple.felicity.decorations.ripple.DynamicRippleTextView
-import app.simple.felicity.decorations.ripple.FelicityRippleDrawable
 import app.simple.felicity.decorations.seekbars.FelicitySeekbar
 import app.simple.felicity.decorations.typeface.TypeFace
-import app.simple.felicity.decorations.typeface.TypeFaceTextView
-import app.simple.felicity.decorations.typeface.TypefaceStyle
 import app.simple.felicity.decorations.utils.TextViewUtils.setDrawableTint
 import app.simple.felicity.decorations.utils.VibrateUtils.vibrateEffect
 import app.simple.felicity.manager.SharedPreferences.registerSharedPreferenceChangeListener
@@ -176,15 +169,6 @@ class FelicityEqualizer @JvmOverloads constructor(
         private const val OVERSCROLL_DECAY_FACTOR = 400f
         private const val MAX_OVERSCROLL_DP = 128f
         private const val TAG = "FelicityEqualizer"
-
-        /**
-         * Knob body diameter in dp. Section width is derived from this so the layout
-         * always wraps its contents rather than relying on a hard-coded section size.
-         */
-        private const val PEQ_KNOB_DIAMETER_DP = 112f
-
-        /** Horizontal inset on both sides of each section, in dp. */
-        private const val PEQ_SECTION_H_PADDING_DP = 16f
 
         /** Minimum Q value exposed by the frequency knob. */
         const val PEQ_Q_MIN = 0.1f
@@ -325,9 +309,16 @@ class FelicityEqualizer @JvmOverloads constructor(
                 if (index in peqBands.indices) {
                     peqBands.removeAt(index)
                     peqAdapter.notifyItemRemoved(index)
-                    peqAdapter.notifyItemRangeChanged(index, peqBands.size - index)
-                    if (width > 0 && height > 0) recalculateLayout(width, height)
-                    invalidate()
+
+                    // Delay the label update slightly to let the remove animation run
+                    peqContainerRecyclerView.postDelayed({
+                                                             val size = peqBands.size
+                                                             if (size > index) {
+                                                                 peqAdapter.notifyItemRangeChanged(index, size - index, "LABEL_ONLY")
+                                                             }
+                                                         }, 250)
+
+                    // Do NOT recalculate layout or invalidate here, let RecyclerView handle its bounds
                     peqBandChangedListener?.onPeqBandsChanged(peqBands)
                 }
             }
@@ -365,6 +356,25 @@ class FelicityEqualizer @JvmOverloads constructor(
         }
     }
 
+    private inner class AddBandViewHolder(root: View) : RecyclerView.ViewHolder(root) {
+        private val bgDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+        }
+
+        init {
+            root.background = bgDrawable
+            root.setOnClickListener { addPeqBand() }
+            root.findViewById<View>(R.id.add_band_button).setOnClickListener { addPeqBand() }
+        }
+
+        fun bind() {
+            bgDrawable.cornerRadius = 10f * d
+            bgDrawable.setColor(
+                    Color.argb(18, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            )
+        }
+    }
+
     private inner class PeqAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         private val VIEW_TYPE_BAND = 0
         private val VIEW_TYPE_ADD = 1
@@ -375,26 +385,12 @@ class FelicityEqualizer @JvmOverloads constructor(
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             if (viewType == VIEW_TYPE_ADD) {
-                val addBandBtn = DynamicRippleTextView(context).apply {
-                    text = context.getString(R.string.add_band)
-                    setTypeFaceStyle(TypefaceStyle.BOLD.style)
-                    setTextColorMode(TypeFaceTextView.ACCENT)
-                    setPadding(resources.getDimensionPixelOffset(R.dimen.padding_10))
-                    background = addBandRipple
-                    layoutParams = RecyclerView.LayoutParams(
-                            (PEQ_KNOB_DIAMETER_DP * resources.displayMetrics.density * 1.5f).toInt(),
-                            LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        val marginH = (PEQ_SECTION_H_PADDING_DP * resources.displayMetrics.density).toInt()
-                        setMargins(marginH, 0, marginH, 0)
-                    }
-                    setOnClickListener {
-                        addPeqBand()
-                    }
-                }
-                return object : RecyclerView.ViewHolder(addBandBtn) {
-
-                }
+                val view = LayoutInflater.from(context).inflate(R.layout.layout_peq_add_band, parent, false)
+                val layoutParams = view.layoutParams as RecyclerView.LayoutParams
+                val marginH = (4f * d).toInt()
+                layoutParams.setMargins(marginH, 0, marginH, 0)
+                view.layoutParams = layoutParams
+                return AddBandViewHolder(view)
             } else {
                 val view = LayoutInflater.from(context).inflate(R.layout.layout_peq_band, parent, false)
                 val layoutParams = RecyclerView.LayoutParams(
@@ -410,10 +406,27 @@ class FelicityEqualizer @JvmOverloads constructor(
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            if (getItemViewType(position) == VIEW_TYPE_BAND) {
-                (holder as PeqBandViewHolder).bind(peqBands[position], position)
-            } else if (getItemViewType(position) == VIEW_TYPE_ADD) {
-                holder.itemView.background = addBandRipple
+            when {
+                getItemViewType(position) == VIEW_TYPE_BAND -> {
+                    (holder as PeqBandViewHolder).bind(peqBands[position], position)
+                }
+                getItemViewType(position) == VIEW_TYPE_ADD -> {
+                    (holder as AddBandViewHolder).bind()
+                }
+            }
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
+            when {
+                payloads.contains("LABEL_ONLY") && holder is PeqBandViewHolder -> {
+                    holder.currentBand.text = buildString {
+                        append("B")
+                        append(position + 1)
+                    }
+                }
+                else -> {
+                    super.onBindViewHolder(holder, position, payloads)
+                }
             }
         }
 
@@ -460,7 +473,7 @@ class FelicityEqualizer @JvmOverloads constructor(
      */
     private val peqContainerRecyclerView = RecyclerView(context).apply {
         layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
-        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         visibility = GONE
         clipChildren = true
         clipToPadding = true
@@ -471,7 +484,11 @@ class FelicityEqualizer @JvmOverloads constructor(
             }
         }
         overScrollMode = OVER_SCROLL_NEVER
-        layoutAnimation = LayoutAnimationController(AnimationUtils.loadAnimation(context, R.anim.zoom_in), 0.1f)
+        itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply {
+            addDuration = 250L
+            removeDuration = 250L
+            moveDuration = 250L
+        }
     }
 
     /**
@@ -493,12 +510,6 @@ class FelicityEqualizer @JvmOverloads constructor(
             PeqBand(gain = 0f, q = 1f, frequencyHz = 200f),
             PeqBand(gain = 0f, q = 1f, frequencyHz = 2000f)
     )
-
-    /**
-     * Ripple drawable that plays on the "ADD BAND" button. Its [android.graphics.drawable.Drawable.Callback]
-     * is wired to this view so animation frames reach [onDraw] via [invalidateDrawable].
-     */
-    private var addBandRipple: FelicityRippleDrawable? = null
 
     // -------------------------------------------------------------------------
     // Overscroll spring / fling
@@ -897,15 +908,6 @@ class FelicityEqualizer @JvmOverloads constructor(
         // Re-apply shadow layers so the glow color tracks accent/theme changes.
         applyShadowLayers()
 
-        // Recreate the add-band ripple whenever the accent color changes so it always
-        // matches the current theme. The callback is wired to this view so each animation
-        // frame reaches onDraw via invalidateDrawable.
-        addBandRipple = FelicityRippleDrawable(accentColor).apply {
-            setStartColor(trackColor)
-            setCornerRadius(10f * d)
-            callback = this@FelicityEqualizer
-        }
-
         // Refresh already-inflated PEQ band accents and the add-band button background
         if (peqContainerRecyclerView.adapter != null) {
             peqAdapter.notifyDataSetChanged()
@@ -966,7 +968,7 @@ class FelicityEqualizer @JvmOverloads constructor(
     // -------------------------------------------------------------------------
 
     override fun verifyDrawable(who: Drawable): Boolean {
-        return who === addBandRipple || super.verifyDrawable(who)
+        return super.verifyDrawable(who)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -1055,14 +1057,20 @@ class FelicityEqualizer @JvmOverloads constructor(
             preampGainAnimator = ValueAnimator.ofFloat(start, clamped).apply {
                 duration = 300L
                 interpolator = DecelerateInterpolator()
-                addUpdateListener { preampDisplayGain = it.animatedValue as Float; invalidate() }
+                addUpdateListener {
+                    preampDisplayGain = it.animatedValue as Float
+                    invalidate()
+                }
                 start()
             }
         } else {
             preampDisplayGain = clamped
             invalidate()
         }
-        if (fromUser) bandChangedListener?.onBandChanged(PREAMP_BAND_INDEX, clamped, true)
+
+        if (fromUser) {
+            bandChangedListener?.onBandChanged(PREAMP_BAND_INDEX, clamped, true)
+        }
     }
 
     /** Returns the current preamp gain in dB. */
@@ -1161,12 +1169,9 @@ class FelicityEqualizer @JvmOverloads constructor(
         peqBands.add(band)
 
         if (mode == Mode.PARAMETRIC) {
-            peqAdapter.notifyItemInserted(peqBands.size - 1)
-            peqAdapter.notifyItemChanged(peqBands.size) // Update the "add band" button position
+            val insertedIndex = peqBands.size - 1
+            peqAdapter.notifyItemInserted(insertedIndex)
         }
-
-        if (width > 0 && height > 0) recalculateLayout(width, height)
-        invalidate()
     }
 
     // -------------------------------------------------------------------------
