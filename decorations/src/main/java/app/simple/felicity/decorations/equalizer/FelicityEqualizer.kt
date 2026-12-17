@@ -32,8 +32,10 @@ import androidx.dynamicanimation.animation.FlingAnimation
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.RecyclerView.Adapter
 import app.simple.felicity.decoration.R
 import app.simple.felicity.decorations.drawables.ThumbPillDrawable
 import app.simple.felicity.decorations.equalizer.FelicityEqualizer.Companion.NO_ACTIVE_BAND
@@ -433,7 +435,9 @@ class FelicityEqualizer @JvmOverloads constructor(
         override fun getItemCount(): Int = peqBands.size + 1
     }
 
-    private val peqAdapter = PeqAdapter()
+    private val peqAdapter = PeqAdapter().apply {
+        stateRestorationPolicy = Adapter.StateRestorationPolicy.ALLOW
+    }
 
     // -------------------------------------------------------------------------
     // State
@@ -472,6 +476,7 @@ class FelicityEqualizer @JvmOverloads constructor(
      * Container for parametric EQ band views.
      */
     private val peqContainerRecyclerView = RecyclerView(context).apply {
+        id = android.R.id.list
         layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         visibility = GONE
@@ -484,7 +489,7 @@ class FelicityEqualizer @JvmOverloads constructor(
             }
         }
         overScrollMode = OVER_SCROLL_NEVER
-        itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply {
+        itemAnimator = DefaultItemAnimator().apply {
             addDuration = 250L
             removeDuration = 250L
             moveDuration = 250L
@@ -521,7 +526,6 @@ class FelicityEqualizer @JvmOverloads constructor(
         override fun getValue(view: FelicityEqualizer): Float = view.scrollOffset
         override fun setValue(view: FelicityEqualizer, value: Float) {
             view.scrollOffset = value.coerceIn(-maxOverscrollPx, maxScroll + maxOverscrollPx)
-            view.peqContainerRecyclerView.translationX = -view.scrollOffset
             view.invalidate()
         }
     }
@@ -978,7 +982,6 @@ class FelicityEqualizer @JvmOverloads constructor(
         val bgBottom = (bottom - top) - paddingBottom
         val peqRight = (right - left) - paddingEnd
         peqContainerRecyclerView.layout(peqLeft, bgTop, peqRight, bgBottom)
-        peqContainerRecyclerView.translationX = 0f
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -1003,7 +1006,10 @@ class FelicityEqualizer @JvmOverloads constructor(
         centeredMode = effectiveContentWidth <= availableWidth
         centeringOffset = paddingStart.toFloat() + if (centeredMode) (availableWidth - effectiveContentWidth) / 2f else 0f
         maxScroll = if (centeredMode) 0f else (effectiveContentWidth - availableWidth).coerceAtLeast(0f)
-        scrollOffset = scrollOffset.coerceIn(0f, maxScroll)
+        
+        if (mode == Mode.GRAPHIC) {
+            scrollOffset = scrollOffset.coerceIn(0f, maxScroll)
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1106,8 +1112,10 @@ class FelicityEqualizer @JvmOverloads constructor(
     }
 
     /** Returns the view-space X center of the given internal column (0 = preamp, 1–10 = EQ). */
-    private fun columnCenterX(columnIndex: Int): Float =
-        centeringOffset + columnIndex * columnWidth + columnWidth / 2f - scrollOffset
+    private fun columnCenterX(columnIndex: Int): Float {
+        val base = centeringOffset + columnIndex * columnWidth + columnWidth / 2f
+        return if (columnIndex == 0) base else base - scrollOffset
+    }
 
     /** Returns the view-space X center of EQ [bandIndex] (0–9). */
     private fun bandCenterX(bandIndex: Int): Float = columnCenterX(bandIndex + 1)
@@ -1120,16 +1128,26 @@ class FelicityEqualizer @JvmOverloads constructor(
      * or [NO_ACTIVE_BAND] when outside all columns.
      */
     private fun bandIndexAtX(x: Float): Int {
-        val contentX = x - centeringOffset + scrollOffset
+        val relX = x - centeringOffset
+        if (relX < 0f) return NO_ACTIVE_BAND
+        
+        if (relX < columnWidth) {
+            return PREAMP_BAND_INDEX
+        }
+        
         if (mode == Mode.PARAMETRIC) {
             val peqContentWidth = columnWidth + peqContainerRecyclerView.measuredWidth
-            if (contentX !in 0f..<peqContentWidth) return NO_ACTIVE_BAND
-            if (contentX < columnWidth) return PREAMP_BAND_INDEX
+            if (relX < peqContentWidth) return NO_ACTIVE_BAND // PEQ bands handle their own touches
             return NO_ACTIVE_BAND
         }
-        if (contentX !in 0f..<contentWidth) return NO_ACTIVE_BAND
-        val col = (contentX / columnWidth).toInt().coerceIn(0, TOTAL_COLUMNS - 1)
-        return if (col == 0) PREAMP_BAND_INDEX else col - 1
+        
+        val scrolledRelX = relX + scrollOffset
+        if (scrolledRelX < contentWidth) {
+            val col = (scrolledRelX / columnWidth).toInt()
+            return if (col > 0) col - 1 else NO_ACTIVE_BAND
+        }
+        
+        return NO_ACTIVE_BAND
     }
 
     fun setPeqBands(bands: List<PeqBand>) {
@@ -1150,13 +1168,13 @@ class FelicityEqualizer @JvmOverloads constructor(
             return
         }
 
+        val state = peqContainerRecyclerView.layoutManager?.onSaveInstanceState()
         peqBands.clear()
         peqBands.addAll(bands)
+        peqAdapter.notifyDataSetChanged()
+        peqContainerRecyclerView.layoutManager?.onRestoreInstanceState(state)
 
         if (mode == Mode.PARAMETRIC) {
-            val state = peqContainerRecyclerView.layoutManager?.onSaveInstanceState()
-            peqAdapter.notifyDataSetChanged()
-            peqContainerRecyclerView.layoutManager?.onRestoreInstanceState(state)
             peqContainerRecyclerView.scheduleLayoutAnimation()
         }
         if (width > 0 && height > 0) recalculateLayout(width, height)
@@ -1189,7 +1207,7 @@ class FelicityEqualizer @JvmOverloads constructor(
     }
 
     private fun drawGraphicMode(canvas: Canvas) {
-        val visibleLeft = -columnWidth
+        val visibleLeft = centeringOffset + columnWidth
         val visibleRight = width.toFloat() + columnWidth
 
         for (i in 0 until BAND_COUNT) {
@@ -1198,13 +1216,20 @@ class FelicityEqualizer @JvmOverloads constructor(
         }
 
         drawPreampBackground(canvas)
+        drawPreampSeparator(canvas)
         drawCenterLine(canvas)
+
+        canvas.save()
+        canvas.clipRect(visibleLeft, 0f, width.toFloat(), height.toFloat())
+
         drawBezierFill(canvas)
         drawBezierCurve(canvas)
-        drawPreampSeparator(canvas)
-        drawTracksAndThumbs(canvas, visibleLeft, visibleRight)
+        drawTracksAndThumbs(canvas, visibleLeft - columnWidth, visibleRight)
+        drawLabels(canvas, visibleLeft - columnWidth, visibleRight)
+        
+        canvas.restore()
+
         drawPreampTrackAndThumb(canvas)
-        drawLabels(canvas, visibleLeft, visibleRight)
         drawPreampLabel(canvas)
     }
 
@@ -1213,7 +1238,7 @@ class FelicityEqualizer @JvmOverloads constructor(
      * a distinct region from the 10 EQ-band columns.
      */
     private fun drawPreampBackground(canvas: Canvas) {
-        val left = centeringOffset - scrollOffset + 3f * d
+        val left = centeringOffset + 3f * d
         val right = left + columnWidth - 6f * d
         val top = trackTop - sliderVerticalPaddingPx * 0.5f
         val bottom = (height - paddingBottom).toFloat()
@@ -1225,7 +1250,7 @@ class FelicityEqualizer @JvmOverloads constructor(
      * to reinforce the visual boundary.
      */
     private fun drawPreampSeparator(canvas: Canvas) {
-        val x = centeringOffset + columnWidth - scrollOffset
+        val x = centeringOffset + columnWidth
         val top = trackTop - sliderVerticalPaddingPx * 0.5f
         val bottom = (height - paddingBottom).toFloat()
         canvas.drawLine(x, top, x, bottom, separatorPaint)
@@ -1233,8 +1258,8 @@ class FelicityEqualizer @JvmOverloads constructor(
 
     private fun drawCenterLine(canvas: Canvas) {
         val zeroY = gainToThumbY(0f)
-        val lineLeft = centeringOffset - scrollOffset
-        val lineRight = lineLeft + contentWidth
+        val lineLeft = centeringOffset
+        val lineRight = lineLeft + contentWidth - scrollOffset
         canvas.drawLine(lineLeft, zeroY, lineRight, zeroY, centerLinePaint)
     }
 
@@ -1499,8 +1524,12 @@ class FelicityEqualizer @JvmOverloads constructor(
     }
 
     private fun isTouchWithinContentBounds(x: Float): Boolean {
-        val contentLeft = centeringOffset - scrollOffset
-        val effectiveWidth = if (mode == Mode.PARAMETRIC) columnWidth + peqContainerRecyclerView.measuredWidth else contentWidth
+        val contentLeft = centeringOffset
+        val effectiveWidth = if (mode == Mode.PARAMETRIC) {
+            columnWidth + peqContainerRecyclerView.measuredWidth
+        } else {
+            contentWidth - scrollOffset
+        }
         val contentRight = contentLeft + effectiveWidth
         return x in contentLeft..contentRight
     }
@@ -1591,9 +1620,8 @@ class FelicityEqualizer @JvmOverloads constructor(
                 }
             }
             isScrollGesture -> {
-                if (centeredMode) return
+                if (mode == Mode.PARAMETRIC || centeredMode) return
                 scrollOffset = applyOverscrollResistance(scrollOffsetAtDown - dx)
-                peqContainerRecyclerView.translationX = -scrollOffset
                 invalidate()
             }
         }
@@ -1603,7 +1631,7 @@ class FelicityEqualizer @JvmOverloads constructor(
         removeCallbacks(longPressRunnable)
         if (activeBandIndex != NO_ACTIVE_BAND) startBandPressAnimation(activeBandIndex, false)
 
-        if (!centeredMode) {
+        if (mode == Mode.GRAPHIC && !centeredMode) {
             val isOutOfBounds = scrollOffset !in 0f..maxScroll
             var flung = false
             if (isScrollGesture && !isOutOfBounds) {
