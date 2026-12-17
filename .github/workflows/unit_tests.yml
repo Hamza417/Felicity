@@ -1,0 +1,49 @@
+name: Unit Tests
+
+on:
+    pull_request:
+    push:
+        branches:
+            - master
+
+jobs:
+    unit-tests:
+        name: JVM Unit Tests
+        runs-on: ubuntu-latest
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v5
+
+            -   name: Set up Java
+                uses: actions/setup-java@v4
+                with:
+                    java-version: '21'
+                    distribution: 'temurin'
+                    cache: gradle
+
+            -   name: Accept Android SDK licenses
+                run: yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --licenses
+
+            # --no-configuration-cache: AGP 9.4.1 cannot serialize the
+            # merge*UnitTestResources task when includeAndroidResources is on, and
+            # gradle.properties sets configuration-cache.problems=fail.
+            -   name: Run unit tests
+                run: |
+                    chmod +x ./gradlew
+                    ./gradlew \
+                      :shared:testDebugUnitTest \
+                      :core:testDebugUnitTest \
+                      :repository:testDebugUnitTest \
+                      :decorations:testDebugUnitTest \
+                      :engine:testDebugUnitTest \
+                      :music:testFossDebugUnitTest \
+                      :music:testPlayDebugUnitTest \
+                      --no-daemon --no-configuration-cache --stacktrace
+
+            -   name: Upload test reports
+                if: always()
+                uses: actions/upload-artifact@v4
+                with:
+                    name: unit-test-reports
+                    path: '**/build/reports/tests/**'
+                    if-no-files-found: ignore

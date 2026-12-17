@@ -186,6 +186,21 @@ object MediaPlaybackManager {
         return lastKnownPlaybackState == MediaConstants.PLAYBACK_PLAYING
     }
 
+    /**
+     * The play/pause decision every engine rebuild must use.
+     *
+     * The old or failing player's own `playWhenReady` cannot be trusted around a decoder
+     * swap or an aborted crossfade: the active slot may be the prerolled incoming player,
+     * whose `playWhenReady` is still false because it was never started. The last reported
+     * intent survives the transition, so the rebuilt player must resume whenever the user
+     * had not paused — otherwise the track stops or the next one never starts (#191).
+     *
+     * @param playerPlayWhenReady the outgoing player's flag, read before teardown
+     */
+    fun resolvePlayWhenReady(playerPlayWhenReady: Boolean): Boolean {
+        return playerPlayWhenReady || isPlaybackActive()
+    }
+
     private val listeners = mutableSetOf<MediaStateListener>()
 
     // Current queue index. Setter also emits to observers when valid and changed.

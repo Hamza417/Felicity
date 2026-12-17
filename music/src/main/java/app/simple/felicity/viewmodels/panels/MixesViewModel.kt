@@ -1,13 +1,16 @@
 package app.simple.felicity.viewmodels.panels
 
 import android.app.Application
+import android.content.SharedPreferences
 import android.util.Log
 import androidx.lifecycle.viewModelScope
 import app.simple.felicity.R
 import app.simple.felicity.extensions.viewmodels.WrappedViewModel
+import app.simple.felicity.preferences.LibraryPreferences
 import app.simple.felicity.repository.engines.OfflineRecommendationEngine
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.repositories.SongStatRepository
+import app.simple.felicity.repository.utils.MixesSourceFilter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,16 +61,22 @@ class MixesViewModel @Inject constructor(
             songStatRepository.getAllAudioWithStat(),
             refreshTrigger
     ) { library, trigger ->
-        // If we already have mixes and the trigger hasn't changed, 
-        // we ignore the library update so it doesn't reshuffle.
-        if (trigger == appliedTrigger && cachedMixes.isNotEmpty()) {
+        // Only a new trigger regenerates the mixes. Library/stat updates alone must not
+        // reshuffle them while the user is browsing.
+        if (trigger == appliedTrigger) {
             return@combine cachedMixes
         }
 
+        // Drop songs that live in a folder the user blacklisted for the mixes. The
+        // filter runs before the engine so all three mixes share the same candidate
+        // pool and the Discover affinity profile ignores excluded songs too.
+        val filter = MixesSourceFilter.fromPreferences()
+        val candidates = if (filter.isEmpty()) library else library.filterNot { filter.isExcluded(it.audio) }
+
         val newMixes = listOf(
-                Mix(MixType.RECOMMENDED, R.string.recommended, recommendationEngine.recommendOverallMix(library).map { it.audio }),
-                Mix(MixType.DISCOVER, R.string.discover, recommendationEngine.recommendDiscover(library).map { it.audio }),
-                Mix(MixType.RANDOM_PICKS, R.string.random_picks, recommendationEngine.recommendRandomPicks(library).map { it.audio })
+                Mix(MixType.RECOMMENDED, R.string.recommended, recommendationEngine.recommendOverallMix(candidates).map { it.audio }),
+                Mix(MixType.DISCOVER, R.string.discover, recommendationEngine.recommendDiscover(candidates).map { it.audio }),
+                Mix(MixType.RANDOM_PICKS, R.string.random_picks, recommendationEngine.recommendRandomPicks(candidates).map { it.audio })
         ).filter { it.songs.isNotEmpty() }
 
         appliedTrigger = trigger
@@ -81,6 +90,17 @@ class MixesViewModel @Inject constructor(
     /** Generates a fresh shuffle of every mix. */
     fun refresh() {
         refreshTrigger.value++
+    }
+
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+        super.onSharedPreferenceChanged(sharedPreferences, key)
+
+        // Bumping the trigger invalidates the cached mixes and forces a fresh
+        // generation that reads the updated blacklist. No need to touch cachedMixes
+        // from this (main) thread — the next combine run owns it.
+        if (key == LibraryPreferences.MIXES_FOLDER_BLACKLIST) {
+            refresh()
+        }
     }
 
     companion object {

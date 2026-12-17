@@ -29,6 +29,14 @@ android {
         targetCompatibility JavaVersion.VERSION_21
     }
 
+    testOptions {
+        unitTests {
+            // Robolectric needs merged resources/manifest for host-side tests that
+            // touch Android framework classes (Looper, SharedPreferences, ...).
+            includeAndroidResources = true
+        }
+    }
+
     kotlin {
         compilerOptions {
             jvmTarget = "JVM_21"
@@ -45,6 +53,9 @@ dependencies {
     implementation 'com.google.android.material:material:1.14.0'
 
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    testImplementation 'io.mockk:mockk:1.14.13'
+    testImplementation 'androidx.arch.core:core-testing:2.2.0'
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.7.0'
 }
