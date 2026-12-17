@@ -1,9 +1,9 @@
 package app.simple.felicity.shared.models
 
 data class ParsedBand(
-        val gain: Float,
-        val q: Float,
-        val frequencyHz: Float,
-        val color: Int = 0,
-        val type: Int = 0
+        var gain: Float,
+        var q: Float,
+        var frequencyHz: Float,
+        var color: Int = 0,
+        var type: Int = 0
 )

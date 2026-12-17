@@ -8,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.GestureDetector
@@ -40,7 +42,6 @@ class FelicitySeekbar @JvmOverloads constructor(
         attrs: AttributeSet? = null,
         defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), SharedPreferences.OnSharedPreferenceChangeListener, ThemeChangedListener {
-
 
     interface OnSeekChangeListener {
         fun onProgressChanged(seekbar: FelicitySeekbar, progress: Float, fromUser: Boolean)
@@ -84,6 +85,12 @@ class FelicitySeekbar @JvmOverloads constructor(
     private var hasDefaultSet = false // only reset if explicitly configured
     private var defaultIndicatorEnabled = true // can be disabled explicitly
 
+    // Initial-draw / first-call guards so opening a panel draws as-is without running entry animations
+    private var hasDrawnOnce = false
+    private var hasInitialProgressApplied = false
+    private var hasInitialLeftLabelApplied = false
+    private var hasInitialRightLabelApplied = false
+
     @ColorInt
     private var trackColor: Int = if (isInEditMode) {
         Color.LTGRAY
@@ -105,7 +112,6 @@ class FelicitySeekbar @JvmOverloads constructor(
     private var thumbRadiusPx: Float = 0f
     private var thumbWidthPx: Float = 0f
 
-
     private var smudgeEnabled = true
     private var smudgeRadius = 10f
     private var smudgeColor = progressColor
@@ -119,6 +125,16 @@ class FelicitySeekbar @JvmOverloads constructor(
 
     private var currentSmudgeRadius = 0f
 
+    /**
+     * When true, the progress bar originates from the center of the track
+     * (e.g. for a pan or dual-mode gain slider).
+     */
+    var dualMode = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** Drives the animated cross-fade between shadow-on and shadow-off states. */
     private var shadowEffectAnimator: ValueAnimator? = null
 
@@ -128,6 +144,10 @@ class FelicitySeekbar @JvmOverloads constructor(
     private var thumbPillDrawable: ThumbPillDrawable = ThumbPillDrawable(ThumbPillDrawable.Orientation.HORIZONTAL)
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val centerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val smudgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
@@ -197,6 +217,9 @@ class FelicitySeekbar @JvmOverloads constructor(
     @ColorInt
     private var labelTextColor: Int = if (isInEditMode) Color.WHITE
     else ThemeManager.theme.textViewTheme.secondaryTextColor
+
+    @ColorInt
+    private var labelHighlightColor: Int = progressColor
 
     private var labelTextSize: Float  // set in init
 
@@ -275,7 +298,7 @@ class FelicitySeekbar @JvmOverloads constructor(
     // Helper: total outward outset for press ring including half the stroke
     private fun pressRingTotalOutset(): Float = pressRingOutsetPx + (pressRingStrokePx / 2f)
 
-    // Gesture detection for double-tap to reset
+    // Gesture detection for double-tap to reset (lazy + main looper so AsyncLayoutInflater stays off-thread)
     private var consumedDoubleTap = false
     private val gestureListener = object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
@@ -290,8 +313,10 @@ class FelicitySeekbar @JvmOverloads constructor(
             return false
         }
     }
-    private val gestureDetector = GestureDetector(context, gestureListener).apply {
-        setOnDoubleTapListener(gestureListener)
+    private val gestureDetector by lazy(LazyThreadSafetyMode.NONE) {
+        GestureDetector(context, gestureListener, Handler(Looper.getMainLooper())).apply {
+            setOnDoubleTapListener(gestureListener)
+        }
     }
 
     // Spring animation support
@@ -396,7 +421,6 @@ class FelicitySeekbar @JvmOverloads constructor(
             }
         }
 
-
         // Seed animated smudge radius from the configured XML value before first paint setup.
         currentSmudgeRadius = smudgeRadius
 
@@ -411,9 +435,7 @@ class FelicitySeekbar @JvmOverloads constructor(
         applyThemeProps()
         setupLabelPaint()
 
-        // Labels enabled via XML: mark alpha as fully visible; width is resolved in onLayout
-        // once we have a measured size and a provider attached.
-        // (Width animators are started from setLeftLabelProvider / setRightLabelProvider)
+        // Labels enabled via XML: mark alpha as fully visible; width is resolved cleanly once a provider attaches.
         if (leftLabelEnabled) leftLabelAlpha = 1f
         if (rightLabelEnabled) rightLabelAlpha = 1f
 
@@ -438,8 +460,18 @@ class FelicitySeekbar @JvmOverloads constructor(
         return if (span <= 0f) minProgress else minProgress + (fraction * span)
     }
 
+    fun setProgressColor(@ColorInt color: Int) {
+        progressColor = color
+        applyPaintColors()
+        invalidate()
+    }
+
     private fun applyPaintColors() {
         trackPaint.color = trackColor
+        val density = resources.displayMetrics.density
+        centerLinePaint.color = if (isInEditMode) Color.DKGRAY else ThemeManager.theme.viewGroupTheme.dividerColor
+        centerLinePaint.strokeWidth = 1.5f * density
+        centerLinePaint.alpha = 80
         progressPaint.color = progressColor
         // Press ring picks accent color with dynamic alpha
         thumbPressRingPaint.color = progressColor
@@ -462,6 +494,7 @@ class FelicitySeekbar @JvmOverloads constructor(
             defaultIndicatorColor = ThemeManager.accent.secondaryAccentColor
             stepIndicatorColor = ThemeManager.theme.viewGroupTheme.backgroundColor
             labelTextColor = ThemeManager.theme.textViewTheme.secondaryTextColor
+            labelHighlightColor = ThemeManager.accent.primaryAccentColor
             labelBackgroundColor = ThemeManager.theme.viewGroupTheme.highlightColor
             applyPaintColors()
             applyShadowEffect(AppearancePreferences.isShadowEffectOn(), animate = false)
@@ -493,7 +526,7 @@ class FelicitySeekbar @JvmOverloads constructor(
     /**
      * Applies the shadow-effect preference by animating [currentSmudgeRadius] toward its
      * target value (full radius when enabled, zero when disabled). When [animate] is false
-     * the change is instant.
+     * or the view has not completed its first draw yet, the change is instant.
      *
      * @param enabled whether the smudge/bleed effect should be active.
      * @param animate whether to cross-fade the radius with a [ValueAnimator].
@@ -503,7 +536,7 @@ class FelicitySeekbar @JvmOverloads constructor(
 
         shadowEffectAnimator?.cancel()
 
-        if (!animate) {
+        if (!animate || !isLaidOut || !hasDrawnOnce) {
             currentSmudgeRadius = targetSmudge
             setupSmudgeAndShadow()
             invalidate()
@@ -618,12 +651,25 @@ class FelicitySeekbar @JvmOverloads constructor(
      * Animates the thumb back to [minProgress] first, then applies the new max and any
      * [setProgress] call that arrived while the animation was running.
      *
-     * This prevents the thumb from jumping when:
-     *  - The old max and new max differ significantly while the thumb is not at the start.
-     *  - The caller does `setMaxWithReset(newMax)` + `setProgress(someValue)` in sequence
-     *    (the progress call is deferred until after the max is applied).
+     * On first initialization (before the view has been drawn or had initial progress set),
+     * the new max and progress are applied immediately without animation.
      */
     fun setMaxWithReset(max: Float, progress: Float? = null) {
+        if (!hasInitialProgressApplied || !isLaidOut || !hasDrawnOnce) {
+            pendingMaxAfterReset = null
+            pendingProgressAfterReset = null
+            isResetAnimationInFlight = false
+            setMax(max)
+            if (progress != null) {
+                setProgress(progress, fromUser = false, animate = false)
+            } else {
+                hasInitialProgressApplied = true
+                refreshCachedLabels()
+                invalidate()
+            }
+            return
+        }
+
         if (getMax() == max) {
             // No change, just apply progress if provided
             if (progress != null) setProgress(progress, fromUser = false, animate = true)
@@ -673,9 +719,6 @@ class FelicitySeekbar @JvmOverloads constructor(
                 }
 
                 override fun onAnimationCancel(animation: Animator) {
-                    // onAnimationEnd is called after onAnimationCancel by ValueAnimator,
-                    // but isResetAnimationInFlight will already be false if we canceled externally.
-                    // Reset the flag so a new call can proceed.
                     isResetAnimationInFlight = false
                 }
             })
@@ -787,17 +830,6 @@ class FelicitySeekbar @JvmOverloads constructor(
 
     /**
      * Compute the visually elastic thumb position during a step-mode drag.
-     *
-     * The thumb snaps firmly to [currentStep].  When the finger is within the sticky
-     * zone (less than [stepStickyFactor] × half-step-width away from the step center)
-     * the thumb stays at the step center.  Beyond that it follows the finger with a
-     * rubber-band pull-back force, so it *looks* like it's being stretched before
-     * releasing to the next step.
-     *
-     * @param fingerX   raw touch x in view coordinates
-     * @param left      x coordinate of the track's left edge (progress 0 position)
-     * @param right     x coordinate of the track's right edge (progress max position)
-     * @return          the x position the thumb should visually be rendered at
      */
     private fun elasticThumbX(fingerX: Float, left: Float, right: Float): Float {
         val trackWidth = right - left
@@ -811,7 +843,6 @@ class FelicitySeekbar @JvmOverloads constructor(
         return if (abs(delta) <= stickyZone) {
             stepCentreX
         } else {
-            // Rubber-band: beyond sticky zone the displacement is dampened
             val beyond = abs(delta) - stickyZone
             val rubberBand = stickyZone + beyond * 0.35f
             stepCentreX + rubberBand * (if (delta > 0) 1f else -1f)
@@ -857,11 +888,16 @@ class FelicitySeekbar @JvmOverloads constructor(
             return
         }
 
+        // Never animate programmatic initial calls (before first draw or first progress bind)
+        val isInitialCall = !fromUser && (!hasInitialProgressApplied || !isLaidOut || !hasDrawnOnce)
+        val shouldAnimate = animate && !isInitialCall
+        hasInitialProgressApplied = true
+
         // In step mode, quantize the target to the nearest step
         val rawTarget = progress.coerceIn(minProgress, maxProgress)
         val target = if (stepMode) stepToProgress(progressToNearestStep(rawTarget)) else rawTarget
 
-        if (!animate) {
+        if (!shouldAnimate) {
             if (springAnimation.isRunning) springAnimation.cancel()
             progressAnimator?.cancel()
             if (progressInternal == target) {
@@ -872,6 +908,10 @@ class FelicitySeekbar @JvmOverloads constructor(
                         currentStep = step
                         notifyStepChanged(currentStep, fromUser)
                     }
+                }
+                if (isInitialCall) {
+                    refreshCachedLabels()
+                    invalidate()
                 }
                 return
             }
@@ -952,14 +992,24 @@ class FelicitySeekbar @JvmOverloads constructor(
 
     // -------- Side label API --------
 
-    /** Show or hide the left label with an animation. */
+    private fun shouldAnimateSideLabel(left: Boolean): Boolean {
+        if (!isLaidOut || !hasDrawnOnce) return false
+        return if (left) hasInitialLeftLabelApplied else hasInitialRightLabelApplied
+    }
+
+    private fun markSideLabelApplied(left: Boolean, hasText: Boolean) {
+        if (!hasText) return
+        if (left) hasInitialLeftLabelApplied = true else hasInitialRightLabelApplied = true
+    }
+
+    /** Show or hide the left label with an animation (snaps on first call / before first draw). */
     fun setLeftLabelEnabled(enabled: Boolean) {
         if (leftLabelEnabled == enabled) return
         leftLabelEnabled = enabled
         animateSideLabel(left = true, show = enabled)
     }
 
-    /** Show or hide the right label with an animation. */
+    /** Show or hide the right label with an animation (snaps on first call / before first draw). */
     fun setRightLabelEnabled(enabled: Boolean) {
         if (rightLabelEnabled == enabled) return
         rightLabelEnabled = enabled
@@ -1046,9 +1096,29 @@ class FelicitySeekbar @JvmOverloads constructor(
     private fun animateSideLabel(left: Boolean, show: Boolean) {
         val currentText = if (left) cachedLeftLabel else cachedRightLabel
         val targetWidth = if (show) measureTextWidth(currentText).coerceAtLeast(1f) else 0f
+        val targetAlpha = if (show) 1f else 0f
+
+        // Snap immediately before first draw or on the first label bind to avoid per-frame requestLayout() on open
+        if (!shouldAnimateSideLabel(left)) {
+            if (left) {
+                leftLabelWidthAnimator?.cancel()
+                leftLabelAlphaAnimator?.cancel()
+                leftLabelAnimatedWidth = targetWidth
+                leftLabelAlpha = targetAlpha
+            } else {
+                rightLabelWidthAnimator?.cancel()
+                rightLabelAlphaAnimator?.cancel()
+                rightLabelAnimatedWidth = targetWidth
+                rightLabelAlpha = targetAlpha
+            }
+            if (show) markSideLabelApplied(left, !currentText.isNullOrEmpty())
+            requestLayout()
+            invalidate()
+            return
+        }
+
         val currentWidth = if (left) leftLabelAnimatedWidth else rightLabelAnimatedWidth
         val currentAlpha = if (left) leftLabelAlpha else rightLabelAlpha
-        val targetAlpha = if (show) 1f else 0f
 
         // Width animator
         val widthAnim = ValueAnimator.ofFloat(currentWidth, targetWidth).apply {
@@ -1094,7 +1164,25 @@ class FelicitySeekbar @JvmOverloads constructor(
         val text = if (left) cachedLeftLabel else cachedRightLabel
         val newWidth = measureTextWidth(text).coerceAtLeast(1f)
         val currentWidth = if (left) leftLabelAnimatedWidth else rightLabelAnimatedWidth
-        if (newWidth == currentWidth) return
+        if (newWidth == currentWidth) {
+            markSideLabelApplied(left, !text.isNullOrEmpty())
+            return
+        }
+
+        // Snap immediately before first draw or on first label bind
+        if (!shouldAnimateSideLabel(left)) {
+            if (left) {
+                leftLabelWidthAnimator?.cancel()
+                leftLabelAnimatedWidth = newWidth
+            } else {
+                rightLabelWidthAnimator?.cancel()
+                rightLabelAnimatedWidth = newWidth
+            }
+            markSideLabelApplied(left, !text.isNullOrEmpty())
+            requestLayout()
+            invalidate()
+            return
+        }
 
         val widthAnim = ValueAnimator.ofFloat(currentWidth, newWidth).apply {
             duration = 200L
@@ -1135,6 +1223,19 @@ class FelicitySeekbar @JvmOverloads constructor(
     fun setLabelBackgroundColor(@ColorInt color: Int) {
         labelBackgroundColor = color
         labelBgPaint.color = color
+        setLabelBackgroundEnabled(true)
+        invalidate()
+    }
+
+    /** Override the label text color. */
+    fun setLabelTextColor(@ColorInt color: Int) {
+        labelTextColor = color
+        invalidate()
+    }
+
+    /** Override the highlighted label text color. */
+    fun setLabelHighlightColor(@ColorInt color: Int) {
+        labelHighlightColor = color
         invalidate()
     }
 
@@ -1183,11 +1284,6 @@ class FelicitySeekbar @JvmOverloads constructor(
     /**
      * The minimum gap between label text and the nearest edge of the thumb when the
      * thumb is at position 0 (left label) or max (right label).
-     *
-     * = thumb half-width (baseSafeInset) + press-ring outset + [labelGapPx]
-     *
-     * This is computed fresh each time so it automatically adapts when thumb size or
-     * press-ring size changes at runtime.
      */
     private fun mandatoryLabelClearance(): Float {
         return thumbWidthPx / 2f + pressRingTotalOutset() + labelGapPx
@@ -1226,14 +1322,24 @@ class FelicitySeekbar @JvmOverloads constructor(
             val clampedFraction = valueToFraction(progressInternal).coerceIn(0f, 1f)
             val progressTop = bottom - (bottom - top) * clampedFraction
 
-            if (smudgeEnabled && currentSmudgeRadius > 0f && progressTop < bottom) {
-                smudgeRect.set(trackRect.left, progressTop, trackRect.right, bottom)
+            val anchorFraction = if (dualMode) 0.5f else 0f
+            val anchorTop = bottom - (bottom - top) * anchorFraction
+            val pTop = if (dualMode) minOf(anchorTop, progressTop) else progressTop
+            val pBottom = if (dualMode) maxOf(anchorTop, progressTop) else bottom
+
+            if (smudgeEnabled && currentSmudgeRadius > 0f && pTop < pBottom) {
+                smudgeRect.set(trackRect.left, pTop, trackRect.right, pBottom)
                 canvas.drawRoundRect(smudgeRect, trackRadius, trackRadius, smudgePaint)
             }
             canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackPaint)
-            if (progressTop < bottom) {
-                progressRect.set(trackRect.left, progressTop, trackRect.right, bottom)
+            if (pTop < pBottom) {
+                progressRect.set(trackRect.left, pTop, trackRect.right, pBottom)
                 canvas.drawRoundRect(progressRect, trackRadius, trackRadius, progressPaint)
+            }
+
+            if (dualMode) {
+                val lineHalfW = thumbWidthPx / 3f
+                canvas.drawLine(centerX - lineHalfW, anchorTop, centerX + lineHalfW, anchorTop, centerLinePaint)
             }
 
             // Default indicator
@@ -1296,6 +1402,9 @@ class FelicitySeekbar @JvmOverloads constructor(
             val fontHeight = labelPaint.descent() - labelPaint.ascent()
             val textOffset = (labelPaint.ascent() + labelPaint.descent()) / 2f
 
+            val isHighlighted = isDragging || (if (dualMode) abs(clampedFraction - 0.5f) > 0.005f else clampedFraction > 0.005f)
+            labelPaint.color = if (isHighlighted) labelHighlightColor else labelTextColor
+
             if (leftLabelAlpha > 0f && leftLabelAnimatedWidth > 0f) {
                 val text = cachedLeftLabel
                 if (!text.isNullOrEmpty()) {
@@ -1357,14 +1466,24 @@ class FelicitySeekbar @JvmOverloads constructor(
             val clampedFraction = valueToFraction(progressInternal).coerceIn(0f, 1f)
             val progressRight = left + (right - left) * clampedFraction
 
-            if (smudgeEnabled && currentSmudgeRadius > 0f && progressRight > left) {
-                smudgeRect.set(left, trackRect.top, progressRight, trackRect.bottom)
+            val anchorFraction = if (dualMode) 0.5f else 0f
+            val anchorRight = left + (right - left) * anchorFraction
+            val pLeft = if (dualMode) minOf(anchorRight, progressRight) else left
+            val pRight = if (dualMode) maxOf(anchorRight, progressRight) else progressRight
+
+            if (smudgeEnabled && currentSmudgeRadius > 0f && pRight > pLeft) {
+                smudgeRect.set(pLeft, trackRect.top, pRight, trackRect.bottom)
                 canvas.drawRoundRect(smudgeRect, trackRadius, trackRadius, smudgePaint)
             }
             canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackPaint)
-            if (progressRight > left) {
-                progressRect.set(left, trackRect.top, progressRight, trackRect.bottom)
+            if (pRight > pLeft) {
+                progressRect.set(pLeft, trackRect.top, pRight, trackRect.bottom)
                 canvas.drawRoundRect(progressRect, trackRadius, trackRadius, progressPaint)
+            }
+
+            if (dualMode) {
+                val lineHalfH = thumbWidthPx / 3f
+                canvas.drawLine(anchorRight, centerY - lineHalfH, anchorRight, centerY + lineHalfH, centerLinePaint)
             }
 
             // Default indicator
@@ -1388,11 +1507,9 @@ class FelicitySeekbar @JvmOverloads constructor(
                 val tickBottom = centerY + tickHalf
                 for (i in 0..steps) {
                     val tickX = left + trackWidth * (i.toFloat() / steps)
-                    // Use a slightly transparent color for steps behind progress
                     val fraction = i.toFloat() / steps
                     val isPassed = fraction <= clampedFraction
                     stepIndicatorPaint.color = if (isPassed) {
-                        // blend indicator over progress fill — use semi-transparent white
                         (stepIndicatorColor and 0x00FFFFFF) or (0xCC shl 24)
                     } else {
                         (stepIndicatorColor and 0x00FFFFFF) or (0x99 shl 24)
@@ -1429,12 +1546,11 @@ class FelicitySeekbar @JvmOverloads constructor(
             thumbPillDrawable.draw(canvas)
 
             // ---- Draw side labels ----
-            // Label text zone: [paddingLeft + hOut .. paddingLeft + hOut + labelAnimatedWidth]
-            // Label center X = paddingLeft + hOut + labelAnimatedWidth / 2
-            // Thumb left edge at pos 0 = left (= paddingLeft + hOut + totalLabelReserve)
-            // Gap between text right edge and thumb left edge = mandatoryLabelClearance() = baseSafeInset + ring + labelGapPx
             val textY = centerY - ((labelPaint.ascent() + labelPaint.descent()) / 2f)
             val fontHalfHeight = (labelPaint.descent() - labelPaint.ascent()) / 2f
+
+            val isHighlighted = isDragging || (if (dualMode) abs(clampedFraction - 0.5f) > 0.005f else clampedFraction > 0.005f)
+            labelPaint.color = if (isHighlighted) labelHighlightColor else labelTextColor
 
             if (leftLabelAlpha > 0f && leftLabelAnimatedWidth > 0f) {
                 val text = cachedLeftLabel
@@ -1478,6 +1594,8 @@ class FelicitySeekbar @JvmOverloads constructor(
                 }
             }
         }
+
+        hasDrawnOnce = true
     }
 
     @Suppress("UnnecessaryVariable")
@@ -1747,7 +1865,6 @@ class FelicitySeekbar @JvmOverloads constructor(
                 val stepCentreX = left + currentStep * stepWidthPx
 
                 // Distance from step center at which we release to adjacent step
-                // = sticky zone + a small extra threshold
                 val releaseThreshold = stepWidthPx * (stepStickyFactor + 0.1f)
 
                 val delta = x - stepCentreX
@@ -1787,7 +1904,6 @@ class FelicitySeekbar @JvmOverloads constructor(
         invalidate()
     }
 
-
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (isInEditMode.not()) {
@@ -1821,6 +1937,10 @@ class FelicitySeekbar @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         unregisterSharedPreferenceChangeListener()
+        hasDrawnOnce = false
+        hasInitialProgressApplied = false
+        hasInitialLeftLabelApplied = false
+        hasInitialRightLabelApplied = false
         isResetAnimationInFlight = false
         pendingMaxAfterReset = null
         pendingProgressAfterReset = null

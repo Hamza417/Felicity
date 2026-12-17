@@ -179,6 +179,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     private lateinit var playbackErrorNotifier: PlaybackErrorNotifier
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private var playbackParamsJob: Job? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -947,8 +948,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * @param pitchSemitones Pitch offset in semitones. 0 = concert pitch, ±12 = ±1 octave.
      */
     private fun applyPlaybackParameters(speed: Float, pitchSemitones: Float) {
-        val pitchMultiplier = 2f.pow(pitchSemitones / 12f).coerceIn(0.5f, 2.0f)
-        player.playbackParameters = PlaybackParameters(speed, pitchMultiplier)
+        playbackParamsJob?.cancel()
+        playbackParamsJob = serviceScope.launch(Dispatchers.Main) {
+            delay(RAPID_SUCCESSION_DEBOUNCE_DURATION.milliseconds) // Debounce rapid back-to-back updates
+            val pitchMultiplier = 2f.pow(pitchSemitones / 12f).coerceIn(0.5f, 2.0f)
+            player.playbackParameters = PlaybackParameters(speed, pitchMultiplier)
+        }
     }
 
     private val playerListener = object : Player.Listener {
@@ -1783,7 +1788,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // The hardware HAL mixer rate is what AudioFlinger actually runs at, which may differ
         // from the source or DSP rate. Reading it directly from AudioManager avoids the guess
         // work of picking from a device's supported-rates list.
-        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         val halNativeSampleRate = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
 
         // Hardware output device info
@@ -2400,6 +2405,11 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
          * the skip counter in the song statistics database.
          */
         private const val SKIP_THRESHOLD = 0.30
+
+        /**
+         * Debounce duration for rapid-fire speed and pitch adjustments.
+         */
+        private const val RAPID_SUCCESSION_DEBOUNCE_DURATION = 400L
 
         /**
          * Cooldown window in milliseconds that coalesces rapid-fire [buildAndPushSnapshot]

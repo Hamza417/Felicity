@@ -302,12 +302,24 @@ class Equalizer : MediaFragment() {
             }
         }
 
-        // When any PEQ band property changes (gain, Q, or frequency), push the full
-        // band list to the DSP immediately so the sound updates in real-time.
+        val cachedParsedBands = ArrayList<ParsedBand>()
         binding.equalizerScreen.equalizerSliders.setOnPeqBandChangedListener { bands ->
-            val parsedBands = bands.map { ParsedBand(it.gain, it.q, it.frequencyHz, it.color, it.type) }
-            EqualizerManager.setPeqBands(parsedBands)
-            binding.equalizerScreen.equalizerWave.setPeqBands(parsedBands)
+            if (cachedParsedBands.size != bands.size) {
+                cachedParsedBands.clear()
+                cachedParsedBands.addAll(bands.map { ParsedBand(it.gain, it.q, it.frequencyHz, it.color, it.type) })
+            } else {
+                for (i in bands.indices) {
+                    val p = cachedParsedBands[i]
+                    val b = bands[i]
+                    p.gain = b.gain
+                    p.q = b.q
+                    p.frequencyHz = b.frequencyHz
+                    p.color = b.color
+                    p.type = b.type
+                }
+            }
+            EqualizerManager.setPeqBands(cachedParsedBands)
+            binding.equalizerScreen.equalizerWave.setPeqBands(cachedParsedBands)
         }
 
         binding.equalizerScreen.equalizerSliders.setOnBandLongClickListener { bandIndex, currentGain ->

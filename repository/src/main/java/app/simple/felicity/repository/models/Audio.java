@@ -206,7 +206,9 @@ public class Audio implements Parcelable {
         uri = in.readString();
         track = in.readInt();
         author = in.readString();
-        size = in.readInt();
+        // `size` is a long and writeToParcel writes it with writeLong(); reading it back as an
+        // int left the cursor four bytes short, so every field after this one was garbage.
+        size = in.readLong();
         albumArtist = in.readString();
         year = in.readString();
         bitrate = in.readLong();
