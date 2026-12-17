@@ -30,4 +30,8 @@
         <item quantity="many">%d zakładek</item>
         <item quantity="other">%d zakładki</item>
     </plurals>
+    <plurals name="best_matches">
+        <item quantity="one">%d najlepsze dopasowanie</item>
+        <item quantity="other">%d najlepszych dopasowań</item>
+    </plurals>
 </resources>

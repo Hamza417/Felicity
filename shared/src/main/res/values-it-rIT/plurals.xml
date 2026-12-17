@@ -20,4 +20,8 @@
         <item quantity="one">%d Preferito</item>
         <item quantity="other">%d Preferiti</item>
     </plurals>
+    <plurals name="best_matches">
+        <item quantity="one">%d migliore corrispondenza</item>
+        <item quantity="other">%d migliori corrispondenze</item>
+    </plurals>
 </resources>

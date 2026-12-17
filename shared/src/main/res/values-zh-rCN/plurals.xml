@@ -15,4 +15,8 @@
     <plurals name="number_of_bookmarks">
         <item quantity="other">%d 个书签</item>
     </plurals>
+    <plurals name="best_matches">
+        <item quantity="one">%d 个最佳匹配</item>
+        <item quantity="other">%d 个最佳匹配</item>
+    </plurals>
 </resources>

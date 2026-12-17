@@ -30,4 +30,8 @@
         <item quantity="many">%d Закладок</item>
         <item quantity="other">%d Закладки</item>
     </plurals>
+    <plurals name="best_matches">
+        <item quantity="one">%d лучшее совпадение</item>
+        <item quantity="other">%d лучших совпадений</item>
+    </plurals>
 </resources>
