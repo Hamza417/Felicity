@@ -86,6 +86,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -1533,15 +1534,19 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        savePlaybackStateToDatabase()
-        if (!(player.playWhenReady || player.mediaItemCount == 0 || MediaPlaybackManager.isPlaybackActive())) {
+        savePlaybackStateToDatabaseBlocking()
+        
+        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+        val shouldStop = currentPlayer == null || !(currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0 || MediaPlaybackManager.isPlaybackActive())
+        
+        if (shouldStop) {
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
-        savePlaybackStateToDatabase()
+        savePlaybackStateToDatabaseBlocking()
         unregisterSharedPreferenceChangeListener()
 
         // Remove the service-level USB DAC listener first so it no longer receives
@@ -1590,10 +1595,26 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             // The debounced job may fire after the session/player was torn down (e.g. the
             // activity backgrounded while the timer was pending); saving nothing beats
             // crashing the whole process in that window.
-            if (!isPlayerInitialized) return@launch
+            val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+            if (currentPlayer == null) return@launch
 
-            val seek = player.currentPosition
+            val seek = currentPlayer.currentPosition
 
+            PlaybackStateManager.saveCurrentPlaybackState(
+                    applicationContext,
+                    TAG,
+                    seekOverride = seek
+            )
+        }
+    }
+
+    private fun savePlaybackStateToDatabaseBlocking() {
+        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+        if (currentPlayer == null) return
+
+        val seek = currentPlayer.currentPosition
+
+        runBlocking {
             PlaybackStateManager.saveCurrentPlaybackState(
                     applicationContext,
                     TAG,
@@ -1622,11 +1643,14 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * Called from the player listener whenever the song or isPlaying state changes.
      */
     private fun broadcastWidgetUpdate() {
-        val mediaItem = player.currentMediaItem ?: return
+        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+        if (currentPlayer == null) return
+
+        val mediaItem = currentPlayer.currentMediaItem ?: return
         val currentSong = MediaPlaybackManager.getCurrentSong()
         val title = currentSong?.getProperTitle()
         val artist = currentSong?.getProperArtists()
-        val isPlaying = player.isPlaying
+        val isPlaying = currentPlayer.isPlaying
         val songId = mediaItem.mediaId.toLongOrNull() ?: -1L
 
         val intent = Intent("app.simple.felicity.ACTION_WIDGET_UPDATE").apply {
@@ -1858,7 +1882,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             else -> "AudioTrack"
         }
 
-        val mediaId = player.currentMediaItem?.mediaId
+        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+        if (currentPlayer == null) return
+
+        val mediaId = currentPlayer.currentMediaItem?.mediaId
         val audioId = mediaId?.toLongOrNull()
         val audio = audioId?.let { id -> cachedSongList.find { it.id == id } }
 

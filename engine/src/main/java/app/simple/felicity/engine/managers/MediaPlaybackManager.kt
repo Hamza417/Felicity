@@ -353,19 +353,26 @@ object MediaPlaybackManager {
                 val shuffleOn = ShufflePreferences.isShuffleEnabled()
                 val activeQueue: List<Audio>
                 val newShuffledQueue: List<Audio>
+                val clampedPosition: Int
 
-                if (shuffleOn && isRestore.not()) {
-                    // Smart shuffle keeps artists spread out and anchors the tapped song first.
-                    val startSong = audios.getOrNull(position)
-                    val shuffled = smartShuffle(audios, { it.artist ?: "" }, startSong)
-                    activeQueue = shuffled
-                    newShuffledQueue = shuffled
+                if (shuffleOn) {
+                    if (isRestore) {
+                        activeQueue = audios
+                        newShuffledQueue = audios
+                        clampedPosition = position.coerceIn(0, (activeQueue.size - 1).coerceAtLeast(0))
+                    } else {
+                        // Smart shuffle keeps artists spread out and anchors the tapped song first.
+                        val startSong = audios.getOrNull(position)
+                        val shuffled = smartShuffle(audios, { it.artist ?: "" }, startSong)
+                        activeQueue = shuffled
+                        newShuffledQueue = shuffled
+                        clampedPosition = 0
+                    }
                 } else {
                     activeQueue = audios
                     newShuffledQueue = emptyList()
+                    clampedPosition = position.coerceIn(0, (activeQueue.size - 1).coerceAtLeast(0))
                 }
-
-                val clampedPosition = if (shuffleOn) 0 else position.coerceIn(0, activeQueue.size - 1)
 
                 val mediaItems = activeQueue.map { it.toMediaItem() }
 
