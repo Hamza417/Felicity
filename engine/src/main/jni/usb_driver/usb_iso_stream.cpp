@@ -96,10 +96,9 @@ void UsbIsoStream::convertAndPack(const float *src, uint8_t *dst, int frames) co
         } else if (subslotSize_ == 4) {
             int32_t s32;
             if (partialSlot4) {
-                // Round to bitResolution_ bits, then place it either MSB-aligned (spec) or
-                // right-justified with sign extension (non-compliant DACs, debug only).
+                // Round to bitResolution_ bits, then place it MSB-aligned (spec).
                 const int32_t sN = static_cast<int32_t>(std::nearbyint((double) f * slotScale));
-                s32 = rightJustify_ ? sN : static_cast<int32_t>(static_cast<uint32_t>(sN) << slotShift);
+                s32 = static_cast<int32_t>(static_cast<uint32_t>(sN) << slotShift);
             } else {
                 // Full-range 32-bit PCM. Double precision on purpose: 2147483647 is not
                 // exactly representable as a float (it rounds up to 2^31), and casting a
@@ -176,15 +175,6 @@ void UsbIsoStream::fillTransferBuffer(libusb_transfer *transfer) {
             }
 
             // Convert float → packed PCM
-            if (testTone_) {
-                const double step = 2.0 * M_PI * 1000.0 / sampleRate_;
-                for (int fr = 0; fr < samplesNeeded / channels_; fr++) {
-                    const float v = static_cast<float>(0.25 * std::sin(tonePhase_));
-                    tonePhase_ += step;
-                    if (tonePhase_ > 2.0 * M_PI) tonePhase_ -= 2.0 * M_PI;
-                    for (int c = 0; c < channels_; c++) scratch[fr * channels_ + c] = v;
-                }
-            }
             convertAndPack(scratch, bufferPtr, samplesNeeded / channels_);
         }
 
@@ -564,13 +554,7 @@ UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const Uac
     const int baseFramesPerPacket = sampleRate_ / packetsPerSecond_;
 
     // Cover PIPELINE_TARGET_MS of audio with in-flight URBs, whatever the bus speed.
-    char pktsProp[PROP_VALUE_MAX] = {0};
-    __system_property_get("debug.felicity.usbpkts", pktsProp);
     packetsPerUrb_ = PACKETS_PER_URB;
-    if (pktsProp[0] != 0) {
-        packetsPerUrb_ = std::min(std::max(atoi(pktsProp), 1), static_cast<int>(PACKETS_PER_URB));
-        LOGW("DEBUG: debug.felicity.usbpkts=%d packets per URB", packetsPerUrb_);
-    }
     statWindowStartNs_ = 0;
     statLastCompletionNs_ = 0;
     statMaxGapNs_ = 0;
@@ -583,25 +567,10 @@ UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const Uac
                              static_cast<int>(MAX_TRANSFERS));
     underrunPackets_.store(0, std::memory_order_relaxed);
 
-    char toneProp[PROP_VALUE_MAX] = {0};
-    __system_property_get("debug.felicity.usbtone", toneProp);
-    testTone_ = toneProp[0] == '1';
-    tonePhase_ = 0.0;
-    if (testTone_) {
-        LOGW("DEBUG: debug.felicity.usbtone=1 — streaming a 1 kHz test tone instead of audio");
-    }
-
-    char rjustProp[PROP_VALUE_MAX] = {0};
-    __system_property_get("debug.felicity.usbrjust", rjustProp);
-    rightJustify_ = rjustProp[0] == '1' && subslotSize_ == 4 && bitResolution_ == 24;
-    if (rightJustify_) {
-        LOGW("DEBUG: debug.felicity.usbrjust=1 — packing 24-bit as right-justified S24_LE in 4-byte slots");
-    }
     LOGI("Sample packing: subslot=%d bits=%d → %s", subslotSize_, bitResolution_,
          subslotSize_ == 4
          ? (bitResolution_ >= 32 || bitResolution_ <= 0 ? "S32_LE full range"
-            : rightJustify_ ? "right-justified sign-extended (debug)"
-                            : "MSB-aligned, low bits zeroed")
+                                                        : "MSB-aligned, low bits zeroed")
          : subslotSize_ == 3 ? "S24_3LE" : "S16_LE");
 
     LOGI("Starting ISO stream: ep=0x%02X maxPkt=%d subslot=%d bits=%d ch=%d rate=%dHz "

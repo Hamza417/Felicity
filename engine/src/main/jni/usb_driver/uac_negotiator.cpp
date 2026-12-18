@@ -350,13 +350,6 @@ static int score_alt_setting(const UacAltSetting &alt, const UacFormatRequest &r
 
     int score = 0;
 
-    // Debug bisect: `adb shell setprop debug.felicity.usbbits 16|24|32` forces that bit depth.
-    char bitsProp[PROP_VALUE_MAX] = {0};
-    __system_property_get("debug.felicity.usbbits", bitsProp);
-    if (bitsProp[0] != 0 && atoi(bitsProp) == alt.bBitResolution) {
-        score += 10000;
-    }
-
     // Bit depth match is critical: playing 24-bit audio through a 16-bit alt-setting
     // truncates the bottom 8 bits and is audibly wrong.
     const int requestedBytes = (req.bitDepth + 7) / 8;
@@ -511,17 +504,6 @@ static uint8_t resolve_clock_source(const UacDeviceInfo *info, const UacAltSetti
 
 bool uac_resolve_full_speed(const UacAltSetting &alt, int deviceSpeed, int uacVersion,
                             uint16_t bcdUSB, int subslotSize, int channels, int sampleRate) {
-    char prop[PROP_VALUE_MAX] = {0};
-    __system_property_get("debug.felicity.usbspeed", prop);
-    if (strcmp(prop, "full") == 0) {
-        LOGW("DEBUG: debug.felicity.usbspeed=full — forcing Full Speed (1000 packets/s)");
-        return true;
-    }
-    if (strcmp(prop, "high") == 0) {
-        LOGW("DEBUG: debug.felicity.usbspeed=high — forcing High Speed (8000 packets/s)");
-        return false;
-    }
-
     if (deviceSpeed != LIBUSB_SPEED_UNKNOWN)
         return deviceSpeed == LIBUSB_SPEED_FULL || deviceSpeed == LIBUSB_SPEED_LOW;
 
@@ -673,24 +655,17 @@ int uac_negotiate_format(libusb_device_handle *handle,
     // already active does not reset some DACs' streaming FIFO (Realtek UAC2 adaptive dongles
     // come up buzzing every other boot), whereas passing through Alt 0 does. For UAC2 the clock
     // is also programmed here, while the interface is idle, before the streaming alt goes live.
-    // `adb shell setprop debug.felicity.usbalt0 0` disables the parking for A/B testing.
-    char dbgProp[PROP_VALUE_MAX] = {0};
-    __system_property_get("debug.felicity.usbalt0", dbgProp);
-    if (dbgProp[0] == '0') {
-        LOGW("DEBUG: debug.felicity.usbalt0=0 — skipping Alt 0 parking");
+    const int parkRet = libusb_set_interface_alt_setting(handle, chosen.asInterfaceNumber, 0);
+    if (parkRet == LIBUSB_ERROR_NO_DEVICE) {
+        LOGE("USB DAC disconnected while parking AS interface %d on Alt 0",
+             chosen.asInterfaceNumber);
+        return -1;
+    }
+    if (parkRet != LIBUSB_SUCCESS) {
+        LOGW("Could not park AS interface %d on Alt 0: %s — continuing",
+             chosen.asInterfaceNumber, libusb_strerror((libusb_error) parkRet));
     } else {
-        const int parkRet = libusb_set_interface_alt_setting(handle, chosen.asInterfaceNumber, 0);
-        if (parkRet == LIBUSB_ERROR_NO_DEVICE) {
-            LOGE("USB DAC disconnected while parking AS interface %d on Alt 0",
-                 chosen.asInterfaceNumber);
-            return -1;
-        }
-        if (parkRet != LIBUSB_SUCCESS) {
-            LOGW("Could not park AS interface %d on Alt 0: %s — continuing",
-                 chosen.asInterfaceNumber, libusb_strerror((libusb_error) parkRet));
-        } else {
-            LOGI("AS interface %d parked on Alt 0", chosen.asInterfaceNumber);
-        }
+        LOGI("AS interface %d parked on Alt 0", chosen.asInterfaceNumber);
         usleep(15000); // let the DAC reset its USB/I2S FIFO
     }
 
@@ -767,12 +742,7 @@ int uac_negotiate_format(libusb_device_handle *handle,
     // Walk the feature unit list and send SET_CUR MUTE_CONTROL = 0x00 (unmuted)
     // to every FU that supports mute control.
     bool unmuted = false;
-    __system_property_get("debug.felicity.usbnomute", dbgProp);
-    const bool skipMute = dbgProp[0] == '1';
-    if (skipMute) {
-        LOGW("DEBUG: debug.felicity.usbnomute=1 — not touching Feature Unit mute controls");
-    }
-    for (int i = 0; i < info->featureUnitCount && !skipMute; i++) {
+    for (int i = 0; i < info->featureUnitCount; i++) {
         const UacFeatureUnit &fu = info->featureUnits[i];
         if (!fu.hasMute)
             continue;

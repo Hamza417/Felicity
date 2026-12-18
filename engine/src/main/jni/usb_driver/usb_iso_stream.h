@@ -170,12 +170,6 @@ private:
     int numTransfers_ = 0;
     std::atomic<uint32_t> underrunPackets_{0};
 
-    // Debug bisect: `adb shell setprop debug.felicity.usbtone 1` replaces the audio with a
-    // 1 kHz sine generated here, to tell USB-layer problems from upstream ones.
-    bool testTone_ = false;
-    double tonePhase_ = 0.0;
-
-    // Debug: `debug.felicity.usbpkts` overrides the packets-per-URB count (1..32).
     int packetsPerUrb_ = PACKETS_PER_URB;
 
     // Debug stats, logged every ~2 s from the event thread.
@@ -213,8 +207,6 @@ private:
      */
     int sampleRate_ = 0;
 
-    // Debug: `debug.felicity.usbrjust=1` packs subslot=4 / bits=24 right-justified.
-    bool rightJustify_ = false;
 
     int framesForCurrentPacket();
 

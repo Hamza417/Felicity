@@ -6,7 +6,7 @@
 /**
  * Decides whether the bus runs at Full Speed (1000 packets/s) or High Speed (8000).
  * Android's libusb often reports LIBUSB_SPEED_UNKNOWN for FD-wrapped devices, in which case
- * the speed is inferred from the descriptors. Honours `debug.felicity.usbspeed`.
+ * the speed is inferred from the descriptors.
  *
  * @return true for Full Speed, false for High Speed.
  */
