@@ -1411,6 +1411,14 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             }
             AudioPreferences.OUTPUT_SINK -> {
                 val sink = AudioPreferences.getOutputSink()
+                if (UsbDacManager.isActive) {
+                    // The USB DAC bypasses every other sink, so the preference has no effect on
+                    // the live route. Rebuilding the player here would only interrupt playback;
+                    // targetSinkType() re-reads the preference when the DAC is detached.
+                    Log.d(TAG, "Output sink preference changed to: $sink — USB DAC active, keeping stream")
+                    return
+                }
+
                 Log.d(TAG, "Output sink preference changed to: $sink — rebuilding audio pipeline...")
                 // Rebuilding the player creates a fresh FelicityAudioSink, which will open the
                 // correct stream immediately. Without this, the change only takes effect the
