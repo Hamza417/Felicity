@@ -4,11 +4,27 @@
 #include <libusb.h>
 
 /**
+ * Decides whether the bus runs at Full Speed (1000 packets/s) or High Speed (8000).
+ * Android's libusb often reports LIBUSB_SPEED_UNKNOWN for FD-wrapped devices, in which case
+ * the speed is inferred from the descriptors. Honours `debug.felicity.usbspeed`.
+ *
+ * @return true for Full Speed, false for High Speed.
+ */
+bool uac_resolve_full_speed(const UacAltSetting &alt, int deviceSpeed, int uacVersion,
+                            uint16_t bcdUSB, int subslotSize, int channels, int sampleRate);
+
+/** Isochronous packets per second for [alt] on the given bus speed (honours bInterval). */
+int uac_packets_per_second(const UacAltSetting &alt, bool fullSpeed);
+
+/**
  * Given a fully-parsed [UacDeviceInfo] and a desired output format, this module
  * performs the three-step hardware handshake that locks the DAC into a known state:
  *
  *   1. Pick the best matching alt-setting and activate it on the USB interface.
- *   2. Program the DAC's internal clock to run at exactly the requested sample rate.
+ *   2. Program the DAC's internal clock to run at the requested sample rate. For an
+ *      adaptive endpoint that cannot carry the rate in whole frames per packet
+ *      (e.g. 44100 Hz at 8000 packets/s) the nearest integer-packet rate is used instead
+ *      (44100 → 48000, 88200 → 96000, 176400 → 192000); async DACs are never promoted.
  *   3. Confirm the clock has locked and turn off the mute on the output path.
  *
  * Returns the index (into [UacDeviceInfo::altSettings]) of the alt-setting that was
@@ -16,11 +32,16 @@
  * corresponding [UacAltSetting] to the isochronous stream so it uses the exact
  * endpoint address and packet parameters for the negotiated format.
  *
+ * @param outSampleRate Receives the rate the DAC was actually programmed to. It differs
+ *                      from [UacFormatRequest::sampleRate] only when promoted, in which
+ *                      case the caller must resample before pushing PCM.
+ *
  * @author Hamza417
  */
 int uac_negotiate_format(libusb_device_handle *handle,
                          const UacDeviceInfo *info,
-                         const UacFormatRequest &request);
+                         const UacFormatRequest &request,
+                         uint32_t *outSampleRate = nullptr);
 
 /**
  * Attempts to set the volume on the first Feature Unit that reports volume control

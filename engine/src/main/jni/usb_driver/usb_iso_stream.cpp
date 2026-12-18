@@ -1,5 +1,6 @@
 #include "usb_iso_stream.h"
 #include "felicity_usb_dac.h"
+#include "uac_negotiator.h"
 
 #include <cstring>
 #include <algorithm>
@@ -321,6 +322,12 @@ void UsbIsoStream::freeFeedbackTransfers() {
 //  Callback — called by libusb on the event thread
 // ------------------------------------------------------------------ //
 
+void UsbIsoStream::markDeviceLost() {
+    if (!deviceLost_.exchange(true, std::memory_order_acq_rel)) {
+        LOGE("USB DAC disconnected — stopping URB resubmission");
+    }
+}
+
 void UsbIsoStream::onTransferComplete(libusb_transfer *transfer) {
     // Cancellation means we are shutting down. Just count it down.
     if (transfer->status == LIBUSB_TRANSFER_CANCELLED) {
@@ -346,9 +353,7 @@ void UsbIsoStream::onTransferComplete(libusb_transfer *transfer) {
     // An unplugged (or reset) DAC fails every URB with NO_DEVICE; resubmitting only floods
     // the log. Retire the URB and report the loss once.
     if (transfer->status == LIBUSB_TRANSFER_NO_DEVICE) {
-        if (!deviceLost_.exchange(true, std::memory_order_relaxed)) {
-            LOGE("USB DAC disconnected — stopping URB resubmission");
-        }
+        markDeviceLost();
         pendingCount_.fetch_sub(1, std::memory_order_release);
         return;
     }
@@ -392,8 +397,12 @@ void UsbIsoStream::onTransferComplete(libusb_transfer *transfer) {
     // Resubmit immediately so the pipeline is always full.
     const int ret = libusb_submit_transfer(transfer);
     if (ret != LIBUSB_SUCCESS) {
-        LOGE("libusb_submit_transfer failed after callback: %s — stream may stall",
-             libusb_strerror((libusb_error) ret));
+        if (ret == LIBUSB_ERROR_NO_DEVICE) {
+            markDeviceLost();
+        } else {
+            LOGE("libusb_submit_transfer failed after callback: %s — stream may stall",
+                 libusb_strerror((libusb_error) ret));
+        }
         pendingCount_.fetch_sub(1, std::memory_order_release);
     }
 }
@@ -405,6 +414,12 @@ void UsbIsoStream::onTransferComplete(libusb_transfer *transfer) {
 void UsbIsoStream::onFeedbackComplete(libusb_transfer *transfer) {
     if (transfer->status == LIBUSB_TRANSFER_CANCELLED ||
         !running_.load(std::memory_order_acquire)) {
+        feedbackPending_.fetch_sub(1, std::memory_order_release);
+        return;
+    }
+
+    if (transfer->status == LIBUSB_TRANSFER_NO_DEVICE) {
+        markDeviceLost();
         feedbackPending_.fetch_sub(1, std::memory_order_release);
         return;
     }
@@ -439,14 +454,18 @@ void UsbIsoStream::onFeedbackComplete(libusb_transfer *transfer) {
         }
     }
 
-    if (deviceLost_.load(std::memory_order_relaxed)) {
+    if (deviceLost_.load(std::memory_order_acquire)) {
         feedbackPending_.fetch_sub(1, std::memory_order_release);
         return;
     }
 
     const int ret = libusb_submit_transfer(transfer);
     if (ret != LIBUSB_SUCCESS) {
-        LOGE("Feedback resubmit failed: %s", libusb_strerror((libusb_error) ret));
+        if (ret == LIBUSB_ERROR_NO_DEVICE) {
+            markDeviceLost();
+        } else {
+            LOGE("Feedback resubmit failed: %s", libusb_strerror((libusb_error) ret));
+        }
         feedbackPending_.fetch_sub(1, std::memory_order_release);
     }
 }
@@ -499,43 +518,8 @@ void UsbIsoStream::eventThreadLoop() {
  */
 bool UsbIsoStream::resolveFullSpeed(const UacAltSetting &alt, int deviceSpeed,
                                     int uacVersion, uint16_t bcdUSB) {
-    char prop[PROP_VALUE_MAX] = {0};
-    __system_property_get("debug.felicity.usbspeed", prop);
-    if (strcmp(prop, "full") == 0) {
-        LOGW("DEBUG: debug.felicity.usbspeed=full — forcing Full Speed (1000 packets/s)");
-        return true;
-    }
-    if (strcmp(prop, "high") == 0) {
-        LOGW("DEBUG: debug.felicity.usbspeed=high — forcing High Speed (8000 packets/s)");
-        return false;
-    }
-
-    if (deviceSpeed != LIBUSB_SPEED_UNKNOWN)
-        return deviceSpeed == LIBUSB_SPEED_FULL || deviceSpeed == LIBUSB_SPEED_LOW;
-
-    // Full Speed isochronous endpoints are limited to 1023 bytes; anything larger can only
-    // be a High Speed endpoint.
-    const bool bigPacket = alt.wMaxPacketSize > 1023;
-    const bool fullByVersion = uacVersion == 1 || bcdUSB < 0x0200;
-    const int bytesPerFrame = std::max(1, subslotSize_ * channels_);
-    const int fullPktBytes = ((sampleRate_ + 999) / 1000) * bytesPerFrame;
-
-    bool full = fullByVersion && !bigPacket;
-    const char *reason = full ? "uacVersion/bcdUSB indicate Full Speed"
-                              : "uacVersion/bcdUSB indicate High Speed";
-    if (full && fullPktBytes > alt.wMaxPacketSize) {
-        // A 1 ms packet would not fit, so this endpoint cannot be running at 1000 packets/s.
-        full = false;
-        reason = "wMaxPacketSize too small for Full Speed packets";
-    } else if (bigPacket) {
-        reason = "wMaxPacketSize exceeds the Full Speed limit";
-    }
-
-    LOGW("libusb reported LIBUSB_SPEED_UNKNOWN — inferring %s (%s: uac=%d bcdUSB=0x%04X "
-         "wMaxPacketSize=%d bInterval=%d)",
-         full ? "Full Speed (1000 packets/s)" : "High Speed (8000 microframes/s)", reason,
-         uacVersion, bcdUSB, alt.wMaxPacketSize, alt.bInterval);
-    return full;
+    return uac_resolve_full_speed(alt, deviceSpeed, uacVersion, bcdUSB, subslotSize_, channels_,
+                                  sampleRate_);
 }
 
 bool
@@ -568,10 +552,10 @@ UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const Uac
     const bool fullSpeed = resolveFullSpeed(alt, deviceSpeed, uacVersion, bcdUSB);
     const int unitsPerSecond = fullSpeed ? 1000 : 8000;
 
+    packetsPerSecond_ = uac_packets_per_second(alt, fullSpeed);
     // On high speed a packet covers 2^(bInterval-1) microframes; full speed is always 1 frame.
     packetShift_ = (fullSpeed || alt.bInterval < 1)
                    ? 0 : std::min<int>(alt.bInterval - 1, 7);
-    packetsPerSecond_ = unitsPerSecond >> packetShift_;
 
     nominalQ16_ = static_cast<uint32_t>(
             ((static_cast<uint64_t>(sampleRate_) << 16) + unitsPerSecond / 2) / unitsPerSecond);
@@ -664,8 +648,10 @@ UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const Uac
         int ret = libusb_submit_transfer(transfers_[i]);
         if (ret != LIBUSB_SUCCESS) {
             LOGE("Failed to submit initial URB %d: %s", i, libusb_strerror((libusb_error) ret));
-            if (ret == LIBUSB_ERROR_NO_DEVICE)
+            if (ret == LIBUSB_ERROR_NO_DEVICE) {
+                markDeviceLost();
                 break; // every remaining submit would fail the same way
+            }
         } else {
             pendingCount_.fetch_add(1, std::memory_order_relaxed);
         }
@@ -781,6 +767,9 @@ void UsbIsoStream::flushRingBuffer() {
 }
 
 int64_t UsbIsoStream::getPlaybackPositionUs(int channelCount, int sampleRate) const {
+    // The ring buffer holds audio at the negotiated stream rate (which differs from the
+    // track rate when the host resamples), so that rate — not the caller's — is the divisor.
+    if (sampleRate_ > 0) sampleRate = sampleRate_;
     if (channelCount <= 0 || sampleRate <= 0) return -1LL;
 
     if (ringBuffer_.totalWritten() == 0) return -1LL;

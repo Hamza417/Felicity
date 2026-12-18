@@ -96,7 +96,14 @@ public:
      */
     int pushPcm(const float *samples, int count);
 
-    bool isRunning() const { return running_.load(std::memory_order_acquire); }
+    /** True while streaming and the DAC is still attached. */
+    bool isRunning() const {
+        return running_.load(std::memory_order_acquire) &&
+               !deviceLost_.load(std::memory_order_acquire);
+    }
+
+    /** True once any URB reported that the DAC is gone; stays set until the next start(). */
+    bool isDeviceLost() const { return deviceLost_.load(std::memory_order_acquire); }
 
     /**
      * Estimates the playback position in microseconds based on how many samples
@@ -110,7 +117,9 @@ public:
      * progress display purposes and would require per-packet accounting.
      *
      * @param channelCount Number of interleaved channels (matches how samples were pushed).
-     * @param sampleRate   Negotiated sample rate in Hz.
+     * @param sampleRate   Fallback rate; the stream's own negotiated rate is used when known,
+     *                     because the ring buffer holds audio at that rate even when the host
+     *                     resampled from a different track rate.
      * @return Estimated playback position in microseconds, or -1 if the stream
      *         has not yet produced any frames.
      */
@@ -146,6 +155,9 @@ private:
      */
     bool resolveFullSpeed(const UacAltSetting &alt, int deviceSpeed, int uacVersion,
                           uint16_t bcdUSB);
+
+    /** Logs once and flags the DAC as gone so no URB is resubmitted. */
+    void markDeviceLost();
 
     void convertAndPack(const float *src, uint8_t *dst, int frames) const;
 

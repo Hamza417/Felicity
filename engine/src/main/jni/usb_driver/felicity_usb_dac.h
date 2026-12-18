@@ -107,7 +107,7 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeFlushStream(
  * samples have left the ring buffer relative to the total written so far.
  *
  * @param channelCount Number of interleaved output channels.
- * @param sampleRate   Negotiated sample rate in Hz.
+ * @param sampleRate   Fallback rate; the stream's negotiated rate takes precedence.
  * @return Position in microseconds, or -1 if the stream is not active.
  */
 JNIEXPORT jlong JNICALL
@@ -115,8 +115,19 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetPlaybackPositionUs(
         JNIEnv *env, jobject thiz,
         jint channelCount, jint sampleRate);
 
+/** Free ring-buffer space in samples, or -1 when the stream is not running or the DAC is gone. */
 JNIEXPORT jint JNICALL
 Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetFreeSamples(
+        JNIEnv *env, jobject thiz);
+
+/** True once the stream reported that the DAC was unplugged (sticky until release/init). */
+JNIEXPORT jboolean JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeIsDeviceLost(
+        JNIEnv *env, jobject thiz);
+
+/** The rate the DAC was actually programmed to; differs from the track rate when promoted. */
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetNegotiatedSampleRate(
         JNIEnv *env, jobject thiz);
 
 JNIEXPORT jint JNICALL

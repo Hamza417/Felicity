@@ -48,6 +48,13 @@ static std::atomic<bool> g_iso_stream_ready{false};
 static int g_negotiated_sample_rate = 0;
 
 /**
+ * Sticky flag: the DAC was unplugged (a URB reported NO_DEVICE). It survives the stream
+ * object being torn down so the Kotlin side can still observe it, and is cleared only when a
+ * new device session is opened or released.
+ */
+static std::atomic<bool> g_device_lost{false};
+
+/**
  * Index into g_device_info.altSettings[] of the alt-setting that was last activated by
  * uac_negotiate_format(). nativeStartStream() uses this to open the isochronous stream
  * with the exact endpoint address and packet parameters that match the negotiated format.
@@ -138,6 +145,7 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeInitUsb(
     g_device_info_valid = false;
     g_active_alt_idx = -1;
     g_negotiated_sample_rate = 0;
+    g_device_lost.store(false, std::memory_order_release);
     g_iso_stream_ready.store(false, std::memory_order_release);
     g_cached_sample_rate = 0;
     g_cached_bit_depth = 0;
@@ -278,13 +286,14 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeNegotiateFormat(
         for (int i = 0; i < g_device_info.altSettingCount; i++) {
             uint8_t epAddr = g_device_info.altSettings[i].endpointAddress;
 
-            if ((epAddr & 0x80) == 0) {
+            if (epAddr != 0 && (epAddr & 0x80) == 0) {
                 if (playbackSettingCount != i) {
                     g_device_info.altSettings[playbackSettingCount] = g_device_info.altSettings[i];
                 }
                 playbackSettingCount++;
             } else {
-                LOGD("Filtering out recording alt-setting index %d (endpoint=0x%02X)", i, epAddr);
+                LOGD("Filtering out capture/endpoint-less alt-setting index %d (endpoint=0x%02X)",
+                     i, epAddr);
             }
         }
 
@@ -329,10 +338,13 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeNegotiateFormat(
     req.bitDepth = static_cast<uint8_t>(bitDepth);
     req.channels = static_cast<uint8_t>(channels);
 
-    const int chosenIdx = uac_negotiate_format(g_usb_handle, &g_device_info, req);
+    uint32_t streamRate = req.sampleRate;
+    const int chosenIdx = uac_negotiate_format(g_usb_handle, &g_device_info, req, &streamRate);
     if (chosenIdx >= 0) {
         g_active_alt_idx = chosenIdx;
-        g_negotiated_sample_rate = sampleRate;
+        // The cache is keyed on the requested (track) rate so a repeat request still hits it;
+        // the stream rate may be a promoted one (see adaptive_fractional_quirk).
+        g_negotiated_sample_rate = static_cast<int>(streamRate);
         g_cached_sample_rate = sampleRate;
         g_cached_bit_depth = bitDepth;
         g_cached_channels = channels;
@@ -390,6 +402,7 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeReleaseUsb(
     g_device_info_valid = false;
     g_active_alt_idx = -1;
     g_negotiated_sample_rate = 0;
+    g_device_lost.store(false, std::memory_order_release);
     g_iso_stream_ready.store(false, std::memory_order_release);
     g_cached_sample_rate = 0;
     g_cached_bit_depth = 0;
@@ -400,6 +413,10 @@ JNIEXPORT jboolean JNICALL
 Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeStartStream(
         JNIEnv * /*env*/, jobject /*thiz*/) {
 
+    if (g_device_lost.load(std::memory_order_acquire)) {
+        LOGW("nativeStartStream called but the USB DAC has been disconnected");
+        return JNI_FALSE;
+    }
     if (g_usb_handle == nullptr) {
         LOGE("nativeStartStream called but no USB device is open");
         return JNI_FALSE;
@@ -418,8 +435,14 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeStartStream(
     if (g_iso_stream != nullptr) {
         g_iso_stream_ready.store(false, std::memory_order_release);
         g_iso_stream->stop();
+        if (g_iso_stream->isDeviceLost())
+            g_device_lost.store(true, std::memory_order_release);
         delete g_iso_stream;
         g_iso_stream = nullptr;
+        if (g_device_lost.load(std::memory_order_acquire)) {
+            LOGW("nativeStartStream aborted — the previous stream lost its device");
+            return JNI_FALSE;
+        }
     }
 
     // Determine physical USB bus speed to calculate accurate frame intervals
@@ -443,6 +466,8 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeStartStream(
             g_device_info.uacVersion, g_device_info.bcdUSB);
 
     if (!ok) {
+        if (g_iso_stream->isDeviceLost())
+            g_device_lost.store(true, std::memory_order_release);
         delete g_iso_stream;
         g_iso_stream = nullptr;
         LOGE("Failed to start isochronous stream");
@@ -585,10 +610,44 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetFreeSamples(
         JNIEnv * /*env*/, jobject /*thiz*/) {
 
     std::lock_guard<std::mutex> lock(g_stream_mutex);
-    if (!g_iso_stream_ready.load(std::memory_order_acquire) || g_iso_stream == nullptr) {
+    if (g_iso_stream != nullptr && g_iso_stream->isDeviceLost())
+        g_device_lost.store(true, std::memory_order_release);
+    if (g_device_lost.load(std::memory_order_acquire) ||
+        !g_iso_stream_ready.load(std::memory_order_acquire) || g_iso_stream == nullptr) {
         return -1;
     }
     return g_iso_stream->freeSamples();
+}
+
+/**
+ * Returns true once the isochronous stream has reported that the DAC was unplugged.
+ * Sticky until the USB session is released or re-initialised.
+ */
+JNIEXPORT jboolean JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeIsDeviceLost(
+        JNIEnv * /*env*/, jobject /*thiz*/) {
+
+    if (g_device_lost.load(std::memory_order_acquire))
+        return JNI_TRUE;
+
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
+    if (g_iso_stream != nullptr && g_iso_stream->isDeviceLost()) {
+        g_device_lost.store(true, std::memory_order_release);
+        return JNI_TRUE;
+    }
+    return JNI_FALSE;
+}
+
+/**
+ * Returns the sample rate the DAC was actually programmed to by the last negotiation, or 0
+ * when none. It differs from the track rate only when the adaptive-endpoint quirk promoted
+ * it, in which case the caller must resample before pushing PCM.
+ */
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetNegotiatedSampleRate(
+        JNIEnv * /*env*/, jobject /*thiz*/) {
+
+    return static_cast<jint>(g_negotiated_sample_rate);
 }
 
 /**

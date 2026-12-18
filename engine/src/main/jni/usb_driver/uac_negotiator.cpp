@@ -2,6 +2,7 @@
 #include "felicity_usb_dac.h"
 
 #include <cstring>
+#include <algorithm>
 #include <cstdlib>
 #include <climits>
 #include <sys/system_properties.h>
@@ -127,6 +128,7 @@ static bool uac1_set_endpoint_sample_rate(libusb_device_handle *handle,
         } else {
             LOGW("UAC1 sample rate mismatch: requested %u Hz, device reports %u Hz",
                  sampleRate, confirmed);
+            return false;
         }
     }
     return true;
@@ -153,6 +155,10 @@ static bool uac2_set_clock_frequency(libusb_device_handle *handle,
     buf[2] = static_cast<uint8_t>((sampleRate >> 16) & 0xFF);
     buf[3] = static_cast<uint8_t>((sampleRate >> 24) & 0xFF);
 
+    bool valid = true;
+    if (outValid != nullptr)
+        *outValid = false;
+
     if (!send_set_cur(handle, clockId, acInterfaceNum,
                       UAC2_CS_SAM_FREQ_CONTROL, 0, buf, 4)) {
         return false;
@@ -171,6 +177,7 @@ static bool uac2_set_clock_frequency(libusb_device_handle *handle,
         if (confirmed != sampleRate) {
             LOGW("UAC2 clock %d rate mismatch: requested %u Hz, confirmed %u Hz",
                  clockId, sampleRate, confirmed);
+            valid = false;
         } else {
             LOGI("UAC2 clock %d rate confirmed: %u Hz", clockId, confirmed);
         }
@@ -181,20 +188,19 @@ static bool uac2_set_clock_frequency(libusb_device_handle *handle,
     uint8_t validByte = 0;
     const int vret = send_get_cur(handle, clockId, acInterfaceNum,
                                   UAC2_CS_CLOCK_VALID_CONTROL, 0, &validByte, 1);
-    if (outValid != nullptr)
-        *outValid = true;
     if (vret == 1) {
         if (validByte & 0x01) {
             LOGI("UAC2 clock %d: PLL locked and valid", clockId);
         } else {
             LOGW("UAC2 clock %d: PLL NOT locked after programming", clockId);
-            if (outValid != nullptr)
-                *outValid = false;
+            valid = false;
         }
     } else {
         LOGD("UAC2 clock validity check not supported on this device (ret=%d)", vret);
     }
 
+    if (outValid != nullptr)
+        *outValid = valid;
     return true;
 }
 
@@ -219,15 +225,20 @@ static bool is_clock_source(const UacDeviceInfo *info, uint8_t id) {
  * Selector. For a selector the currently active input pin is queried first; if its clock
  * cannot be programmed or reports invalid, every other pin is tried in turn.
  *
+ * @param outAccepted set to true only when a clock took [sampleRate] and reports valid.
  * @return the Clock Source ID that ended up programmed, or 0 if nothing could be programmed.
  */
 static uint8_t uac2_program_clock(libusb_device_handle *handle, const UacDeviceInfo *info,
-                                  uint8_t clockId, uint32_t sampleRate) {
+                                  uint8_t clockId, uint32_t sampleRate, bool *outAccepted) {
+    *outAccepted = false;
     const UacClockSelector *sel = find_clock_selector(info, clockId);
     if (sel == nullptr) {
-        bool valid = true;
-        return uac2_set_clock_frequency(handle, clockId, info->acInterfaceNumber, sampleRate,
-                                        &valid) ? clockId : 0;
+        bool valid = false;
+        if (!uac2_set_clock_frequency(handle, clockId, info->acInterfaceNumber, sampleRate,
+                                      &valid))
+            return 0;
+        *outAccepted = valid;
+        return clockId;
     }
 
     const uint8_t ac = static_cast<uint8_t>(info->acInterfaceNumber);
@@ -244,7 +255,8 @@ static uint8_t uac2_program_clock(libusb_device_handle *handle, const UacDeviceI
     }
 
     // Try the active pin first, then every other pin in descriptor order.
-    const bool canSelect = (sel->bmControls & 0x03) != 0x01;
+    // UAC2 Table 4-7: 00 = control not present, 01 = read-only, 11 = host-programmable.
+    const bool canSelect = (sel->bmControls & 0x03) == 0x03;
     uint8_t fallbackSource = 0;
     uint8_t fallbackPin = 0;
     for (int attempt = 0; attempt <= sel->bNrInPins; attempt++) {
@@ -272,10 +284,11 @@ static uint8_t uac2_program_clock(libusb_device_handle *handle, const UacDeviceI
             }
         }
 
-        bool valid = true;
+        bool valid = false;
         if (uac2_set_clock_frequency(handle, source, ac, sampleRate, &valid) && valid) {
             LOGI("Clock Selector %d: using pin %d → Clock Source %d at %u Hz",
                  sel->bClockID, pin, source, sampleRate);
+            *outAccepted = true;
             return source;
         }
         LOGW("Clock Selector %d: pin %d (Clock Source %d) did not accept %u Hz",
@@ -493,12 +506,117 @@ static uint8_t resolve_clock_source(const UacDeviceInfo *info, const UacAltSetti
 }
 
 // ------------------------------------------------------------------ //
+//  Bus timing and the adaptive-endpoint fractional-rate quirk
+// ------------------------------------------------------------------ //
+
+bool uac_resolve_full_speed(const UacAltSetting &alt, int deviceSpeed, int uacVersion,
+                            uint16_t bcdUSB, int subslotSize, int channels, int sampleRate) {
+    char prop[PROP_VALUE_MAX] = {0};
+    __system_property_get("debug.felicity.usbspeed", prop);
+    if (strcmp(prop, "full") == 0) {
+        LOGW("DEBUG: debug.felicity.usbspeed=full — forcing Full Speed (1000 packets/s)");
+        return true;
+    }
+    if (strcmp(prop, "high") == 0) {
+        LOGW("DEBUG: debug.felicity.usbspeed=high — forcing High Speed (8000 packets/s)");
+        return false;
+    }
+
+    if (deviceSpeed != LIBUSB_SPEED_UNKNOWN)
+        return deviceSpeed == LIBUSB_SPEED_FULL || deviceSpeed == LIBUSB_SPEED_LOW;
+
+    // Full Speed isochronous endpoints are limited to 1023 bytes; anything larger can only
+    // be a High Speed endpoint.
+    const bool bigPacket = alt.wMaxPacketSize > 1023;
+    const bool fullByVersion = uacVersion == 1 || bcdUSB < 0x0200;
+    const int bytesPerFrame = std::max(1, subslotSize * channels);
+    const int fullPktBytes = ((sampleRate + 999) / 1000) * bytesPerFrame;
+
+    bool full = fullByVersion && !bigPacket;
+    const char *reason = full ? "uacVersion/bcdUSB indicate Full Speed"
+                              : "uacVersion/bcdUSB indicate High Speed";
+    if (full && fullPktBytes > alt.wMaxPacketSize) {
+        // A 1 ms packet would not fit, so this endpoint cannot be running at 1000 packets/s.
+        full = false;
+        reason = "wMaxPacketSize too small for Full Speed packets";
+    } else if (bigPacket) {
+        reason = "wMaxPacketSize exceeds the Full Speed limit";
+    }
+
+    LOGW("libusb reported LIBUSB_SPEED_UNKNOWN — inferring %s (%s: uac=%d bcdUSB=0x%04X "
+         "wMaxPacketSize=%d bInterval=%d)",
+         full ? "Full Speed (1000 packets/s)" : "High Speed (8000 microframes/s)", reason,
+         uacVersion, bcdUSB, alt.wMaxPacketSize, alt.bInterval);
+    return full;
+}
+
+int uac_packets_per_second(const UacAltSetting &alt, bool fullSpeed) {
+    const int unitsPerSecond = fullSpeed ? 1000 : 8000;
+    // On high speed a packet covers 2^(bInterval-1) microframes; full speed is always 1 frame.
+    const int shift = (fullSpeed || alt.bInterval < 1) ? 0 : std::min<int>(alt.bInterval - 1, 7);
+    return unitsPerSecond >> shift;
+}
+
+static bool alt_supports_rate(const UacAltSetting &alt, uint32_t rate) {
+    if (alt.bSamFreqType == 0 && alt.sampleRateCount >= 2)
+        return rate >= alt.sampleRates[0] && rate <= alt.sampleRates[1];
+    if (alt.sampleRateCount == 0)
+        return true; // UAC2: clock-driven, validated when the clock is programmed.
+    for (int i = 0; i < alt.sampleRateCount; i++) {
+        if (alt.sampleRates[i] == rate)
+            return true;
+    }
+    return false;
+}
+
+/**
+ * Smallest standard rate at or above [rate] that is a whole number of frames per packet,
+ * e.g. 44100 → 48000, 88200 → 96000, 176400 → 192000 at 8000 packets/s. 0 if none.
+ */
+static uint32_t nearest_integer_packet_rate(uint32_t rate, int packetsPerSecond) {
+    static const uint32_t kRates[] = {8000, 16000, 24000, 32000, 48000, 96000, 192000, 384000};
+    for (uint32_t candidate: kRates) {
+        if (candidate >= rate && candidate % packetsPerSecond == 0)
+            return candidate;
+    }
+    return 0;
+}
+
+/**
+ * Programs [rate] into the DAC (UAC1 endpoint / UAC2 clock).
+ * @return true if the DAC accepted and confirmed the rate.
+ */
+static bool program_sample_rate(libusb_device_handle *handle, const UacDeviceInfo *info,
+                                const UacAltSetting &chosen, uint32_t rate) {
+    if (info->uacVersion == 1) {
+        if (chosen.endpointAddress == 0)
+            return false;
+        return uac1_set_endpoint_sample_rate(handle, chosen.endpointAddress, rate);
+    }
+
+    const uint8_t clockId = resolve_clock_source(info, chosen);
+    if (clockId == 0) {
+        LOGW("No Clock Source entity found — skipping sample rate programming");
+        return false;
+    }
+    bool accepted = false;
+    if (uac2_program_clock(handle, info, clockId, rate, &accepted) == 0) {
+        LOGW("UAC2 clock programming failed — device may auto-select a rate");
+        return false;
+    }
+    return accepted;
+}
+
+// ------------------------------------------------------------------ //
 //  Public API
 // ------------------------------------------------------------------ //
 
 int uac_negotiate_format(libusb_device_handle *handle,
                          const UacDeviceInfo *info,
-                         const UacFormatRequest &request) {
+                         const UacFormatRequest &request,
+                         uint32_t *outSampleRate) {
+    if (outSampleRate != nullptr)
+        *outSampleRate = request.sampleRate;
 
     LOGI("Format negotiation start — target: %u Hz / %d-bit / %d ch",
          request.sampleRate, request.bitDepth, request.channels);
@@ -541,27 +659,57 @@ int uac_negotiate_format(libusb_device_handle *handle,
          chosen.bAlternateSetting, chosen.asInterfaceNumber);
 
     // Step 2 — Program the clock / sample rate.
-    // The mechanism differs between UAC1 and UAC2.
-    if (info->uacVersion == 1) {
-        // UAC1: the sample rate is written directly to the isochronous endpoint.
-        if (chosen.endpointAddress != 0) {
-            if (!uac1_set_endpoint_sample_rate(handle,
-                                               chosen.endpointAddress,
-                                               request.sampleRate)) {
-                LOGW("UAC1 sample rate programming failed — device may auto-select a rate");
+    // The mechanism differs between UAC1 (endpoint) and UAC2 (Clock Source).
+    uint32_t rate = request.sampleRate;
+
+    // Adaptive-endpoint quirk: an adaptive DAC derives its clock from the packet cadence, so
+    // when the rate is not a whole number of frames per packet (44.1 kHz at 8000 packets/s is
+    // 5.5125) the packet size jitters and the DAC's clock recovery buzzes. Such DACs are driven
+    // at the nearest integer-packet rate instead and the host resamples. Async DACs, which run
+    // on their own clock, are left bit-perfect.
+    const bool adaptive = ((chosen.endpointAttributes >> 2) & 0x03) == 2;
+    int packetsPerSecond = 0;
+    if (adaptive) {
+        const int channels = chosen.bNrChannels > 0 ? chosen.bNrChannels : 2;
+        const bool fullSpeed = uac_resolve_full_speed(
+                chosen, libusb_get_device_speed(libusb_get_device(handle)), info->uacVersion,
+                info->bcdUSB, chosen.bSubslotSize, channels, static_cast<int>(rate));
+        packetsPerSecond = uac_packets_per_second(chosen, fullSpeed);
+        if (packetsPerSecond > 0 && rate % packetsPerSecond != 0) {
+            const uint32_t promoted = nearest_integer_packet_rate(rate, packetsPerSecond);
+            if (promoted != 0 && alt_supports_rate(chosen, promoted)) {
+                LOGW("adaptive_fractional_quirk: adaptive endpoint at %d packets/s cannot carry "
+                     "%u Hz in whole frames — negotiating %u Hz (host resamples)",
+                     packetsPerSecond, rate, promoted);
+                rate = promoted;
             }
-        }
-    } else {
-        // UAC2: find the Clock Source entity that feeds this stream and program it.
-        const uint8_t clockId = resolve_clock_source(info, chosen);
-        if (clockId != 0) {
-            if (uac2_program_clock(handle, info, clockId, request.sampleRate) == 0) {
-                LOGW("UAC2 clock programming failed — device may auto-select a rate");
-            }
-        } else {
-            LOGW("No Clock Source entity found — skipping sample rate programming");
         }
     }
+
+    bool accepted = program_sample_rate(handle, info, chosen, rate);
+    if (!accepted && rate != request.sampleRate) {
+        LOGW("adaptive_fractional_quirk: DAC did not accept %u Hz — reverting to %u Hz",
+             rate, request.sampleRate);
+        rate = request.sampleRate;
+        accepted = program_sample_rate(handle, info, chosen, rate);
+    } else if (!accepted && adaptive && packetsPerSecond > 0) {
+        // The DAC refused the requested rate; try the next integer-packet rate up.
+        const uint32_t next = nearest_integer_packet_rate(rate + 1, packetsPerSecond);
+        if (next != 0 && alt_supports_rate(chosen, next)) {
+            LOGW("adaptive_fractional_quirk: DAC did not accept %u Hz — trying %u Hz", rate, next);
+            if (program_sample_rate(handle, info, chosen, next)) {
+                rate = next;
+                accepted = true;
+            } else {
+                program_sample_rate(handle, info, chosen, rate);
+            }
+        }
+    }
+    if (!accepted) {
+        LOGW("Sample rate %u Hz was not confirmed by the DAC — it may auto-select a rate", rate);
+    }
+    if (outSampleRate != nullptr)
+        *outSampleRate = rate;
 
     // Step 3 — Unmute the output.
     // Walk the feature unit list and send SET_CUR MUTE_CONTROL = 0x00 (unmuted)
@@ -605,8 +753,8 @@ int uac_negotiate_format(libusb_device_handle *handle,
         LOGD("No Feature Units supported mute control — assuming output is already active");
     }
 
-    LOGI("Format negotiation complete — DAC ready to stream %u Hz / %d-bit / %d ch",
-         request.sampleRate, request.bitDepth, request.channels);
+    LOGI("Format negotiation complete — DAC ready to stream %u Hz (track %u Hz) / %d-bit / %d ch",
+         rate, request.sampleRate, request.bitDepth, request.channels);
 
     // Return the index of the activated alt-setting so the caller can hand it directly
     // to the isochronous stream. This is the key piece that lets the stream use the

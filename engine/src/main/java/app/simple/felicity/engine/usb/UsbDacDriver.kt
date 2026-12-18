@@ -216,6 +216,17 @@ class UsbDacDriver private constructor(private val context: Context) {
     }
 
     /**
+     * Same cleanup as [onDeviceDetached], triggered when the native stream notices the DAC is
+     * gone (URBs failing with NO_DEVICE) before, or without, the system detach broadcast.
+     * Idempotent: does nothing once the connection has been released.
+     */
+    fun onDeviceLost() {
+        val device = activeDevice ?: return
+        Log.w(TAG, "USB DAC disconnected (stream reported no device) — releasing resources")
+        onDeviceDetached(device)
+    }
+
+    /**
      * Opens an exclusive connection to the device via [UsbManager.openDevice], extracts
      * the raw Linux file descriptor from that connection, and passes the FD together with
      * the vendor ID and product ID across the JNI boundary so libusb can take ownership.
@@ -361,6 +372,21 @@ class UsbDacDriver private constructor(private val context: Context) {
         return nativeGetFreeSamples()
     }
 
+    /** True once the native stream has reported that the DAC was unplugged. */
+    fun isDeviceLost(): Boolean {
+        return connection != null && nativeIsDeviceLost()
+    }
+
+    /**
+     * The sample rate the DAC was actually programmed to by the last negotiation, or 0 when
+     * unknown. It differs from the track rate only when an adaptive endpoint was promoted to
+     * an integer-packet rate (e.g. 44100 → 48000); the caller must then resample.
+     */
+    fun getNegotiatedSampleRate(): Int {
+        if (connection == null) return 0
+        return nativeGetNegotiatedSampleRate()
+    }
+
     /**
      * Number of interleaved float samples queued for USB transmission that have
      * not yet left the ring buffer. 0 when the stream is not running.
@@ -485,6 +511,10 @@ class UsbDacDriver private constructor(private val context: Context) {
     private external fun nativeGetPlaybackPositionUs(channelCount: Int, sampleRate: Int): Long
 
     private external fun nativeGetFreeSamples(): Int
+
+    private external fun nativeIsDeviceLost(): Boolean
+
+    private external fun nativeGetNegotiatedSampleRate(): Int
 
     private external fun nativeGetBufferedSamples(): Int
 

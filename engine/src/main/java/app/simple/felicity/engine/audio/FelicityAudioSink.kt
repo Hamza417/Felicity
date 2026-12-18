@@ -529,6 +529,53 @@ class FelicityAudioSink(
         @Volatile
         private var immediateMuteRequested = false
 
+        /**
+         * The rate the DAC actually runs at. It equals [sampleRate] unless an adaptive DAC could
+         * not take that rate in whole frames per packet and the native negotiator promoted it
+         * (e.g. 44100 → 48000); async DACs are never promoted and stay bit-perfect.
+         */
+        private val streamRate: Int = driver.getNegotiatedSampleRate().takeIf { it > 0 } ?: sampleRate
+
+        /** Non-null only when [streamRate] differs from [sampleRate]. */
+        private val resampler: NativeResampler? =
+            if (streamRate != sampleRate) {
+                Log.i(TAG, "USB DAC adaptive quirk — resampling $sampleRate Hz → $streamRate Hz")
+                NativeResampler(sampleRate, streamRate, channelCount, USB_RESAMPLER_QUALITY)
+            } else null
+
+        private var resampleScratch = FloatArray(0)
+
+        private var deviceLostReported = false
+
+        /** Asks the driver to run its detach cleanup once, off the playback thread. */
+        private fun reportDeviceLost() {
+            if (deviceLostReported) return
+            deviceLostReported = true
+            Log.w(TAG, "USB DAC reported lost — triggering disconnect handling")
+            mainHandler.post { driver.onDeviceLost() }
+        }
+
+        /**
+         * How many of [incomingSamples] input samples (channel-aligned) fit into [freeSamples] of
+         * ring-buffer space once converted to the stream rate.
+         */
+        private fun fitInputSamples(incomingSamples: Int, freeSamples: Int): Int {
+            val resampler = resampler
+            if (resampler == null) {
+                return minOf(incomingSamples, freeSamples - (freeSamples % channelCount))
+            }
+            val freeFrames = freeSamples / channelCount
+            var inFrames = minOf(incomingSamples / channelCount,
+                    (freeFrames.toLong() * sampleRate / streamRate).toInt())
+            // maxOutputFrames is an upper bound, so shrink until it is guaranteed to fit.
+            while (inFrames > 0) {
+                val excess = resampler.maxOutputFrames(inFrames) - freeFrames
+                if (excess <= 0) break
+                inFrames -= (excess.toLong() * sampleRate / streamRate).toInt() + 1
+            }
+            return maxOf(inFrames, 0) * channelCount
+        }
+
         override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {}
 
         override fun hasPendingData(): Boolean = !isFirstBuffer
@@ -573,6 +620,11 @@ class FelicityAudioSink(
                 audioSinkListener?.onPositionAdvancing(System.currentTimeMillis() + 50)
             }
 
+            if (driver.isDeviceLost()) {
+                reportDeviceLost()
+                return false
+            }
+
             // While playing, never accept audio without a live stream: it would be dropped and
             // ExoPlayer would race through the track.
             if (!isPaused && !immediateMuteRequested && !ensureStreamRunning()) {
@@ -589,12 +641,14 @@ class FelicityAudioSink(
             val incomingSamples = snapshot.remaining() / bytesPerSample
             val freeSamples = driver.getFreeSamples()
             var samplesToPush = incomingSamples
-            if (freeSamples in 0 until incomingSamples) {
-                val alignedFree = freeSamples - (freeSamples % channelCount)
-                if (alignedFree < minOf(incomingSamples, MIN_PARTIAL_PUSH_SAMPLES)) {
-                    return false
+            if (freeSamples >= 0) {
+                val fitting = fitInputSamples(incomingSamples, freeSamples)
+                if (fitting < incomingSamples) {
+                    if (fitting < minOf(incomingSamples, MIN_PARTIAL_PUSH_SAMPLES)) {
+                        return false
+                    }
+                    samplesToPush = fitting
                 }
-                samplesToPush = alignedFree
             }
 
             val sampleCount = snapshotToFloat(snapshot, currentEncoding, samplesToPush)
@@ -608,8 +662,21 @@ class FelicityAudioSink(
                         floatScratchBuffer[i] *= gain
                     }
                 }
-                
-                driver.nativePushPcm(floatScratchBuffer, 0, sampleCount)
+
+                val resampler = resampler
+                if (resampler == null) {
+                    driver.nativePushPcm(floatScratchBuffer, 0, sampleCount)
+                } else {
+                    val inFrames = sampleCount / channelCount
+                    val maxOutFrames = resampler.maxOutputFrames(inFrames)
+                    if (resampleScratch.size < maxOutFrames * channelCount) {
+                        resampleScratch = FloatArray(maxOutFrames * channelCount)
+                    }
+                    val outFrames = resampler.process(floatScratchBuffer, inFrames, resampleScratch, 0, maxOutFrames, 1.0f)
+                    if (outFrames > 0) {
+                        driver.nativePushPcm(resampleScratch, 0, outFrames * channelCount)
+                    }
+                }
             }
 
             if (sampleCount < incomingSamples) {
@@ -641,7 +708,7 @@ class FelicityAudioSink(
         override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
             if (isFirstBuffer) return Long.MIN_VALUE
 
-            val positionUs = driver.getPlaybackPositionUs(channelCount, sampleRate)
+            val positionUs = driver.getPlaybackPositionUs(channelCount, streamRate)
             if (positionUs >= 0) {
                 return basePresentationTimeUs + positionUs
             }
@@ -679,14 +746,14 @@ class FelicityAudioSink(
         @Synchronized
         private fun rebaseOnStreamRestart() {
             if (isFirstBuffer) return
-            val playedUs = driver.getPlaybackPositionUs(channelCount, sampleRate)
+            val playedUs = driver.getPlaybackPositionUs(channelCount, streamRate)
             if (playedUs > 0) basePresentationTimeUs += playedUs
         }
 
         /** Time the audio already queued for the DAC still needs to finish playing. */
         fun queuedLatencyMs(): Long {
             val queuedFrames = driver.getBufferedSamples() / channelCount
-            return queuedFrames * 1000L / sampleRate + USB_PIPELINE_LATENCY_MS
+            return queuedFrames * 1000L / streamRate + USB_PIPELINE_LATENCY_MS
         }
 
         override fun flush() {
@@ -694,6 +761,7 @@ class FelicityAudioSink(
             // A full stop/start cycle takes 20–500 ms and creates an audible gap
             // on every seek; flushing plays silence seamlessly until fresh audio arrives.
             driver.flushRingBuffer()
+            resampler?.reset()
             isFirstBuffer = true
             accumulatedPlayedUs = 0L
             isClockRunning = false
@@ -701,6 +769,7 @@ class FelicityAudioSink(
 
         override fun release() {
             driver.stopStream()
+            resampler?.release()
             Log.i(TAG, "USB DAC native sink released")
         }
 
@@ -1340,6 +1409,9 @@ class FelicityAudioSink(
 
         /** Smallest chunk worth pushing to the USB ring buffer when only part of a buffer fits. */
         private const val MIN_PARTIAL_PUSH_SAMPLES = 4096
+
+        /** Kaiser resampler quality used when an adaptive DAC forces a rate conversion. */
+        private const val USB_RESAMPLER_QUALITY = 32
 
         /** Approximate depth of the in-flight URB pipeline that still has to play out. */
         private const val USB_PIPELINE_LATENCY_MS = 100L

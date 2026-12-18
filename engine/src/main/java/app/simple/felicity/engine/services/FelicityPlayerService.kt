@@ -1839,7 +1839,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // 3. Otherwise, fall back to probing the audio device's supported rates list.
         val isDirectUsbPath = UsbDacManager.isActive
         val deviceSampleRate = if (isDirectUsbPath) {
-            outputSampleRate
+            UsbDacDriver.getInstance(this).getNegotiatedSampleRate().takeIf { it > 0 } ?: outputSampleRate
         } else if (halNativeSampleRate > 0) {
             halNativeSampleRate
         } else {
@@ -1849,8 +1849,9 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // Full resampler characterisation — requires deviceSampleRate to detect HAL-level resampling.
         // SW resampling: the native Kaiser Sinc resampler in SharedAudioMixer changes rate before AudioTrack.
         // HW resampling: the AudioTrack/HAL resamples because its native rate ≠ what we write.
-        val swResampling = inputSampleRate > 0 && inputSampleRate != outputSampleRate
-        val hwResampling = outputSampleRate > 0 && outputSampleRate != deviceSampleRate
+        val usbAdaptiveResampling = isDirectUsbPath && outputSampleRate != deviceSampleRate
+        val swResampling = (inputSampleRate > 0 && inputSampleRate != outputSampleRate) || usbAdaptiveResampling
+        val hwResampling = !isDirectUsbPath && outputSampleRate > 0 && outputSampleRate != deviceSampleRate
         val resamplerType = when {
             swResampling && hwResampling -> "SW + HW"
             swResampling -> "Software (Native)"
