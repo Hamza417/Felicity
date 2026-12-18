@@ -86,6 +86,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -1533,7 +1534,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        savePlaybackStateToDatabase()
+        savePlaybackStateToDatabaseBlocking()
         
         val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
         val shouldStop = currentPlayer == null || !(currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0 || MediaPlaybackManager.isPlaybackActive())
@@ -1545,7 +1546,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     }
 
     override fun onDestroy() {
-        savePlaybackStateToDatabase()
+        savePlaybackStateToDatabaseBlocking()
         unregisterSharedPreferenceChangeListener()
 
         // Remove the service-level USB DAC listener first so it no longer receives
@@ -1599,6 +1600,21 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
             val seek = currentPlayer.currentPosition
 
+            PlaybackStateManager.saveCurrentPlaybackState(
+                    applicationContext,
+                    TAG,
+                    seekOverride = seek
+            )
+        }
+    }
+
+    private fun savePlaybackStateToDatabaseBlocking() {
+        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+        if (currentPlayer == null) return
+
+        val seek = currentPlayer.currentPosition
+
+        runBlocking {
             PlaybackStateManager.saveCurrentPlaybackState(
                     applicationContext,
                     TAG,

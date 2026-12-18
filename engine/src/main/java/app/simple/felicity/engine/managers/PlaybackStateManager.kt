@@ -338,7 +338,7 @@ object PlaybackStateManager {
      * If all queues are full, it returns the oldest (least recently used) queue slot.
      *
      * <p>Used by the "Move to Empty Queue" flow: when the user starts playback from a
-     * browsing screen (e.g. a Music Folder) while a different queue is already active and
+     * browsing screen (e.g. a Music Folder) while a different queue is already active, and
      * they don't want to overwrite it, the newly-selected songs are placed into the first
      * free slot instead of destroying the currently loaded queue.</p>
      *
