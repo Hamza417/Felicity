@@ -268,6 +268,11 @@ class UsbDacDriver private constructor(private val context: Context) {
         // volume so the user does not get blasted at 100% when plugging in a DAC.
         negotiateFormat(sampleRate = 96_000, bitDepth = 24, channels = 2)
 
+        // That probe leaves the AS interface on a streaming alt-setting with nothing feeding it.
+        // Park it back on Alt 0 so the sink's real negotiation (and the first stream start)
+        // always goes Alt 0 → clock → alt-setting instead of re-selecting an active alt.
+        nativeStopStream()
+
         // Notify the audio sink and service that the DAC is live. They will
         // re-negotiate the format to match whatever ExoPlayer is currently playing.
         UsbDacManager.notifyAttached(96_000, 2)

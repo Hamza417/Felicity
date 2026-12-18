@@ -20,7 +20,10 @@ int uac_packets_per_second(const UacAltSetting &alt, bool fullSpeed);
  * Given a fully-parsed [UacDeviceInfo] and a desired output format, this module
  * performs the three-step hardware handshake that locks the DAC into a known state:
  *
- *   1. Pick the best matching alt-setting and activate it on the USB interface.
+ *   1. Pick the best matching alt-setting, park its AS interface on Alt 0 (so the DAC resets
+ *      its streaming FIFO even if the alt-setting was already active), and — for UAC2 —
+ *      program the clock while idle, then activate the streaming alt-setting. UAC1 programs
+ *      the endpoint rate after activation because the endpoint only exists then.
  *   2. Program the DAC's internal clock to run at the requested sample rate. For an
  *      adaptive endpoint that cannot carry the rate in whole frames per packet
  *      (e.g. 44100 Hz at 8000 packets/s) the nearest integer-packet rate is used instead

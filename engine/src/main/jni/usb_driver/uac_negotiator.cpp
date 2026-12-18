@@ -607,6 +607,42 @@ static bool program_sample_rate(libusb_device_handle *handle, const UacDeviceInf
     return accepted;
 }
 
+/**
+ * Programs [startRate] with the adaptive-quirk fallbacks: if a promoted rate is refused, revert
+ * to [requestedRate]; if the requested rate is refused on an adaptive DAC, try the next
+ * integer-packet rate up.
+ *
+ * @param outRate receives the rate that ended up programmed.
+ * @return true if the DAC accepted and confirmed it.
+ */
+static bool apply_sample_rate(libusb_device_handle *handle, const UacDeviceInfo *info,
+                              const UacAltSetting &chosen, uint32_t requestedRate,
+                              uint32_t startRate, bool adaptive, int packetsPerSecond,
+                              uint32_t *outRate) {
+    uint32_t rate = startRate;
+    bool accepted = program_sample_rate(handle, info, chosen, rate);
+    if (!accepted && rate != requestedRate) {
+        LOGW("adaptive_fractional_quirk: DAC did not accept %u Hz — reverting to %u Hz",
+             rate, requestedRate);
+        rate = requestedRate;
+        accepted = program_sample_rate(handle, info, chosen, rate);
+    } else if (!accepted && adaptive && packetsPerSecond > 0) {
+        // The DAC refused the requested rate; try the next integer-packet rate up.
+        const uint32_t next = nearest_integer_packet_rate(rate + 1, packetsPerSecond);
+        if (next != 0 && alt_supports_rate(chosen, next)) {
+            LOGW("adaptive_fractional_quirk: DAC did not accept %u Hz — trying %u Hz", rate, next);
+            if (program_sample_rate(handle, info, chosen, next)) {
+                rate = next;
+                accepted = true;
+            } else {
+                program_sample_rate(handle, info, chosen, rate);
+            }
+        }
+    }
+    *outRate = rate;
+    return accepted;
+}
+
 // ------------------------------------------------------------------ //
 //  Public API
 // ------------------------------------------------------------------ //
@@ -633,33 +669,32 @@ int uac_negotiate_format(libusb_device_handle *handle,
          chosen.bAlternateSetting, chosen.bSubslotSize,
          chosen.bBitResolution, chosen.bNrChannels, chosen.endpointAddress);
 
-    // Activate the chosen alt-setting on the Audio Streaming interface.
-    // This is the USB operation that tells the device "switch to this format now".
+    // Park the AS interface on Alt 0 (zero bandwidth) first. Re-selecting an alt-setting that is
+    // already active does not reset some DACs' streaming FIFO (Realtek UAC2 adaptive dongles
+    // come up buzzing every other boot), whereas passing through Alt 0 does. For UAC2 the clock
+    // is also programmed here, while the interface is idle, before the streaming alt goes live.
+    // `adb shell setprop debug.felicity.usbalt0 0` disables the parking for A/B testing.
     char dbgProp[PROP_VALUE_MAX] = {0};
     __system_property_get("debug.felicity.usbalt0", dbgProp);
-    if (dbgProp[0] == '1') {
-        // Debug: mimic the kernel driver by parking the interface on alt 0 first.
-        LOGW("DEBUG: debug.felicity.usbalt0=1 — resetting AS interface %d to alt 0 first",
-             chosen.asInterfaceNumber);
-        libusb_set_interface_alt_setting(handle, chosen.asInterfaceNumber, 0);
-        usleep(50000);
+    if (dbgProp[0] == '0') {
+        LOGW("DEBUG: debug.felicity.usbalt0=0 — skipping Alt 0 parking");
+    } else {
+        const int parkRet = libusb_set_interface_alt_setting(handle, chosen.asInterfaceNumber, 0);
+        if (parkRet == LIBUSB_ERROR_NO_DEVICE) {
+            LOGE("USB DAC disconnected while parking AS interface %d on Alt 0",
+                 chosen.asInterfaceNumber);
+            return -1;
+        }
+        if (parkRet != LIBUSB_SUCCESS) {
+            LOGW("Could not park AS interface %d on Alt 0: %s — continuing",
+                 chosen.asInterfaceNumber, libusb_strerror((libusb_error) parkRet));
+        } else {
+            LOGI("AS interface %d parked on Alt 0", chosen.asInterfaceNumber);
+        }
+        usleep(15000); // let the DAC reset its USB/I2S FIFO
     }
-    int ret = libusb_set_interface_alt_setting(
-            handle,
-            chosen.asInterfaceNumber,
-            chosen.bAlternateSetting);
 
-    if (ret != LIBUSB_SUCCESS) {
-        LOGE("libusb_set_interface_alt_setting(%d, %d) failed: %s",
-             chosen.asInterfaceNumber, chosen.bAlternateSetting,
-             libusb_strerror((libusb_error) ret));
-        return -1;
-    }
-    LOGI("Alt-setting %d activated on AS interface %d",
-         chosen.bAlternateSetting, chosen.asInterfaceNumber);
-
-    // Step 2 — Program the clock / sample rate.
-    // The mechanism differs between UAC1 (endpoint) and UAC2 (Clock Source).
+    // Decide the rate to program. Pure computation — no USB traffic yet.
     uint32_t rate = request.sampleRate;
 
     // Adaptive-endpoint quirk: an adaptive DAC derives its clock from the packet cadence, so
@@ -685,25 +720,42 @@ int uac_negotiate_format(libusb_device_handle *handle,
             }
         }
     }
+    const uint32_t plannedRate = rate;
 
-    bool accepted = program_sample_rate(handle, info, chosen, rate);
-    if (!accepted && rate != request.sampleRate) {
-        LOGW("adaptive_fractional_quirk: DAC did not accept %u Hz — reverting to %u Hz",
-             rate, request.sampleRate);
-        rate = request.sampleRate;
-        accepted = program_sample_rate(handle, info, chosen, rate);
-    } else if (!accepted && adaptive && packetsPerSecond > 0) {
-        // The DAC refused the requested rate; try the next integer-packet rate up.
-        const uint32_t next = nearest_integer_packet_rate(rate + 1, packetsPerSecond);
-        if (next != 0 && alt_supports_rate(chosen, next)) {
-            LOGW("adaptive_fractional_quirk: DAC did not accept %u Hz — trying %u Hz", rate, next);
-            if (program_sample_rate(handle, info, chosen, next)) {
-                rate = next;
-                accepted = true;
-            } else {
-                program_sample_rate(handle, info, chosen, rate);
-            }
-        }
+    // Step 2 (UAC2) — program the clock while still on Alt 0.
+    bool accepted = false;
+    if (info->uacVersion != 1) {
+        accepted = apply_sample_rate(handle, info, chosen, request.sampleRate, plannedRate,
+                                     adaptive, packetsPerSecond, &rate);
+    }
+
+    // Activate the streaming alt-setting ("switch to this format now").
+    const int ret = libusb_set_interface_alt_setting(
+            handle,
+            chosen.asInterfaceNumber,
+            chosen.bAlternateSetting);
+
+    if (ret != LIBUSB_SUCCESS) {
+        LOGE("libusb_set_interface_alt_setting(%d, %d) failed: %s",
+             chosen.asInterfaceNumber, chosen.bAlternateSetting,
+             libusb_strerror((libusb_error) ret));
+        return -1;
+    }
+    LOGI("Alt-setting %d activated on AS interface %d",
+         chosen.bAlternateSetting, chosen.asInterfaceNumber);
+
+    if (info->uacVersion == 1) {
+        // UAC1: the rate lives on the ISO OUT endpoint, which only exists once the streaming
+        // alt-setting is active.
+        accepted = apply_sample_rate(handle, info, chosen, request.sampleRate, plannedRate,
+                                     adaptive, packetsPerSecond, &rate);
+    } else if (!accepted) {
+        // Quirky UAC2 firmware that refuses clock writes while idle.
+        LOGW("UAC2 clock was not accepted on Alt 0 — retrying after activating Alt %d",
+             chosen.bAlternateSetting);
+        accepted = apply_sample_rate(handle, info, chosen, request.sampleRate, plannedRate,
+                                     adaptive, packetsPerSecond, &rate);
+        LOGW("UAC2 clock retry after alt activation %s", accepted ? "succeeded" : "failed");
     }
     if (!accepted) {
         LOGW("Sample rate %u Hz was not confirmed by the DAC — it may auto-select a rate", rate);
