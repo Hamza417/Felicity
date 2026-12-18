@@ -179,6 +179,9 @@ private:
     std::atomic<bool> eventThreadExit_{false};
     std::atomic<int> pendingCount_{0};
 
+    /** Set when a URB reports LIBUSB_TRANSFER_NO_DEVICE; stops all resubmission. */
+    std::atomic<bool> deviceLost_{false};
+
     pthread_t eventThread_{};
     bool threadStarted_ = false;
 

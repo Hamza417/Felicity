@@ -343,6 +343,16 @@ void UsbIsoStream::onTransferComplete(libusb_transfer *transfer) {
         return;
     }
 
+    // An unplugged (or reset) DAC fails every URB with NO_DEVICE; resubmitting only floods
+    // the log. Retire the URB and report the loss once.
+    if (transfer->status == LIBUSB_TRANSFER_NO_DEVICE) {
+        if (!deviceLost_.exchange(true, std::memory_order_relaxed)) {
+            LOGE("USB DAC disconnected — stopping URB resubmission");
+        }
+        pendingCount_.fetch_sub(1, std::memory_order_release);
+        return;
+    }
+
     // Log non-success statuses but keep going — a one-off error is far less
     // harmful than stopping the entire USB stream over it.
     if (transfer->status != LIBUSB_TRANSFER_COMPLETED) {
@@ -427,6 +437,11 @@ void UsbIsoStream::onFeedbackComplete(libusb_transfer *transfer) {
             LOGI("Feedback locked: %.4f samples/unit (nominal %.4f)",
                  q16 / 65536.0, nominalQ16_ / 65536.0);
         }
+    }
+
+    if (deviceLost_.load(std::memory_order_relaxed)) {
+        feedbackPending_.fetch_sub(1, std::memory_order_release);
+        return;
     }
 
     const int ret = libusb_submit_transfer(transfer);
@@ -643,15 +658,24 @@ UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const Uac
     // Submit all URBs before starting the event thread to ensure the DAC has a
     // full pipeline immediately on open, avoiding an initial starvation burst.
     pendingCount_.store(0, std::memory_order_relaxed);
+    deviceLost_.store(false, std::memory_order_relaxed);
     for (int i = 0; i < numTransfers_; i++) {
         fillTransferBuffer(transfers_[i]);
         int ret = libusb_submit_transfer(transfers_[i]);
         if (ret != LIBUSB_SUCCESS) {
             LOGE("Failed to submit initial URB %d: %s", i, libusb_strerror((libusb_error) ret));
-            // Don't abort — the event thread will retry on the next cycle.
+            if (ret == LIBUSB_ERROR_NO_DEVICE)
+                break; // every remaining submit would fail the same way
         } else {
             pendingCount_.fetch_add(1, std::memory_order_relaxed);
         }
+    }
+
+    if (pendingCount_.load(std::memory_order_relaxed) == 0) {
+        LOGE("No URBs could be submitted — not starting the stream");
+        running_.store(false, std::memory_order_release);
+        freeTransfers();
+        return false;
     }
 
     // Start listening for the DAC's rate reports. A failed submit just leaves the stream on
