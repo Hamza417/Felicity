@@ -883,6 +883,7 @@ class FelicityAudioSink(
      * playback thread, which is the only thread allowed to replace [activeSink].
      */
     private val usbAttachPending = AtomicBoolean(false)
+    private val usbDetachPending = AtomicBoolean(false)
 
     /** Posts Bluetooth reroute requests to the main thread to avoid duplicate scheduling. */
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -946,22 +947,8 @@ class FelicityAudioSink(
         }
 
         override fun onUsbDacDetached() {
-            // If the sink is already being torn down, skip. The player's own release()
-            // call (which runs on the correct ExoPlayer playback thread) will clean
-            // everything up. Trying to do it here from whatever thread fired the detach
-            // event is what caused the IllegalStateException crash.
-            if (isReleased) return
-            Log.i(TAG, "USB DAC detached — reverting to configured output sink")
-            activeSink.release()
-            if (currentSampleRate > 0 && currentChannelCount > 0) {
-                val targetType = targetSinkType()
-                activeSink = createSink(targetType, currentSampleRate, currentChannelCount)
-                activeSinkType = targetType
-                if (!isPaused) activeSink.play()
-            } else {
-                activeSink = DefaultSinkWrapper()
-                activeSinkType = SinkType.DEFAULT
-            }
+            usbAttachPending.set(false)
+            usbDetachPending.set(true)
         }
     }
 
@@ -999,6 +986,23 @@ class FelicityAudioSink(
         activeSinkType = SinkType.USB
         isAAudioStreamActive = false
         isOboeStreamActive = false
+    }
+
+    private fun applyPendingUsbDetach() {
+        if (!usbDetachPending.compareAndSet(true, false)) return
+        if (isReleased) return
+
+        Log.i(TAG, "USB DAC detached mid-stream — reverting to configured output sink")
+        activeSink.release()
+        if (currentSampleRate > 0 && currentChannelCount > 0) {
+            val targetType = targetSinkType()
+            activeSink = createSink(targetType, currentSampleRate, currentChannelCount)
+            activeSinkType = targetType
+            if (!isPaused) activeSink.play()
+        } else {
+            activeSink = DefaultSinkWrapper()
+            activeSinkType = SinkType.DEFAULT
+        }
     }
 
     /**
@@ -1056,6 +1060,7 @@ class FelicityAudioSink(
             rerouteStreamForDeviceChange()
         }
         applyPendingUsbAttach()
+        applyPendingUsbDetach()
         return activeSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
     }
 
@@ -1065,6 +1070,7 @@ class FelicityAudioSink(
 
     override fun play() {
         applyPendingUsbAttach()
+        applyPendingUsbDetach()
         isPaused = false
         visualizer.setPlaybackPaused(false)
         activeSink.play()
@@ -1078,6 +1084,7 @@ class FelicityAudioSink(
 
     override fun flush() {
         applyPendingUsbAttach()
+        applyPendingUsbDetach()
         nativeSourceEnded = false
         nativeEndDeadlineMs = 0L
         visualizer.clearPendingFrames()

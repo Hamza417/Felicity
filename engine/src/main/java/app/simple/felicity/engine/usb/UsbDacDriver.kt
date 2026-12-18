@@ -104,9 +104,7 @@ class UsbDacDriver private constructor(private val context: Context) {
     fun detach() {
         isAttached = false
         runCatching { context.unregisterReceiver(permissionReceiver) }
-        UsbDacManager.notifyDetached()
-        nativeStopStream()
-        releaseConnection()
+        activeDevice?.let { onDeviceDetached(it) }
         Log.d(TAG, "UsbDacDriver detached")
     }
 
