@@ -434,18 +434,17 @@ class UsbDacDriver private constructor(private val context: Context) {
      *
      * @param volumeDb256 Signed 16-bit value in Q8.8 fixed-point (1/256 dB steps).
      */
-    private external fun nativeSetVolume(volumeDb256: Short)
+    private external fun nativeSetVolume(volumeDb256: Short): Boolean
 
     /**
      * Public wrapper around [nativeSetVolume] that guards against calls when no
      * DAC is connected. Safe to call from any thread at any time.
      *
      * @param volumeDb256 Signed 16-bit value in 1/256 dB steps (Q8.8).
+     * @return true if the DAC accepted the hardware volume change.
      */
-    fun setHardwareVolume(volumeDb256: Short) {
-        if (connection != null) {
-            nativeSetVolume(volumeDb256)
-        }
+    fun setHardwareVolume(volumeDb256: Short): Boolean {
+        return connection != null && nativeSetVolume(volumeDb256)
     }
 
     /**
@@ -463,12 +462,12 @@ class UsbDacDriver private constructor(private val context: Context) {
         val volumeDb256 = mapSystemVolumeToDacVolume(currentVolume, maxVolume)
         val approxDb = volumeDb256.toFloat() / 256f
         Log.d(TAG, "Syncing system volume ($currentVolume/$maxVolume) → DAC ${volumeDb256}/256 dB (≈ ${"%.1f".format(approxDb)} dB)")
-        setHardwareVolume(volumeDb256)
+        val hardwareApplied = setHardwareVolume(volumeDb256)
 
-        // Always update the software gain as well. For DACs that support hardware
-        // volume this is harmless (gain stays at 1.0). For DACs without hardware
-        // volume control, this is the fallback that actually makes volume work.
-        softwareVolumeGain = mapSystemVolumeToLinearGain(currentVolume, maxVolume)
+        // Software gain is the fallback for DACs without playback volume control. When the
+        // hardware accepted the change, keep unity so the attenuation isn't applied twice.
+        softwareVolumeGain = if (hardwareApplied) 1f
+        else mapSystemVolumeToLinearGain(currentVolume, maxVolume)
     }
 
     /**

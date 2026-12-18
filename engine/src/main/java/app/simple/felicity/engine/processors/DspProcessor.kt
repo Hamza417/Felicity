@@ -210,9 +210,9 @@ class DspProcessor(
      *
      * @param pcmBuffer Interleaved PCM float array; modified in-place by the native engine.
      */
-    fun processAudio(pcmBuffer: FloatArray) {
+    fun processAudio(pcmBuffer: FloatArray, length: Int = pcmBuffer.size) {
         if (nativeHandle == 0L) return
-        nativeDspProcessAudio(nativeHandle, pcmBuffer)
+        nativeDspProcessAudio(nativeHandle, pcmBuffer, length)
     }
 
     /**
@@ -410,7 +410,7 @@ class DspProcessor(
      * @param handle    Opaque pointer from [nativeDspCreate].
      * @param pcmBuffer Interleaved float PCM; modified in-place.
      */
-    private external fun nativeDspProcessAudio(handle: Long, pcmBuffer: FloatArray)
+    private external fun nativeDspProcessAudio(handle: Long, pcmBuffer: FloatArray, length: Int)
 
     /**
      * Atomically copies the latest per-band RMS magnitudes into [outBuffer] and clears the

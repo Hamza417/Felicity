@@ -597,7 +597,7 @@ class FelicityAudioSink(
                 samplesToPush = alignedFree
             }
 
-            val sampleCount = snapshotToFloat(snapshot, currentEncoding).coerceAtMost(samplesToPush)
+            val sampleCount = snapshotToFloat(snapshot, currentEncoding, samplesToPush)
             if (sampleCount > 0) {
                 nativeDsp.processInPlace(floatScratchBuffer, sampleCount)
                 visualizer.feedFloat(floatScratchBuffer, sampleCount, channelCount)
@@ -809,6 +809,12 @@ class FelicityAudioSink(
      */
     private val rerouteNeeded = AtomicBoolean(false)
 
+    /**
+     * Set when the USB DAC becomes active. Consumed by [applyPendingUsbAttach] on the
+     * playback thread, which is the only thread allowed to replace [activeSink].
+     */
+    private val usbAttachPending = AtomicBoolean(false)
+
     /** Posts Bluetooth reroute requests to the main thread to avoid duplicate scheduling. */
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -864,19 +870,10 @@ class FelicityAudioSink(
      */
     private val usbDacListener = object : UsbDacManager.Listener {
         override fun onUsbDacAttached(sampleRate: Int, channelCount: Int) {
-            if (currentSampleRate > 0 && currentChannelCount > 0) {
-                val bitDepth = encodingToBitDepth(currentEncoding)
-                Log.i(TAG, "USB DAC attached mid-stream — switching to USB route " +
-                        "($currentSampleRate Hz / ${bitDepth}-bit / $currentChannelCount ch)")
-                activeSink.release()
-                val driver = UsbDacDriver.getInstance(context)
-                driver.negotiateFormat(currentSampleRate, bitDepth, currentChannelCount)
-                activeSink = UsbNativeSink(driver, currentSampleRate, currentChannelCount)
-                activeSinkType = SinkType.USB
-                isAAudioStreamActive = false
-                isOboeStreamActive = false
-                if (!isPaused) driver.startStream()
-            }
+            // This fires on the main thread, while ExoPlayer's playback thread may be inside
+            // handleBuffer() on the sink being replaced. Swapping here would race with it, so
+            // only raise a flag and let the playback thread do the swap.
+            usbAttachPending.set(true)
         }
 
         override fun onUsbDacDetached() {
@@ -915,6 +912,27 @@ class FelicityAudioSink(
     // -----------------------------------------------------------------------------------------
 
     /**
+     * Switches to the USB route if the DAC became active since the last call. Does
+     * nothing when no format is known yet; [configure] will pick USB by itself then.
+     * The isochronous stream is started lazily by the USB sink, not here, so a DAC that
+     * attaches while ExoPlayer is idle never streams silence.
+     */
+    private fun applyPendingUsbAttach() {
+        if (!usbAttachPending.compareAndSet(true, false)) return
+        if (isReleased || activeSinkType == SinkType.USB) return
+        if (currentSampleRate <= 0 || currentChannelCount <= 0) return
+
+        val bitDepth = encodingToBitDepth(currentEncoding)
+        Log.i(TAG, "USB DAC attached mid-stream — switching to USB route " +
+                "($currentSampleRate Hz / ${bitDepth}-bit / $currentChannelCount ch)")
+        activeSink.release()
+        activeSink = createSink(SinkType.USB, currentSampleRate, currentChannelCount)
+        activeSinkType = SinkType.USB
+        isAAudioStreamActive = false
+        isOboeStreamActive = false
+    }
+
+    /**
      * Selects the right output route for [inputFormat] and configures it. If the route
      * type or audio format has changed since the last call, the previous route is released
      * first and a fresh one is opened in its place.
@@ -942,6 +960,8 @@ class FelicityAudioSink(
         nativeDsp.flush()
 
         val targetType = targetSinkType()
+        // configure() re-evaluates the route itself, so a pending USB switch is subsumed here.
+        usbAttachPending.set(false)
         val formatChanged = sr != prevSr || ch != prevCh
         val typeChanged = targetType != activeSinkType
         val streamBroken = !activeSink.isReady
@@ -966,6 +986,7 @@ class FelicityAudioSink(
         if (rerouteNeeded.compareAndSet(true, false)) {
             rerouteStreamForDeviceChange()
         }
+        applyPendingUsbAttach()
         return activeSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
     }
 
@@ -974,6 +995,7 @@ class FelicityAudioSink(
     }
 
     override fun play() {
+        applyPendingUsbAttach()
         isPaused = false
         visualizer.setPlaybackPaused(false)
         activeSink.play()
@@ -986,6 +1008,7 @@ class FelicityAudioSink(
     }
 
     override fun flush() {
+        applyPendingUsbAttach()
         nativeSourceEnded = false
         nativeEndDeadlineMs = 0L
         visualizer.clearPendingFrames()
@@ -1259,9 +1282,9 @@ class FelicityAudioSink(
      * @param encoding  The Media3 encoding constant describing the sample layout.
      * @return Number of valid samples written into [floatScratchBuffer], or 0 if empty.
      */
-    private fun snapshotToFloat(snapshot: ByteBuffer, encoding: Int): Int {
+    private fun snapshotToFloat(snapshot: ByteBuffer, encoding: Int, maxSamples: Int = Int.MAX_VALUE): Int {
         val bps = PcmUtils.bytesPerSample(encoding)
-        val totalSamples = snapshot.remaining() / bps
+        val totalSamples = minOf(snapshot.remaining() / bps, maxSamples)
         if (totalSamples <= 0) return 0
 
         if (floatScratchBuffer.size < totalSamples) {

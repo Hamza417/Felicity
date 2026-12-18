@@ -4,6 +4,8 @@
 #include <cstring>
 #include <cstdlib>
 #include <climits>
+#include <sys/system_properties.h>
+#include <unistd.h>
 
 // ------------------------------------------------------------------ //
 //  UAC Control Transfer helpers
@@ -144,7 +146,7 @@ static bool uac1_set_endpoint_sample_rate(libusb_device_handle *handle,
  */
 static bool uac2_set_clock_frequency(libusb_device_handle *handle,
                                      uint8_t clockId, uint8_t acInterfaceNum,
-                                     uint32_t sampleRate) {
+                                     uint32_t sampleRate, bool *outValid = nullptr) {
     uint8_t buf[4];
     buf[0] = static_cast<uint8_t>(sampleRate & 0xFF);
     buf[1] = static_cast<uint8_t>((sampleRate >> 8) & 0xFF);
@@ -179,17 +181,125 @@ static bool uac2_set_clock_frequency(libusb_device_handle *handle,
     uint8_t validByte = 0;
     const int vret = send_get_cur(handle, clockId, acInterfaceNum,
                                   UAC2_CS_CLOCK_VALID_CONTROL, 0, &validByte, 1);
+    if (outValid != nullptr)
+        *outValid = true;
     if (vret == 1) {
         if (validByte & 0x01) {
             LOGI("UAC2 clock %d: PLL locked and valid", clockId);
         } else {
-            LOGW("UAC2 clock %d: PLL NOT locked after programming — proceeding anyway", clockId);
+            LOGW("UAC2 clock %d: PLL NOT locked after programming", clockId);
+            if (outValid != nullptr)
+                *outValid = false;
         }
     } else {
         LOGD("UAC2 clock validity check not supported on this device (ret=%d)", vret);
     }
 
     return true;
+}
+
+static const UacClockSelector *find_clock_selector(const UacDeviceInfo *info, uint8_t id) {
+    for (int i = 0; i < info->clockSelectorCount; i++) {
+        if (info->clockSelectors[i].bClockID == id)
+            return &info->clockSelectors[i];
+    }
+    return nullptr;
+}
+
+static bool is_clock_source(const UacDeviceInfo *info, uint8_t id) {
+    for (int i = 0; i < info->clockSourceCount; i++) {
+        if (info->clockSources[i].bClockID == id)
+            return true;
+    }
+    return false;
+}
+
+/**
+ * Programs the sample rate for [clockId], which may be either a Clock Source or a Clock
+ * Selector. For a selector the currently active input pin is queried first; if its clock
+ * cannot be programmed or reports invalid, every other pin is tried in turn.
+ *
+ * @return the Clock Source ID that ended up programmed, or 0 if nothing could be programmed.
+ */
+static uint8_t uac2_program_clock(libusb_device_handle *handle, const UacDeviceInfo *info,
+                                  uint8_t clockId, uint32_t sampleRate) {
+    const UacClockSelector *sel = find_clock_selector(info, clockId);
+    if (sel == nullptr) {
+        bool valid = true;
+        return uac2_set_clock_frequency(handle, clockId, info->acInterfaceNumber, sampleRate,
+                                        &valid) ? clockId : 0;
+    }
+
+    const uint8_t ac = static_cast<uint8_t>(info->acInterfaceNumber);
+    uint8_t activePin = 0;
+    const int got = send_get_cur(handle, sel->bClockID, ac,
+                                 UAC2_CX_CLOCK_SELECTOR_CONTROL, 0, &activePin, 1);
+    if (got != 1 || activePin < 1 || activePin > sel->bNrInPins) {
+        LOGW("Clock Selector %d: GET_CUR failed or out of range (ret=%d pin=%d)",
+             sel->bClockID, got, activePin);
+        activePin = 0;
+    } else {
+        LOGI("Clock Selector %d: active pin %d → entity %d",
+             sel->bClockID, activePin, sel->baCSourceID[activePin - 1]);
+    }
+
+    // Try the active pin first, then every other pin in descriptor order.
+    const bool canSelect = (sel->bmControls & 0x03) != 0x01;
+    uint8_t fallbackSource = 0;
+    uint8_t fallbackPin = 0;
+    for (int attempt = 0; attempt <= sel->bNrInPins; attempt++) {
+        uint8_t pin;
+        if (attempt == 0) {
+            if (activePin == 0)
+                continue;
+            pin = activePin;
+        } else {
+            pin = static_cast<uint8_t>(attempt);
+            if (pin == activePin)
+                continue;
+        }
+        const uint8_t source = sel->baCSourceID[pin - 1];
+        if (!is_clock_source(info, source))
+            continue;
+
+        if (pin != activePin) {
+            if (!canSelect)
+                continue;
+            if (!send_set_cur(handle, sel->bClockID, ac,
+                              UAC2_CX_CLOCK_SELECTOR_CONTROL, 0, &pin, 1)) {
+                LOGW("Clock Selector %d: SET_CUR pin %d failed", sel->bClockID, pin);
+                continue;
+            }
+        }
+
+        bool valid = true;
+        if (uac2_set_clock_frequency(handle, source, ac, sampleRate, &valid) && valid) {
+            LOGI("Clock Selector %d: using pin %d → Clock Source %d at %u Hz",
+                 sel->bClockID, pin, source, sampleRate);
+            return source;
+        }
+        LOGW("Clock Selector %d: pin %d (Clock Source %d) did not accept %u Hz",
+             sel->bClockID, pin, source, sampleRate);
+        if (fallbackSource == 0) {
+            fallbackSource = source;
+            fallbackPin = pin;
+        }
+    }
+
+    if (fallbackSource != 0) {
+        // Every candidate reported invalid; leave the first one selected rather than a
+        // random last-tried pin.
+        if (fallbackPin != 0 && canSelect) {
+            send_set_cur(handle, sel->bClockID, ac,
+                         UAC2_CX_CLOCK_SELECTOR_CONTROL, 0, &fallbackPin, 1);
+        }
+        LOGW("Clock Selector %d: no pin reported a valid clock — leaving pin %d → Clock Source %d",
+             sel->bClockID, fallbackPin, fallbackSource);
+        return fallbackSource;
+    }
+
+    LOGW("Clock Selector %d: no programmable Clock Source behind any pin", sel->bClockID);
+    return 0;
 }
 
 // ------------------------------------------------------------------ //
@@ -202,13 +312,37 @@ static bool uac2_set_clock_frequency(libusb_device_handle *handle,
  * as a tiebreaker. If neither matches we still return a non-zero score for
  * the fallback path so we always end up with something workable.
  */
-static int score_alt_setting(const UacAltSetting &alt, const UacFormatRequest &req) {
+static int score_alt_setting(const UacAltSetting &alt, const UacFormatRequest &req,
+                             int uacVersion) {
     if (alt.endpointAddress == 0)
         return 0; // Zero-bandwidth, skip.
     if (alt.bFormatType != FORMAT_TYPE_I)
         return 0; // We only handle PCM Type I.
 
+    // Type I also covers Native DSD and IEEE Float, which would otherwise outscore PCM
+    // and be fed integer PCM they cannot decode.
+    const bool isPcm = (uacVersion == 1)
+                       ? (alt.formatTag == UAC1_FORMAT_PCM)
+                       : ((alt.formatTag & UAC2_FORMAT_PCM) != 0);
+    if (!isPcm) {
+        LOGW("Alt %d skipped: non-PCM formatTag=0x%08X (UAC%d)",
+             alt.bAlternateSetting, alt.formatTag, uacVersion);
+        return 0;
+    }
+    if (alt.bSubslotSize < 2) {
+        LOGW("Alt %d skipped: unsupported bSubslotSize=%d (need 2, 3 or 4)",
+             alt.bAlternateSetting, alt.bSubslotSize);
+        return 0;
+    }
+
     int score = 0;
+
+    // Debug bisect: `adb shell setprop debug.felicity.usbbits 16|24|32` forces that bit depth.
+    char bitsProp[PROP_VALUE_MAX] = {0};
+    __system_property_get("debug.felicity.usbbits", bitsProp);
+    if (bitsProp[0] != 0 && atoi(bitsProp) == alt.bBitResolution) {
+        score += 10000;
+    }
 
     // Bit depth match is critical: playing 24-bit audio through a 16-bit alt-setting
     // truncates the bottom 8 bits and is audibly wrong.
@@ -218,28 +352,34 @@ static int score_alt_setting(const UacAltSetting &alt, const UacFormatRequest &r
         if (alt.bBitResolution == req.bitDepth)
             score += 50;
     } else {
-        // Bit depth mismatch: prefer the closest without truncation.
+        // Bit depth mismatch: any alt-setting at least as wide keeps every bit. Otherwise the
+        // deeper one loses less, so a 24-bit alt must outrank a 16-bit one for a 32-bit source.
         if (alt.bSubslotSize >= requestedBytes)
             score += 10;
+        else
+            score += alt.bBitResolution / 2;
     }
 
     // Sample rate match. For UAC1 we check the discrete/continuous list;
     // for UAC2 the rate is programmed on the Clock Source so any alt-setting works.
+    // Weighted above any bit-depth match: an alt-setting that cannot carry the requested
+    // rate plays at the wrong speed or glitches, while a depth mismatch is only converted.
+    constexpr int kRateMatchScore = 300;
     if (alt.bSamFreqType == 0 && alt.sampleRateCount >= 2) {
         // Continuous range: check that req.sampleRate falls within [min, max].
         if (req.sampleRate >= alt.sampleRates[0] && req.sampleRate <= alt.sampleRates[1]) {
-            score += 80;
+            score += kRateMatchScore;
         }
     } else {
         for (int i = 0; i < alt.sampleRateCount; i++) {
             if (alt.sampleRates[i] == req.sampleRate) {
-                score += 80;
+                score += kRateMatchScore;
                 break;
             }
         }
         // UAC2: sampleRateCount == 0 means rate is clock-driven — always eligible.
         if (alt.sampleRateCount == 0)
-            score += 80;
+            score += kRateMatchScore;
     }
 
     // Channel count: prefer an exact match; mono is acceptable for stereo requests.
@@ -261,7 +401,7 @@ static int select_best_alt_setting(const UacDeviceInfo *info, const UacFormatReq
     int bestScore = 0;
 
     for (int i = 0; i < info->altSettingCount; i++) {
-        const int s = score_alt_setting(info->altSettings[i], req);
+        const int s = score_alt_setting(info->altSettings[i], req, info->uacVersion);
         LOGD("Alt %d score=%d (subslot=%d bits=%d ch=%d)",
              info->altSettings[i].bAlternateSetting, s,
              info->altSettings[i].bSubslotSize,
@@ -276,7 +416,8 @@ static int select_best_alt_setting(const UacDeviceInfo *info, const UacFormatReq
 }
 
 /**
- * Resolves the Clock Source ID to use for a given alt-setting.
+ * Resolves the Clock entity ID to program for a given alt-setting. The returned ID may be
+ * a Clock Source or a Clock Selector; [uac2_program_clock] handles both.
  * For UAC2 we look up the Input Terminal that feeds the streaming interface,
  * then return its bClockSourceId. For UAC1 there is no clock entity (returns 0).
  */
@@ -376,6 +517,15 @@ int uac_negotiate_format(libusb_device_handle *handle,
 
     // Activate the chosen alt-setting on the Audio Streaming interface.
     // This is the USB operation that tells the device "switch to this format now".
+    char dbgProp[PROP_VALUE_MAX] = {0};
+    __system_property_get("debug.felicity.usbalt0", dbgProp);
+    if (dbgProp[0] == '1') {
+        // Debug: mimic the kernel driver by parking the interface on alt 0 first.
+        LOGW("DEBUG: debug.felicity.usbalt0=1 — resetting AS interface %d to alt 0 first",
+             chosen.asInterfaceNumber);
+        libusb_set_interface_alt_setting(handle, chosen.asInterfaceNumber, 0);
+        usleep(50000);
+    }
     int ret = libusb_set_interface_alt_setting(
             handle,
             chosen.asInterfaceNumber,
@@ -405,9 +555,7 @@ int uac_negotiate_format(libusb_device_handle *handle,
         // UAC2: find the Clock Source entity that feeds this stream and program it.
         const uint8_t clockId = resolve_clock_source(info, chosen);
         if (clockId != 0) {
-            if (!uac2_set_clock_frequency(handle, clockId,
-                                          info->acInterfaceNumber,
-                                          request.sampleRate)) {
+            if (uac2_program_clock(handle, info, clockId, request.sampleRate) == 0) {
                 LOGW("UAC2 clock programming failed — device may auto-select a rate");
             }
         } else {
@@ -419,7 +567,12 @@ int uac_negotiate_format(libusb_device_handle *handle,
     // Walk the feature unit list and send SET_CUR MUTE_CONTROL = 0x00 (unmuted)
     // to every FU that supports mute control.
     bool unmuted = false;
-    for (int i = 0; i < info->featureUnitCount; i++) {
+    __system_property_get("debug.felicity.usbnomute", dbgProp);
+    const bool skipMute = dbgProp[0] == '1';
+    if (skipMute) {
+        LOGW("DEBUG: debug.felicity.usbnomute=1 — not touching Feature Unit mute controls");
+    }
+    for (int i = 0; i < info->featureUnitCount && !skipMute; i++) {
         const UacFeatureUnit &fu = info->featureUnits[i];
         if (!fu.hasMute)
             continue;
@@ -461,18 +614,30 @@ int uac_negotiate_format(libusb_device_handle *handle,
     return bestIdx;
 }
 
-void uac_set_volume(libusb_device_handle *handle,
+bool uac_set_volume(libusb_device_handle *handle,
                     const UacDeviceInfo *info,
                     int16_t volumeDb256) {
 
     if (info->featureUnitCount == 0) {
         LOGD("uac_set_volume: DAC has no Feature Units — hardware volume control is not available on this device");
-        return;
+        return false;
     }
 
     for (int i = 0; i < info->featureUnitCount; i++) {
         const UacFeatureUnit &fu = info->featureUnits[i];
         if (!fu.hasVolume)
+            continue;
+
+        // Skip Feature Units that sit on the capture path (fed by a microphone-type terminal).
+        bool captureFu = false;
+        for (int t = 0; t < info->inputTerminalCount; t++) {
+            if (info->inputTerminals[t].bTerminalID == fu.bSourceId &&
+                info->inputTerminals[t].wTerminalType != 0x0101) {
+                captureFu = true;
+                break;
+            }
+        }
+        if (captureFu)
             continue;
 
         // Volume is a signed 16-bit value in 1/256 dB steps (Q8.8 fixed-point).
@@ -493,12 +658,13 @@ void uac_set_volume(libusb_device_handle *handle,
             LOGW("Feature Unit %d: volume SET_CUR failed — DAC may ignore software volume",
                  fu.bUnitID);
         }
-        // Only set volume on the first unit that supports it.
-        return;
+        // Only set volume on the first playback unit that supports it.
+        return ok;
     }
 
     // If we reach here, we iterated all Feature Units and none had volume control.
-    LOGD("uac_set_volume: DAC has %d Feature Unit(s) but none report volume control — "
+    LOGD("uac_set_volume: DAC has %d Feature Unit(s) but none report playback volume control — "
          "this DAC likely uses a hardware knob and ignores software volume requests",
          info->featureUnitCount);
+    return false;
 }

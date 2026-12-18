@@ -122,6 +122,9 @@ static constexpr uint8_t UAC2_CS_SAM_FREQ_CONTROL = 0x01;
 /** CS that tells us whether the clock has locked onto its source (UAC2). */
 static constexpr uint8_t UAC2_CS_CLOCK_VALID_CONTROL = 0x02;
 
+/** CS that reads/selects the active input pin (1-based) of a Clock Selector entity (UAC2). */
+static constexpr uint8_t UAC2_CX_CLOCK_SELECTOR_CONTROL = 0x01;
+
 // ------------------------------------------------------------------ //
 //  Parsed data structures (filled in by the parser, consumed by the negotiator)
 // ------------------------------------------------------------------ //
@@ -130,6 +133,7 @@ static constexpr uint8_t UAC2_CS_CLOCK_VALID_CONTROL = 0x02;
 static constexpr int UAC_MAX_TERMINALS = 8;
 static constexpr int UAC_MAX_FEATURE_UNITS = 8;
 static constexpr int UAC_MAX_CLOCK_SOURCES = 4;
+static constexpr int UAC_MAX_CLOCK_SELECTOR_PINS = 8;
 static constexpr int UAC_MAX_ALT_SETTINGS = 16;
 static constexpr int UAC_MAX_SAMPLE_RATES = 12;
 
@@ -182,6 +186,20 @@ struct UacClockSource {
     uint8_t bmAttributes;
     uint8_t bmControls;
     uint8_t bAssocTerminal;
+};
+
+/**
+ * Represents a UAC 2.0 Clock Selector entity, which chooses one of several clock sources
+ * (e.g. internal oscillator vs. S/PDIF recovered clock) as the clock a terminal runs on.
+ */
+struct UacClockSelector {
+    uint8_t bClockID;
+    /** Number of valid entries in [baCSourceID] (clamped to UAC_MAX_CLOCK_SELECTOR_PINS). */
+    uint8_t bNrInPins;
+    /** Entity ID feeding each input pin; pin numbers on the wire are 1-based. */
+    uint8_t baCSourceID[UAC_MAX_CLOCK_SELECTOR_PINS];
+    /** Bits 0-1: 00 = no selector control, 01 = read-only, 11 = host-programmable. */
+    uint8_t bmControls;
 };
 
 /**
@@ -248,6 +266,9 @@ struct UacDeviceInfo {
     uint16_t bcdADC;
     int uacVersion; // 1 or 2 for readability
 
+    /** bcdUSB from the device descriptor: 0x0200 and above means a High Speed capable device. */
+    uint16_t bcdUSB;
+
     /** Interface numbers on the device. */
     uint8_t acInterfaceNumber;
     uint8_t asInterfaceNumber;
@@ -263,6 +284,9 @@ struct UacDeviceInfo {
 
     UacClockSource clockSources[UAC_MAX_CLOCK_SOURCES];
     int clockSourceCount;
+
+    UacClockSelector clockSelectors[UAC_MAX_CLOCK_SOURCES];
+    int clockSelectorCount;
 
     UacAltSetting altSettings[UAC_MAX_ALT_SETTINGS];
     int altSettingCount;

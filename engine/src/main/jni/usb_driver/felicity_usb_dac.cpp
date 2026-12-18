@@ -4,6 +4,8 @@
 #include "usb_iso_stream.h"
 
 #include <atomic>
+#include <algorithm>
+#include <mutex>
 
 static const int audio_interfaces[] = {USB_AUDIO_CONTROL_INTERFACE, USB_AUDIO_STREAMING_INTERFACE};
 
@@ -23,6 +25,10 @@ static bool g_device_info_valid = false;
 // The active ISO stream — created by nativeStartStream, destroyed by nativeStopStream.
 // Using a pointer so its constructor does not run at static-init time.
 static UsbIsoStream *g_iso_stream = nullptr;
+
+// Serialises every access to g_iso_stream. The main thread (device attach/detach) and the
+// playback thread (push/start/stop) both reach it, and a stop() deletes the object.
+static std::mutex g_stream_mutex;
 
 /**
  * Atomic flag that gates PCM pushes so the DSP thread never feeds audio into
@@ -349,6 +355,8 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeReleaseUsb(
     // PCM pushes bail out immediately.
     g_iso_stream_ready.store(false, std::memory_order_release);
 
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
+
     // Phase 5 teardown: stop the ISO stream and cancel all pending transfers
     if (g_iso_stream != nullptr) {
         g_iso_stream->stop();
@@ -405,6 +413,8 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeStartStream(
         return JNI_FALSE;
     }
 
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
+
     if (g_iso_stream != nullptr) {
         g_iso_stream_ready.store(false, std::memory_order_release);
         g_iso_stream->stop();
@@ -417,7 +427,8 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeStartStream(
     int device_speed = libusb_get_device_speed(dev);
 
     const char *speed_desc = (device_speed == LIBUSB_SPEED_FULL) ? "Full Speed (1ms)" :
-                             (device_speed >= LIBUSB_SPEED_HIGH) ? "High Speed (125µs)" : "Unknown";
+                             (device_speed >= LIBUSB_SPEED_HIGH) ? "High Speed (125µs)" :
+                             "Unknown (will be inferred)";
 
     const UacAltSetting &chosen = g_device_info.altSettings[g_active_alt_idx];
     LOGI("Starting stream with negotiated alt-setting %d (endpoint=0x%02X, subslot=%d, bits=%d, rate=%d Hz) via %s",
@@ -428,7 +439,8 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeStartStream(
 
     const bool ok = g_iso_stream->start(
             g_usb_ctx, g_usb_handle, chosen,
-            chosen.bSubslotSize, chosen.bBitResolution, g_negotiated_sample_rate, device_speed);
+            chosen.bSubslotSize, chosen.bBitResolution, g_negotiated_sample_rate, device_speed,
+            g_device_info.uacVersion, g_device_info.bcdUSB);
 
     if (!ok) {
         delete g_iso_stream;
@@ -451,6 +463,8 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeStopStream(
     // Clear the ready flag first so any in-flight PCM pushes bail out
     // immediately instead of racing with the teardown below.
     g_iso_stream_ready.store(false, std::memory_order_release);
+
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
 
     if (g_iso_stream == nullptr)
         return;
@@ -477,21 +491,40 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativePushPcm(
         return 0;
     }
 
-    jfloat *ptr = env->GetFloatArrayElements(samples, nullptr);
-    if (ptr == nullptr) {
-        LOGE("Failed to get float array elements");
+    if (count <= 0 || offset < 0) {
         return 0;
     }
 
-    const int written = g_iso_stream->pushPcm(ptr + offset, count);
-    env->ReleaseFloatArrayElements(samples, ptr, JNI_ABORT);
-    return written;
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
+    if (g_iso_stream == nullptr || !g_iso_stream_ready.load(std::memory_order_acquire)) {
+        return 0;
+    }
+
+    // Copy only the slice being pushed. GetFloatArrayElements would copy the entire
+    // (multi-hundred-KB) scratch array on every push.
+    constexpr int kChunk = 4096;
+    float chunk[kChunk];
+    int total = 0;
+    while (total < count) {
+        const int n = std::min(kChunk, count - total);
+        env->GetFloatArrayRegion(samples, offset + total, n, chunk);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            LOGE("Failed to read float array region");
+            break;
+        }
+        const int written = g_iso_stream->pushPcm(chunk, n);
+        total += written;
+        if (written < n) break; // ring buffer full
+    }
+    return total;
 }
 
 JNIEXPORT void JNICALL
 Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeFlushStream(
         JNIEnv * /*env*/, jobject /*thiz*/) {
 
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
     if (!g_iso_stream_ready.load(std::memory_order_acquire) || g_iso_stream == nullptr) {
         LOGD("nativeFlushStream — stream not running, nothing to flush");
         return;
@@ -501,19 +534,20 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeFlushStream(
     LOGD("nativeFlushStream — ring buffer cleared after seek");
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeSetVolume(
         JNIEnv * /*env*/, jobject /*thiz*/,
         jshort volumeDb256) {
 
     if (g_usb_handle == nullptr || !g_device_info_valid) {
         LOGD("nativeSetVolume — no active DAC to set volume on, ignoring");
-        return;
+        return JNI_FALSE;
     }
 
     LOGI("nativeSetVolume — pushing %d/256 dB (≈ %.1f dB) to DAC",
          volumeDb256, static_cast<float>(volumeDb256) / 256.0f);
-    uac_set_volume(g_usb_handle, &g_device_info, static_cast<int16_t>(volumeDb256));
+    return uac_set_volume(g_usb_handle, &g_device_info, static_cast<int16_t>(volumeDb256))
+           ? JNI_TRUE : JNI_FALSE;
 }
 
 /**
@@ -532,6 +566,7 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetPlaybackPositionUs(
         JNIEnv * /*env*/, jobject /*thiz*/,
         jint channelCount, jint sampleRate) {
 
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
     if (g_iso_stream == nullptr || !g_iso_stream->isRunning()) {
         return -1L;
     }
@@ -549,6 +584,7 @@ JNIEXPORT jint JNICALL
 Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetFreeSamples(
         JNIEnv * /*env*/, jobject /*thiz*/) {
 
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
     if (!g_iso_stream_ready.load(std::memory_order_acquire) || g_iso_stream == nullptr) {
         return -1;
     }
@@ -563,6 +599,7 @@ JNIEXPORT jint JNICALL
 Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetBufferedSamples(
         JNIEnv * /*env*/, jobject /*thiz*/) {
 
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
     if (!g_iso_stream_ready.load(std::memory_order_acquire) || g_iso_stream == nullptr) {
         return 0;
     }

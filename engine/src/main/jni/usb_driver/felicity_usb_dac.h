@@ -89,7 +89,7 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativePushPcm(
  *
  * @param volumeDb256 Signed 16-bit value in 1/256 dB steps.
  */
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeSetVolume(
         JNIEnv *env, jobject thiz,
         jshort volumeDb256);

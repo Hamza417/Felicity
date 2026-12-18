@@ -2,6 +2,7 @@
 #include "felicity_usb_dac.h"
 
 #include <cstring>
+#include <cstdio>
 
 // ------------------------------------------------------------------ //
 //  Helpers for reading little-endian multibyte values from raw descriptor
@@ -60,11 +61,17 @@ static void parse_ac_cs_descriptor(const uint8_t *p, UacDeviceInfo *info) {
             t.bTerminalID = p[3];
             t.wTerminalType = read_u16(p + 4);
             t.bAssocTerminal = p[6];
-            t.bNrChannels = p[7];
-            t.wChannelConfig = read_u16(p + 8);
-
-            // UAC2 Input Terminal has bClockSourceID right after the channel info
-            t.bClockSourceId = (info->uacVersion == 2 && p[0] >= 17) ? p[12] : 0;
+            if (info->uacVersion == 2) {
+                // UAC2 Input Terminal: bCSourceID(7), bNrChannels(8), bmChannelConfig(9-12)
+                t.bClockSourceId = p[7];
+                t.bNrChannels = p[8];
+                t.wChannelConfig = static_cast<uint16_t>(read_u32(p + 9) & 0xFFFF);
+            } else {
+                // UAC1 Input Terminal: bNrChannels(7), wChannelConfig(8-9)
+                t.bNrChannels = p[7];
+                t.wChannelConfig = read_u16(p + 8);
+                t.bClockSourceId = 0;
+            }
 
             LOGI("Input Terminal ID=%d type=0x%04X ch=%d clockSrc=%d",
                  t.bTerminalID, t.wTerminalType, t.bNrChannels, t.bClockSourceId);
@@ -109,8 +116,8 @@ static void parse_ac_cs_descriptor(const uint8_t *p, UacDeviceInfo *info) {
                 fu.hasMute = (fu.masterControls & UAC1_FU_CTRL_MUTE) != 0;
                 fu.hasVolume = (fu.masterControls & UAC1_FU_CTRL_VOLUME) != 0;
             } else {
-                // UAC2: bmaControls is always 4 bytes per channel; master at index 0.
-                const uint32_t ctrl = (p[0] >= 10) ? read_u32(p + 6) : 0;
+                // UAC2: bmaControls starts at offset 5 with 4 bytes per channel; master at index 0.
+                const uint32_t ctrl = (p[0] >= 9) ? read_u32(p + 5) : 0;
                 // Bits 0-1 = mute present/programmable, bits 2-3 = volume present/programmable
                 fu.masterControls = static_cast<uint8_t>(ctrl & 0xFF);
                 fu.hasMute = (ctrl & 0x03) != 0;
@@ -144,6 +151,44 @@ static void parse_ac_cs_descriptor(const uint8_t *p, UacDeviceInfo *info) {
                  cs.bClockID,
                  clockType[cs.bmAttributes & 0x03],
                  (cs.bmControls & 0x03) ? "programmable" : "read-only");
+            break;
+        }
+
+        case AC_SUBTYPE_CLOCK_SELECTOR: {
+            // UAC2 only: bLength, bDescriptorType, bDescriptorSubtype, bClockID(3),
+            // bNrInPins(4), baCSourceID[bNrInPins](5..), bmControls, iClockSelector
+            if (info->uacVersion != 2)
+                return;
+            if (info->clockSelectorCount >= UAC_MAX_CLOCK_SOURCES)
+                return;
+            if (p[0] < 6)
+                return;
+
+            UacClockSelector &sel = info->clockSelectors[info->clockSelectorCount];
+            memset(&sel, 0, sizeof(sel));
+            sel.bClockID = p[3];
+            const int declaredPins = p[4];
+            if (5 + declaredPins > p[0]) {
+                LOGW("Clock Selector ID=%d malformed: %d pins do not fit in bLength=%d",
+                     sel.bClockID, declaredPins, p[0]);
+                return;
+            }
+            sel.bNrInPins = static_cast<uint8_t>(
+                    declaredPins > UAC_MAX_CLOCK_SELECTOR_PINS ? UAC_MAX_CLOCK_SELECTOR_PINS
+                                                               : declaredPins);
+            for (int i = 0; i < sel.bNrInPins; i++)
+                sel.baCSourceID[i] = p[5 + i];
+            if (5 + declaredPins < p[0])
+                sel.bmControls = p[5 + declaredPins];
+            info->clockSelectorCount++;
+
+            char pins[UAC_MAX_CLOCK_SELECTOR_PINS * 5 + 1] = {};
+            int off = 0;
+            for (int i = 0; i < sel.bNrInPins; i++)
+                off += snprintf(pins + off, sizeof(pins) - off, "%s%d", i ? "," : "",
+                                sel.baCSourceID[i]);
+            LOGI("Clock Selector ID=%d pins=%d sources=[%s] bmControls=0x%02X",
+                 sel.bClockID, declaredPins, pins, sel.bmControls);
             break;
         }
 
@@ -305,10 +350,15 @@ static void parse_as_alt_setting(const libusb_interface_descriptor *alt,
         if (isIsochronous && isOut) {
             as.endpointAddress = ep.bEndpointAddress;
             as.endpointAttributes = ep.bmAttributes;
-            as.wMaxPacketSize = ep.wMaxPacketSize;
+            // Bits 10:0 are the packet size; bits 12:11 add extra transactions per microframe
+            // on high-bandwidth endpoints and must not be read as part of the size.
+            as.wMaxPacketSize = static_cast<uint16_t>(
+                    (ep.wMaxPacketSize & 0x07FF) * (1 + ((ep.wMaxPacketSize >> 11) & 0x03)));
             as.bInterval = ep.bInterval;
-            LOGI("Alt %d: ISO OUT endpoint 0x%02X maxPkt=%d interval=%d",
-                 as.bAlternateSetting, as.endpointAddress, as.wMaxPacketSize, as.bInterval);
+            LOGI("Alt %d: ISO OUT endpoint 0x%02X maxPkt=%d interval=%d syncType=%s synchAddr=0x%02X",
+                 as.bAlternateSetting, as.endpointAddress, as.wMaxPacketSize, as.bInterval,
+                 (const char *[]){"none", "async", "adaptive", "sync"}[(ep.bmAttributes >> 2) & 0x03],
+                 ep.bSynchAddress);
 
             // Asynchronous DACs expose an isochronous IN feedback endpoint in the same
             // alt-setting. It is either named by bSynchAddress on the data endpoint or
@@ -364,6 +414,7 @@ bool uac_parse_device(libusb_device_handle *handle, UacDeviceInfo *info) {
         LOGE("Failed to read device descriptor: %s", libusb_strerror((libusb_error) ret));
         return false;
     }
+    info->bcdUSB = devDesc.bcdUSB;
     LOGI("Device descriptor: VID=0x%04X PID=0x%04X bcdUSB=0x%04X bDeviceClass=0x%02X",
          devDesc.idVendor, devDesc.idProduct, devDesc.bcdUSB, devDesc.bDeviceClass);
 

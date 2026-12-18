@@ -30,20 +30,21 @@
 class UsbIsoStream {
 public:
     /**
-     * URBs kept in-flight simultaneously. 16 gives ~32 ms of pipeline depth at
-     * 96 kHz stereo, which is enough to absorb Android's scheduler jitter while
-     * keeping teardown fast. The original value of 32 created a 256 ms pipeline
-     * that took ~2 seconds to drain on shutdown.
+     * Upper bound of URBs kept in flight. The actual count is chosen per stream in
+     * [start] so the pipeline covers [PIPELINE_TARGET_MS] regardless of bus speed.
      */
-    static constexpr int NUM_TRANSFERS = 16;
+    static constexpr int MAX_TRANSFERS = 32;
+
+    /** Isochronous packets bundled inside each URB. */
+    static constexpr int PACKETS_PER_URB = 32;
 
     /**
-     * Isochronous packets bundled inside each URB. 32 packets × 16 URBs = 512
-     * micro-frames = 64 ms at USB high-speed. Combined with the ring buffer this
-     * gives ~400 ms of total buffering — far more than any realistic scheduler
-     * delay — without the excessive latency of the previous 64-packet value.
+     * How much audio the in-flight URB pipeline should cover. A fixed 16 URBs of 32 packets
+     * only covered 64 ms at high speed, so a short scheduler stall on the USB event thread
+     * starved the DAC. Sizing by time keeps the safety margin the same on full- and
+     * high-speed buses.
      */
-    static constexpr int PACKETS_PER_URB = 32;
+    static constexpr int PIPELINE_TARGET_MS = 96;
 
     UsbIsoStream();
 
@@ -66,7 +67,8 @@ public:
      */
     bool start(libusb_context *ctx, libusb_device_handle *handle, const UacAltSetting &alt,
                int subslotSize,
-               int bitResolution, int sampleRate, int i);
+               int bitResolution, int sampleRate, int deviceSpeed, int uacVersion,
+               uint16_t bcdUSB);
 
     /**
      * Cancels all pending transfers and joins the event thread.
@@ -137,14 +139,13 @@ private:
     void fillTransferBuffer(libusb_transfer *transfer);
 
     /**
-     * Returns the number of audio frames that should be packed into the current
-     * 125 µs USB microframe to match the negotiated sample rate.
+     * Decides Full vs High Speed packet timing, inferring it from the descriptors when
+     * libusb reports LIBUSB_SPEED_UNKNOWN. Requires subslotSize_, channels_ and sampleRate_.
      *
-     * For integer ratios (e.g. 48000 Hz / 8000 = 6) the return value is constant.
-     * For fractional ratios (e.g. 44100 Hz / 8000 = 5.5125) a Bresenham-style
-     * accumulator toggles between floor and ceil so the long-term average is exact.
+     * @return true for Full Speed (1000 packets/s), false for High Speed (8000 microframes/s).
      */
-    int framesForCurrentUframe();
+    bool resolveFullSpeed(const UacAltSetting &alt, int deviceSpeed, int uacVersion,
+                          uint16_t bcdUSB);
 
     void convertAndPack(const float *src, uint8_t *dst, int frames) const;
 
@@ -153,7 +154,25 @@ private:
     void eventThreadLoop();
 
     libusb_context *ctx_ = nullptr;
-    libusb_transfer *transfers_[NUM_TRANSFERS]{};
+    libusb_transfer *transfers_[MAX_TRANSFERS]{};
+    int numTransfers_ = 0;
+    std::atomic<uint32_t> underrunPackets_{0};
+
+    // Debug bisect: `adb shell setprop debug.felicity.usbtone 1` replaces the audio with a
+    // 1 kHz sine generated here, to tell USB-layer problems from upstream ones.
+    bool testTone_ = false;
+    double tonePhase_ = 0.0;
+
+    // Debug: `debug.felicity.usbpkts` overrides the packets-per-URB count (1..32).
+    int packetsPerUrb_ = PACKETS_PER_URB;
+
+    // Debug stats, logged every ~2 s from the event thread.
+    int64_t statWindowStartNs_ = 0;
+    int64_t statLastCompletionNs_ = 0;
+    int64_t statMaxGapNs_ = 0;
+    uint32_t statCompletions_ = 0;
+    uint32_t statPacketErrors_ = 0;
+    int statFirstPacketError_ = 0;
     UsbRingBuffer ringBuffer_;
 
     std::atomic<bool> running_{false};
@@ -170,27 +189,17 @@ private:
 
     // Cache the physical bus speed divisor for the accumulator
     int packetsPerSecond_ = 8000; // Default to High Speed (UAC 2.0)
-    int packetFraction_ = 0;      // Replaces uframeFraction_
+    int packetFraction_ = 0;
 
     /**
      * The sample rate negotiated with the DAC, used to calculate the exact number
-     * of audio frames that should be packed into each 125 µs USB microframe.
-     * For non-integer rates (e.g. 44100 Hz → 5.5125 frames/uframe), the fractional
-     * remainder is tracked by [uframeFraction_] so the correct integer frame count
-     * averages out to the target rate over many microframes.
+     * of audio frames packed into each USB packet. Fractional rates (e.g. 44100 Hz)
+     * are handled by the [packetFraction_] Bresenham accumulator.
      */
     int sampleRate_ = 0;
 
-    /**
-     * Accumulated fractional part of the frames-per-microframe calculation.
-     * Each microframe we add `sampleRate_ % 8000`; when the accumulator reaches
-     * or exceeds 8000 we emit one extra frame and subtract 8000.
-     *
-     * This implements Bresenham-style sample rate conversion — it guarantees the
-     * long-term average frame count per microframe matches the DAC clock exactly,
-     * preventing the ring buffer from draining faster than the DAC plays.
-     */
-    uint32_t uframeFraction_ = 0;
+    // Debug: `debug.felicity.usbrjust=1` packs subslot=4 / bits=24 right-justified.
+    bool rightJustify_ = false;
 
     int framesForCurrentPacket();
 

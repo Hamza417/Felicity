@@ -42,6 +42,8 @@
 #include <cstring>
 #include <cstdlib>
 #include <new>
+#include <algorithm>
+#include <vector>
 
 #include "dsp-engine.h"
 #include "fft-context.h"
@@ -275,6 +277,7 @@ static void clearAllBiquadState(DspContext *ctx) {
         }
         ctx->bassState[ch] = BiquadState{};
         ctx->trebleState[ch] = BiquadState{};
+        ctx->satPrevInput[ch] = 0.f;
     }
 }
 
@@ -506,67 +509,54 @@ static void applyBalance(float *__restrict buf, int numFrames,
 }
 
 /**
- * Applies tape-style soft saturation to an arbitrary sample array using NEON.
+ * Applies tape-style soft saturation to interleaved samples.
  *
  * Transfer function:
- *   y = (drive * x) / (1 + |drive * x|) * compensation
+ *   y = g(u) * compensation,  with  u = drive * x  and  g(u) = u / (1 + |u|)
  *
- * where compensation = (1 + drive) / drive normalizes output level across drive settings.
- * This is an algebraic sigmoid —> it is equivalent in shape to [tanh] but avoids the
- * expensive [tanh] implementation, making it safe for use on the audio hot path.
+ * A memoryless waveshaper like this creates harmonics that fold back below Nyquist
+ * (aliasing) and sound harsh and metallic at high drive. To avoid that without the cost
+ * of oversampling, this uses first-order antiderivative anti-aliasing (ADAA): instead of
+ * g(u[n]) it outputs the average of g between u[n-1] and u[n], computed exactly from the
+ * antiderivative G(u) = |u| - ln(1 + |u|):
  *
- * NEON reciprocal estimation (vrecpeq_f32 + one Newton-Raphson refinement step) is used
- * instead of a division instruction, maintaining ARMv7 compatibility while providing
- * approximately 23 bits of precision —> more than sufficient for 24-bit audio.
+ *   y[n] = comp * (G(u[n]) - G(u[n-1])) / (u[n] - u[n-1])
  *
- * [float32x4_t] processes 4 samples per NEON iteration.
+ * When consecutive inputs are almost equal the quotient is ill-conditioned, so the plain
+ * shaper at their midpoint is used instead (the limit of the expression above).
  *
- * @param buf        Sample buffer to saturate in-place.
+ * @param buf        Interleaved sample buffer to saturate in-place.
  * @param numSamples Total number of samples (frames * channels).
+ * @param channels   Interleaved channel count.
  * @param drive      Saturation drive in (0, 4].
  * @param comp       Pre-computed compensation factor (1 + drive) / drive.
+ * @param prevU      Per-channel previous drive-scaled input, carried across calls.
  */
-static void applySaturation(float *__restrict buf, int numSamples,
-                            float drive, float comp) {
-#if DSP_NEON_ENABLED
-    const float32x4_t vDrive = vdupq_n_f32(drive);
-    const float32x4_t vComp  = vdupq_n_f32(comp);
-    const float32x4_t vOne   = vdupq_n_f32(1.0f);
+static void applySaturation(float *__restrict buf, int numSamples, int channels,
+                            float drive, float comp, float *prevU) {
+    constexpr float kIllConditioned = 1e-4f;
+    const int ch = channels < 1 ? 1 : (channels > kDspMaxChannels ? kDspMaxChannels : channels);
 
-    int i = 0;
-    for (; i <= numSamples - 4; i += 4) {
-        float32x4_t x    = vld1q_f32(buf + i);
-
-        /** drive * x */
-        float32x4_t dx   = vmulq_f32(vDrive, x);
-
-        /** 1 + |drive * x| */
-        float32x4_t denom = vaddq_f32(vOne, vabsq_f32(dx));
-
-        /**
-         * Reciprocal estimate + one Newton-Raphson step:
-         *   est  = vrecpeq_f32(denom)           (~8-bit accuracy)
-         *   refine = est * (2 - denom * est)     (~23-bit accuracy after one step)
-         */
-        float32x4_t recip = vrecpeq_f32(denom);
-        recip = vmulq_f32(recip, vrecpsq_f32(denom, recip));
-
-        /** y = (drive * x) / (1 + |drive * x|) * comp */
-        float32x4_t y = vmulq_f32(vmulq_f32(dx, recip), vComp);
-        vst1q_f32(buf + i, y);
-    }
-
-    /** Scalar tail for any remaining samples. */
-    for (; i < numSamples; ++i) {
-        float dx = drive * buf[i];
-        buf[i]   = (dx / (1.f + fabsf(dx))) * comp;
-    }
-#else
+    int c = 0;
     for (int i = 0; i < numSamples; ++i) {
-        float dx = drive * buf[i];
-        buf[i] = (dx / (1.f + fabsf(dx))) * comp;
+        const float u1 = drive * buf[i];
+        const float u0 = prevU[c];
+        const float du = u1 - u0;
+
+        float y;
+        if (fabsf(du) < kIllConditioned) {
+            const float m = 0.5f * (u0 + u1);
+            y = m / (1.f + fabsf(m));
+        } else {
+            const float a1 = fabsf(u1);
+            const float a0 = fabsf(u0);
+            y = ((a1 - logf(1.f + a1)) - (a0 - logf(1.f + a0))) / du;
+        }
+
+        buf[i] = y * comp;
+        prevU[c] = u1;
+        if (++c == ch) c = 0;
     }
-#endif
 }
 
 /** Base comb filter delay lengths (samples at 44100 Hz) — left channel. */
@@ -1312,6 +1302,7 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspSetSaturation(
     const float d = fmaxf(0.f, fminf(4.f, static_cast<float>(drive)));
     ctx->satDrive = d;
     ctx->satCompensation = (d > kSatDriveEpsilon) ? (1.f + d) / d : 1.f;
+    for (float &p : ctx->satPrevInput) p = 0.f;
 }
 
 /**
@@ -1333,16 +1324,26 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspSetSaturation(
 JNIEXPORT void JNICALL
 Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspProcessAudio(
         JNIEnv *env, jobject /*thiz*/,
-        jlong handle, jfloatArray pcmBuffer) {
+        jlong handle, jfloatArray pcmBuffer, jint length) {
 
     auto *ctx = reinterpret_cast<DspContext *>(handle);
     if (!ctx) return;
 
-    const int totalSamples = env->GetArrayLength(pcmBuffer);
+    // Only the first [length] samples are valid audio; the Kotlin scratch array can be larger.
+    const int totalSamples = std::min<int>(env->GetArrayLength(pcmBuffer), length);
     if (totalSamples <= 0) return;
 
-    /** Pin the JVM array — no copy requested (nullptr flag = don't allocate a copy). */
-    jfloat *buf = env->GetFloatArrayElements(pcmBuffer, nullptr);
+    /**
+     * Copy just the valid region into a thread-local native buffer. Pinning the whole array
+     * (GetFloatArrayElements) would copy the entire, possibly much larger, scratch array in
+     * and out on every call.
+     */
+    static thread_local std::vector<float> workBuffer;
+    if (workBuffer.size() < static_cast<size_t>(totalSamples)) {
+        workBuffer.resize(totalSamples);
+    }
+    jfloat *buf = workBuffer.data();
+    env->GetFloatArrayRegion(pcmBuffer, 0, totalSamples, buf);
 
     const int ch = ctx->channelCount;
     const int numFrames = totalSamples / ch;
@@ -1473,7 +1474,7 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspProcessAudio(
      * for the very common "clean" playback scenario.
      */
     if (satDrive > kSatDriveEpsilon) {
-        applySaturation(buf, totalSamples, satDrive, satComp);
+        applySaturation(buf, totalSamples, ch, satDrive, satComp, ctx->satPrevInput);
     }
 
     /**
@@ -1505,11 +1506,8 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspProcessAudio(
         feedVisualizer(ctx, buf, numFrames);
     }
 
-    /**
-     * Commit the in-place modified buffer back to the JVM heap.
-     * Mode 0 = copy native buffer back and release the pinned reference.
-     */
-    env->ReleaseFloatArrayElements(pcmBuffer, buf, 0);
+    /** Commit the in-place modified samples back to the JVM array. */
+    env->SetFloatArrayRegion(pcmBuffer, 0, totalSamples, buf);
 }
 
 /**
