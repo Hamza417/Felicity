@@ -4,6 +4,23 @@ project("felicity_milkdrop" LANGUAGES C CXX)
 include(FetchContent)
 
 # ---------------------------------------------------------------------------
+# Embedded projectM version
+# ---------------------------------------------------------------------------
+# projectM's src/api/version.h.in sources its numbers from CMAKE_PROJECT_VERSION_*,
+# which CMake only sets for the TOP-LEVEL project. This wrapper declares no version
+# of its own, so those macros were expanding to empty values and the generated
+# header produced `#define PROJECTM_VERSION_MAJOR` with nothing after it — which
+# makes ProjectMCWrapper.cpp fail with "expected expression".
+#
+# Seed them here (before MakeAvailable runs projectM's configure_file) using the
+# same version as the GIT_TAG below. Bump both together.
+set(PROJECTM_EMBEDDED_VERSION "4.1.6")
+set(CMAKE_PROJECT_VERSION       "${PROJECTM_EMBEDDED_VERSION}")
+set(CMAKE_PROJECT_VERSION_MAJOR 4)
+set(CMAKE_PROJECT_VERSION_MINOR 1)
+set(CMAKE_PROJECT_VERSION_PATCH 6)
+
+# ---------------------------------------------------------------------------
 # projectM configuration
 # ---------------------------------------------------------------------------
 set(ENABLE_GLES            ON  CACHE BOOL "Build with OpenGL ES instead of OpenGL" FORCE)
