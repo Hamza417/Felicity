@@ -21,7 +21,7 @@ import app.simple.felicity.decorations.popups.SharedScrollViewPopup
 import app.simple.felicity.decorations.seekbars.FelicitySeekbar
 import app.simple.felicity.decorations.toggles.FelicitySwitch
 import app.simple.felicity.decorations.views.AppHeader
-import app.simple.felicity.engine.usb.UsbDacDriver
+import app.simple.felicity.engine.enums.USBOutputMode
 import app.simple.felicity.enums.PreferenceType
 import app.simple.felicity.models.Preference
 import app.simple.felicity.models.SeekbarState
@@ -966,24 +966,51 @@ abstract class BasePreferenceFragment : MediaFragment() {
                 }
         )
 
-        val usbDacControl = Preference(
-                title = R.string.usb_dac,
-                summary = R.string.usb_dac_control_summary,
-                icon = R.drawable.ic_usb,
-                type = PreferenceType.SWITCH,
-                onPreferenceAction = { view, callback ->
-                    val isChecked = (view as FelicitySwitch).isChecked
-                    AudioPreferences.setUsbDac(isChecked)
-                    val driver = UsbDacDriver.getInstance(requireContext())
-                    if (isChecked) {
-                        driver.attach()
-                        driver.checkForExistingDac()
-                    } else {
-                        driver.detach()
+        val usbOutputMode = Preference(
+                title = R.string.usb_output_mode,
+                summary = R.string.usb_output_mode_summary,
+                icon = -1,
+                type = PreferenceType.POPUP,
+                valueProvider = {
+                    when (AudioPreferences.getUsbOutputMode()) {
+                        USBOutputMode.ANDROID_BIT_PERFECT.name -> getString(R.string.android_bit_perfect)
+                        USBOutputMode.CUSTOM_DRIVER.name -> getString(R.string.custom_driver)
+                        USBOutputMode.STANDARD.name -> getString(R.string.standard)
+                        else -> getString(R.string.auto)
                     }
                 },
-                valueProvider = Supplier {
-                    AudioPreferences.isUsbDacEnabled()
+                onPreferenceAction = { view, _ ->
+                    SharedScrollViewPopup(
+                            container = requireContainerView(),
+                            anchorView = view,
+                            menuItems = listOf(
+                                    PopupMenuItem(title = R.string.auto, summary = getString(R.string.auto_summary)),
+                                    PopupMenuItem(title = R.string.custom_driver, summary = getString(R.string.custom_driver_summary)),
+                                    PopupMenuItem(title = R.string.android_bit_perfect, summary = getString(R.string.android_bit_perfect_summary)),
+                                    PopupMenuItem(title = R.string.standard, summary = getString(R.string.standard_summary))
+                            ),
+                            onMenuItemClick = {
+                                when (it) {
+                                    R.string.android_bit_perfect -> {
+                                        AudioPreferences.setUSBOutputMode(USBOutputMode.ANDROID_BIT_PERFECT.name)
+                                        (view as TextView).text = getString(R.string.android_bit_perfect)
+                                    }
+                                    R.string.custom_driver -> {
+                                        AudioPreferences.setUSBOutputMode(USBOutputMode.CUSTOM_DRIVER.name)
+                                        (view as TextView).text = getString(R.string.custom_driver)
+                                    }
+                                    R.string.standard -> {
+                                        AudioPreferences.setUSBOutputMode(USBOutputMode.STANDARD.name)
+                                        (view as TextView).text = getString(R.string.standard)
+                                    }
+                                    else -> {
+                                        AudioPreferences.setUSBOutputMode(USBOutputMode.AUTO.name)
+                                        (view as TextView).text = getString(R.string.auto)
+                                    }
+                                }
+                            },
+                            onDismiss = {}
+                    ).show()
                 }
         )
 
@@ -1218,7 +1245,7 @@ abstract class BasePreferenceFragment : MediaFragment() {
         preferences.add(fallbackToSWToggle)
         preferences.add(outputHeader)
         preferences.add(sinkPopup)
-        preferences.add(usbDacControl)
+        preferences.add(usbOutputMode)
         preferences.add(hiresToggle)
         preferences.add(crossfadeHeader)
         preferences.add(crossfadeToggle)

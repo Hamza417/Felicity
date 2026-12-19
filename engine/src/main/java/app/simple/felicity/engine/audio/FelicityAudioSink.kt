@@ -2,14 +2,19 @@ package app.simple.felicity.engine.audio
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioAttributes as FrameworkAudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat as FrameworkAudioFormat
 import android.media.AudioManager
+import android.media.AudioMixerAttributes
+import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.AuxEffectInfo
 import androidx.media3.common.C
@@ -17,8 +22,11 @@ import androidx.media3.common.Format
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import app.simple.felicity.engine.enums.USBOutputMode
+import app.simple.felicity.engine.model.NativeBitPerfectStatus
 import app.simple.felicity.engine.processors.AAudioOutputProcessor
 import app.simple.felicity.engine.processors.NativeDspAudioProcessor
 import app.simple.felicity.engine.processors.OboeOutputProcessor
@@ -28,44 +36,38 @@ import app.simple.felicity.engine.usb.UsbDacManager
 import app.simple.felicity.engine.utils.PcmUtils
 import app.simple.felicity.preferences.AudioPreferences
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * An [AudioSink] that acts as an exclusive audio router, directing all PCM output
- * to exactly one output path at a time: USB DAC, AAudio, Oboe, or the standard
- * [DefaultAudioSink] / AudioTrack fallback.
+ * to exactly one output path at a time: Custom USB DAC Driver, Android 14+ Native
+ * Bit-Perfect USB, AAudio, Oboe, or the standard [DefaultAudioSink] / AudioTrack fallback.
  *
- * Unlike the previous splitter-based design, this sink never runs two output paths
- * simultaneously. Whichever path [configure] selects becomes the sole active route
- * until the next [configure] call changes it. The [DefaultAudioSink] is only
- * touched when it is the selected route — it is otherwise idle, so there is no
- * muting bookkeeping and no risk of the AudioTrack silently consuming audio behind
- * the native stream.
+ * Unlike a splitter-based design, this sink never runs two output paths simultaneously.
+ * Whichever path [configure] (or a pending hot-plug/mode refresh) selects becomes the
+ * sole active route until the next change.
  *
  * **Routing priority (exclusive):**
- *   1. USB DAC direct (when [UsbDacManager.isActive] — bypasses Android mixer)
- *   2. AAudio direct-to-HAL (when [AudioPreferences.SINK_AAUDIO])
- *   3. Oboe (when [AudioPreferences.SINK_OBOE])
- *   4. [DefaultAudioSink] / AudioTrack (fallback)
+ *   1. Custom USB DAC Driver (when [UsbDacManager.isActive] and mode permits it)
+ *   2. Android 14+ Native Bit-Perfect USB (when API 34+, mode is [USBOutputMode.AUTO]
+ *      or [USBOutputMode.ANDROID_BIT_PERFECT], and a USB DAC is visible to [AudioManager])
+ *   3. AAudio direct-to-HAL (when [AudioPreferences.SINK_AAUDIO])
+ *   4. Oboe (when [AudioPreferences.SINK_OBOE])
+ *   5. [DefaultAudioSink] / AudioTrack (fallback)
  *
- * **DSP model:** For native routes (AAudio, Oboe, USB) the DSP is applied directly
- * inside [handleBuffer] before writing to the hardware stream, giving the same
- * full-quality signal regardless of which path is active. For the [DefaultAudioSink]
- * path the DSP runs through its AudioProcessor chain as normal.
- *
- * **Position source of truth:** Each route reports its own [getCurrentPositionUs]
- * using the hardware clock directly (AAudio/Oboe timestamps, USB ring-buffer depth)
- * rather than delegating to [DefaultAudioSink]. This is the key correctness fix that
- * allows dropping [DefaultAudioSink] as a clock when native outputs are active.
+ * **DSP model:**
+ * - Native routes (AAudio, Oboe, Custom USB): DSP runs inline inside [handleBuffer].
+ * - Android Native Bit-Perfect USB: DSP and software volume are bypassed so raw PCM bits
+ *   reach the USB DAC unmodified; the visualizer still receives a read-only tap.
+ * - [DefaultAudioSink]: DSP runs through Media3's AudioProcessor chain as normal.
  *
  * @param defaultSinkProvider Factory that creates the [DefaultAudioSink] on demand.
- *                             It is called lazily the first time [DefaultSinkWrapper]
- *                             needs the sink — so if a native route is always used,
- *                             the [DefaultAudioSink] and its AudioTrack are never
- *                             created at all.
  * @param context             Application context used to query [AudioManager].
  * @param nativeDsp           Shared [NativeDspAudioProcessor] for direct-path processing.
  * @param visualizer          Shared [VisualizerProcessor] for the spectrum display.
+ * @param usbModeProvider     Supplies the user's current [USBOutputMode] choice (wire to
+ *                            [AudioPreferences] or your USB attach chooser state).
  *
  * @author Hamza417
  */
@@ -74,20 +76,14 @@ class FelicityAudioSink(
         private val defaultSinkProvider: () -> DefaultAudioSink,
         private val context: Context,
         private val nativeDsp: NativeDspAudioProcessor,
-        private val visualizer: VisualizerProcessor
+        private val visualizer: VisualizerProcessor,
+        private val usbModeProvider: () -> USBOutputMode = { USBOutputMode.AUTO }
 ) : AudioSink {
 
     // -----------------------------------------------------------------------------------------
     // Internal route interface
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * The minimal contract that every output route must fulfill so [FelicityAudioSink]
-     * can delegate to it without knowing which hardware is behind it.
-     *
-     * All implementations are private inner classes so they can freely access the
-     * outer class's scratch buffers, format state, and audio processors.
-     */
     private interface InternalSink {
         /** True when the underlying hardware stream was opened successfully. */
         val isReady: Boolean
@@ -104,7 +100,7 @@ class FelicityAudioSink(
         /** Returns the estimated playback position in microseconds. */
         fun getCurrentPositionUs(sourceEnded: Boolean): Long
 
-        // Tells ExoPlayer if the hardware buffer contains audio that hasn't played out yet.
+        /** Tells ExoPlayer if the hardware buffer contains audio that hasn't played out yet. */
         fun hasPendingData(): Boolean
 
         /** Starts or resumes the output stream. */
@@ -113,10 +109,7 @@ class FelicityAudioSink(
         /** Pauses the output stream without closing it. */
         fun pause()
 
-        /**
-         * Discards queued audio and leaves the stream ready for [play] to restart
-         * it from a fresh position.
-         */
+        /** Discards queued audio and leaves the stream ready for [play]. */
         fun flush()
 
         /** Stops the stream and frees all hardware resources. */
@@ -126,25 +119,13 @@ class FelicityAudioSink(
         fun setVolume(volume: Float)
 
         /**
-         * Silences the hardware stream immediately, bypassing whatever backlog of already
-         * decoded buffers ExoPlayer's internal thread may still be working through.
-         *
-         * Why this exists: [pause] normally runs on ExoPlayer's internal playback thread as
-         * part of the same serialized queue as [InternalSink.handleBuffer]. If the decoder
-         * has queued up several seconds of audio ahead of real time, that queue has to drain
-         * before the real [pause] call gets its turn — which is what used to make pause()
-         * take seconds to take effect. [FelicityAudioSink] calls this method the instant the
-         * app is told to pause (see [FelicityAudioSink.requestImmediatePause]), straight from
-         * the app's main thread, so the hardware goes silent right away. The proper [pause]
-         * call still runs afterward on the playback thread and does the rest of the
-         * bookkeeping (clock, running flags) — this method only needs to stop the sound.
-         *
-         * Must be safe to call concurrently with an in-flight [handleBuffer] write, since it
-         * is invoked from a different thread on purpose. AAudio and Oboe both document their
-         * pause/stop requests as safe to call from any thread while a write is in progress.
+         * Silences the hardware stream immediately from any thread, bypassing any
+         * queued backlog on ExoPlayer's internal playback thread.
          */
         fun muteImmediately()
     }
+
+    private data class CreatedSink(val sink: InternalSink, val type: SinkType)
 
     // -----------------------------------------------------------------------------------------
     // Route implementations
@@ -152,14 +133,18 @@ class FelicityAudioSink(
 
     /**
      * Wraps [DefaultAudioSink] so it fits the [InternalSink] contract.
-     * All calls forward straight through, letting the AudioProcessor chain
-     * handle DSP the normal ExoPlayer way.
      */
     private inner class DefaultSinkWrapper : InternalSink {
         override val isReady = true
-        override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) = defaultSink.configure(inputFormat, specifiedBufferSize, outputChannels)
-        override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int) = defaultSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        override fun getCurrentPositionUs(sourceEnded: Boolean): Long = defaultSink.getCurrentPositionUs(sourceEnded)
+        override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) =
+            defaultSink.configure(inputFormat, specifiedBufferSize, outputChannels)
+
+        override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int) =
+            defaultSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+
+        override fun getCurrentPositionUs(sourceEnded: Boolean): Long =
+            defaultSink.getCurrentPositionUs(sourceEnded)
+
         override fun hasPendingData(): Boolean = defaultSink.hasPendingData()
         override fun play() = defaultSink.play()
         override fun pause() = defaultSink.pause()
@@ -167,15 +152,250 @@ class FelicityAudioSink(
         override fun release() = defaultSink.release()
         override fun setVolume(volume: Float) = defaultSink.setVolume(volume)
         override fun muteImmediately() {
-            // DefaultAudioSink already pauses its own AudioTrack synchronously from
-            // ExoPlayer's normal pause() call, so there is no separate backlog to bypass here.
+            // DefaultAudioSink pauses its own AudioTrack synchronously via ExoPlayer's pause().
         }
     }
 
     /**
-     * Routes audio to the native AAudio stream. The DSP and visualizer are applied
-     * inline inside [handleBuffer] so the hardware always receives the fully-processed
-     * signal, even though [DefaultAudioSink]'s processor chain is not involved.
+     * Routes audio directly to a USB DAC using Android 14+
+     * [AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT].
+     *
+     * Bypasses [nativeDsp] and software volume scaling so PCM bits reach the DAC untouched.
+     * When the input is 24-bit packed PCM and the DAC only exposes a 32-bit bit-perfect
+     * container, each 24-bit sample is losslessly zero-padded into the upper 24 bits of
+     * a 32-bit little-endian word (`[0x00, b0, b1, b2]`).
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private inner class UsbBitPerfectSink(
+            private val audioManager: AudioManager,
+            private val usbDevice: AudioDeviceInfo,
+            private val mediaAttrs: FrameworkAudioAttributes,
+            private val track: AudioTrack,
+            private val sampleRate: Int,
+            private val channelCount: Int,
+            private val outputBytesPerFrame: Int,
+            private val pack24To32: Boolean
+    ) : InternalSink {
+
+        override val isReady: Boolean
+            get() = track.state == AudioTrack.STATE_INITIALIZED && !overriddenBySystem
+
+        @Volatile
+        private var overriddenBySystem = false
+
+        @Volatile
+        private var immediateMuteRequested = false
+
+        private var isFirstBuffer = true
+        private var basePresentationTimeUs = 0L
+        private var writtenFrames = 0L
+
+        /** Staging buffer used only when [pack24To32] is true. */
+        private var packBuf: ByteBuffer = ByteBuffer.allocateDirect(0).order(ByteOrder.LITTLE_ENDIAN)
+
+        private val mixerListener =
+            AudioManager.OnPreferredMixerAttributesChangedListener { _, device, attrs ->
+                if (device.id == usbDevice.id &&
+                        attrs?.mixerBehavior != AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT
+                ) {
+                    Log.w(TAG, "Bit-perfect mixer attributes overridden externally — scheduling reroute")
+                    overriddenBySystem = true
+                    systemUsbRerouteNeeded.set(true)
+                }
+            }
+
+        init {
+            audioManager.addOnPreferredMixerAttributesChangedListener(
+                    context.mainExecutor,
+                    mixerListener
+            )
+        }
+
+        override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {}
+
+        override fun hasPendingData(): Boolean =
+            !isFirstBuffer && (packBuf.hasRemaining() || queuedFrames() > 0)
+
+        override fun handleBuffer(
+                buffer: ByteBuffer,
+                presentationTimeUs: Long,
+                encodedAccessUnitCount: Int
+        ): Boolean {
+            if ((isPaused || immediateMuteRequested) && !isFirstBuffer) {
+                return false
+            }
+
+            if (!isPaused && !immediateMuteRequested && track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                track.play()
+            }
+
+            if (isFirstBuffer) {
+                basePresentationTimeUs = presentationTimeUs
+                isFirstBuffer = false
+                audioSinkListener?.onPositionAdvancing(System.currentTimeMillis() + 30)
+            }
+
+            return if (pack24To32) {
+                writePacked24To32(buffer)
+            } else {
+                writeDirect(buffer)
+            }
+        }
+
+        private fun writeDirect(buffer: ByteBuffer): Boolean {
+            val remaining = buffer.remaining()
+            if (remaining <= 0) return true
+
+            val startPos = buffer.position()
+            // AudioTrack.write(ByteBuffer, ...) advances buffer.position() by bytes accepted.
+            val written = track.write(buffer, remaining, AudioTrack.WRITE_NON_BLOCKING)
+            if (written < 0) {
+                Log.e(TAG, "Bit-perfect AudioTrack write error: $written — scheduling fallback")
+                overriddenBySystem = true
+                systemUsbRerouteNeeded.set(true)
+                return false
+            }
+            if (written > 0) {
+                writtenFrames += written / outputBytesPerFrame
+                feedVisualizerSlice(buffer, startPos, written)
+            }
+            return !buffer.hasRemaining()
+        }
+
+        private fun writePacked24To32(buffer: ByteBuffer): Boolean {
+            // 1. Drain any previously packed bytes that didn't fit on the last call.
+            if (packBuf.hasRemaining()) {
+                val written = track.write(packBuf, packBuf.remaining(), AudioTrack.WRITE_NON_BLOCKING)
+                if (written < 0) {
+                    Log.e(TAG, "Bit-perfect AudioTrack write error (24->32): $written")
+                    overriddenBySystem = true
+                    systemUsbRerouteNeeded.set(true)
+                    return false
+                }
+                if (written > 0) {
+                    writtenFrames += written / outputBytesPerFrame
+                }
+                if (packBuf.hasRemaining()) return false
+            }
+
+            // 2. Pack incoming 24-bit samples into 32-bit little-endian containers.
+            val inputBytesPerFrame = 3 * channelCount
+            val availableFrames = buffer.remaining() / inputBytesPerFrame
+            if (availableFrames <= 0) {
+                buffer.position(buffer.limit())
+                return true
+            }
+
+            val inputBytes = availableFrames * inputBytesPerFrame
+            val outputBytes = availableFrames * outputBytesPerFrame
+            if (packBuf.capacity() < outputBytes) {
+                packBuf = ByteBuffer.allocateDirect(outputBytes).order(ByteOrder.LITTLE_ENDIAN)
+            }
+
+            val startPos = buffer.position()
+            feedVisualizerSlice(buffer, startPos, inputBytes)
+
+            packBuf.clear()
+            val sampleCount = availableFrames * channelCount
+            for (i in 0 until sampleCount) {
+                val b0 = buffer.get()
+                val b1 = buffer.get()
+                val b2 = buffer.get()
+                packBuf.put(0.toByte()) // LSB zero-pad (bit-exact in 32-bit LE PCM)
+                packBuf.put(b0)
+                packBuf.put(b1)
+                packBuf.put(b2)
+            }
+            packBuf.flip()
+
+            val written = track.write(packBuf, packBuf.remaining(), AudioTrack.WRITE_NON_BLOCKING)
+            if (written < 0) {
+                Log.e(TAG, "Bit-perfect AudioTrack write error (24->32): $written")
+                overriddenBySystem = true
+                systemUsbRerouteNeeded.set(true)
+                return false
+            }
+            if (written > 0) {
+                writtenFrames += written / outputBytesPerFrame
+            }
+
+            return !buffer.hasRemaining() && !packBuf.hasRemaining()
+        }
+
+        private fun feedVisualizerSlice(source: ByteBuffer, startPos: Int, byteCount: Int) {
+            if (byteCount <= 0) return
+            val dup = source.duplicate().order(source.order())
+            dup.position(startPos)
+            dup.limit(startPos + byteCount)
+            val samples = snapshotToFloat(dup, currentEncoding)
+            if (samples > 0) {
+                visualizer.feedFloat(floatScratchBuffer, samples, channelCount)
+            }
+        }
+
+        private fun queuedFrames(): Long {
+            val played = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+            return (writtenFrames - played).coerceAtLeast(0L)
+        }
+
+        fun queuedLatencyMs(): Long = (queuedFrames() * 1000L / sampleRate).coerceAtLeast(40L)
+
+        override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+            if (isFirstBuffer) return Long.MIN_VALUE
+            val playedFrames = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+            return basePresentationTimeUs + (playedFrames * 1_000_000L / sampleRate)
+        }
+
+        override fun play() {
+            immediateMuteRequested = false
+            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                track.play()
+            }
+        }
+
+        override fun pause() {
+            track.pause()
+        }
+
+        override fun flush() {
+            track.pause()
+            track.flush()
+            packBuf.clear()
+            packBuf.limit(0)
+            isFirstBuffer = true
+            writtenFrames = 0L
+            immediateMuteRequested = false
+            if (!isPaused) {
+                track.play()
+            }
+        }
+
+        override fun release() {
+            // Unregister listener BEFORE clearing attributes so teardown doesn't self-trigger.
+            runCatching { audioManager.removeOnPreferredMixerAttributesChangedListener(mixerListener) }
+            runCatching {
+                track.pause()
+                track.flush()
+                track.release()
+            }
+            runCatching { audioManager.clearPreferredMixerAttributes(mediaAttrs, usbDevice) }
+            isBitPerfectStreamActive = false
+            Log.i(TAG, "Android Bit-Perfect USB sink released")
+        }
+
+        override fun setVolume(volume: Float) {
+            // Intentionally ignored: software gain alters PCM bits.
+            // Hardware volume is managed by the USB DAC via Android's AudioManager.
+        }
+
+        override fun muteImmediately() {
+            immediateMuteRequested = true
+            runCatching { track.pause() }
+        }
+    }
+
+    /**
+     * Routes audio to the native AAudio stream.
      */
     private inner class AaudioNativeSink(
             val stream: AAudioOutputProcessor,
@@ -189,41 +409,19 @@ class FelicityAudioSink(
         private var accumulatedPlayedUs = 0L
         private var isClockRunning = false
 
-        /**
-         * Set by [muteImmediately] the instant pause is requested from the app's main
-         * thread, before the real [pause] call (queued behind any backlog of already
-         * decoded buffers) has had a chance to run on the playback thread.
-         *
-         * Without this flag, [handleBuffer] would see `stream.isRunning == false` (because
-         * [muteImmediately] already paused the native stream) while [isPaused] is still
-         * `false` (because the real [pause] hasn't run yet), and its auto-start check below
-         * would immediately call [stream].start() again for every buffer still in the
-         * backlog — undoing the mute and letting audio keep playing until the backlog
-         * finally drains. Checking this flag alongside [isPaused] keeps the stream paused
-         * and stops accepting further buffers until [play] explicitly resumes it.
-         */
         @Volatile
         private var immediateMuteRequested = false
 
         override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {}
 
-        override fun hasPendingData(): Boolean {
-            // If we have started writing data, there is audio pending in the hardware queue
-            return !isFirstBuffer
-        }
+        override fun hasPendingData(): Boolean = !isFirstBuffer
 
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-            // Only auto-start the stream if ExoPlayer is actively playing and no
-            // immediate mute is pending. See [immediateMuteRequested] for why the
-            // pending-mute check is necessary.
             if (!isPaused && !immediateMuteRequested && !stream.isRunning) {
                 stream.start()
                 startClock()
             }
 
-            // If paused (or an immediate mute is pending the real pause() call), only
-            // accept the very first buffer to establish the base presentation time.
-            // Reject everything else so ExoPlayer stops decoding and feeding the void.
             if ((isPaused || immediateMuteRequested) && !isFirstBuffer) {
                 return false
             }
@@ -231,14 +429,8 @@ class FelicityAudioSink(
             if (isFirstBuffer) {
                 basePresentationTimeUs = presentationTimeUs
                 isFirstBuffer = false
+                if (!isPaused) startClock()
 
-                // Only start the clock if we are actually playing.
-                // If paused, play() will call startClock() later.
-                if (!isPaused) {
-                    startClock()
-                }
-
-                // For UsbNativeSink, adjust the latency calculation line accordingly as per your original code
                 val latencyMs = stream.getLatencyMs().coerceAtLeast(10)
                 audioSinkListener?.onPositionAdvancing(System.currentTimeMillis() + latencyMs)
             }
@@ -250,15 +442,6 @@ class FelicityAudioSink(
                 visualizer.feedFloat(floatScratchBuffer, sampleCount, channelCount)
                 val samplesWritten = stream.write(floatScratchBuffer, sampleCount)
 
-                // The native write blocks for a short window (tens of milliseconds) waiting
-                // for hardware buffer room, which is what keeps playback gap-free without
-                // needing a separate writer thread. It only returns fewer samples than asked
-                // when that window expires with the hardware still full — in which case we
-                // advance past what was accepted and ask ExoPlayer to retry the remainder.
-                //
-                // pause() itself does not wait on this: see [muteImmediately], which is
-                // called straight from the app thread the instant pause is requested, so the
-                // hardware goes silent immediately even if this write is mid-flight.
                 if (!isPaused && samplesWritten < sampleCount) {
                     val accepted = samplesWritten.coerceAtLeast(0)
                     val bytesPerSample = PcmUtils.bytesPerSample(currentEncoding)
@@ -338,19 +521,13 @@ class FelicityAudioSink(
         }
 
         override fun muteImmediately() {
-            // Thread-safe per AAudio's own docs — safe to call while a write on another
-            // thread is in flight. Only silences the hardware; the proper pause() call
-            // (running later, possibly delayed, on the playback thread) does the rest of
-            // the state bookkeeping. The flag stops handleBuffer's auto-restart check
-            // (and further backlog buffers) from undoing this before that happens.
             immediateMuteRequested = true
             stream.pause()
         }
     }
 
     /**
-     * Routes audio to the native Oboe stream. Structurally identical to [AaudioNativeSink] —
-     * Oboe just provides a different backend that picks AAudio or OpenSL ES at runtime.
+     * Routes audio to the native Oboe stream.
      */
     private inner class OboeNativeSink(
             val stream: OboeOutputProcessor,
@@ -364,7 +541,6 @@ class FelicityAudioSink(
         private var accumulatedPlayedUs = 0L
         private var isClockRunning = false
 
-        /** See [AaudioNativeSink.immediateMuteRequested] — identical reasoning applies here. */
         @Volatile
         private var immediateMuteRequested = false
 
@@ -373,16 +549,11 @@ class FelicityAudioSink(
         override fun hasPendingData(): Boolean = !isFirstBuffer
 
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-            // Respect the paused state to prevent micro-stutters. Also respect a pending
-            // immediate mute — see [immediateMuteRequested] for why this check is necessary.
             if (!isPaused && !immediateMuteRequested && !stream.isRunning) {
                 stream.start()
                 startClock()
             }
 
-            // If paused (or an immediate mute is pending the real pause() call), only
-            // accept the very first buffer to establish the base presentation time.
-            // Reject everything else so ExoPlayer stops decoding and feeding the void.
             if ((isPaused || immediateMuteRequested) && !isFirstBuffer) {
                 return false
             }
@@ -390,14 +561,8 @@ class FelicityAudioSink(
             if (isFirstBuffer) {
                 basePresentationTimeUs = presentationTimeUs
                 isFirstBuffer = false
+                if (!isPaused) startClock()
 
-                // Only start the clock if we are actually playing.
-                // If paused, play() will call startClock() later.
-                if (!isPaused) {
-                    startClock()
-                }
-
-                // For UsbNativeSink, adjust the latency calculation line accordingly as per your original code
                 val latencyMs = stream.getLatencyMs().coerceAtLeast(10)
                 audioSinkListener?.onPositionAdvancing(System.currentTimeMillis() + latencyMs)
             }
@@ -409,15 +574,6 @@ class FelicityAudioSink(
                 visualizer.feedFloat(floatScratchBuffer, sampleCount, channelCount)
                 val samplesWritten = stream.write(floatScratchBuffer, sampleCount)
 
-                // The native write blocks for a short window waiting for hardware buffer
-                // room, which is what keeps playback gap-free. It only returns fewer samples
-                // than asked when that window expires with the hardware still full — in
-                // which case we advance past what was accepted and ask ExoPlayer to retry
-                // the remainder.
-                //
-                // pause() itself does not wait on this: see [muteImmediately], called
-                // straight from the app thread the instant pause is requested, so the
-                // hardware goes silent immediately even if this write is mid-flight.
                 if (!isPaused && samplesWritten < sampleCount) {
                     val accepted = samplesWritten.coerceAtLeast(0)
                     val bytesPerSample = PcmUtils.bytesPerSample(currentEncoding)
@@ -497,19 +653,13 @@ class FelicityAudioSink(
         }
 
         override fun muteImmediately() {
-            // Thread-safe per Oboe's own docs — safe to call while a write on another
-            // thread is in flight. Only silences the hardware; the proper pause() call
-            // (running later, possibly delayed, on the playback thread) does the rest of
-            // the state bookkeeping. The flag stops handleBuffer's auto-restart check
-            // (and further backlog buffers) from undoing this before that happens.
             immediateMuteRequested = true
             stream.pause()
         }
     }
 
     /**
-     * Routes audio to the USB DAC via the isochronous ring buffer. DSP is applied
-     * inline before each push so the DAC always hears the fully-processed signal.
+     * Routes audio to the USB DAC via Felicity's userspace isochronous ring buffer driver.
      */
     private inner class UsbNativeSink(
             private val driver: UsbDacDriver,
@@ -525,18 +675,11 @@ class FelicityAudioSink(
         private var isClockRunning = false
         private var lastStreamStartAttemptNs = -1L
 
-        /** Set by [muteImmediately] so a concurrent [handleBuffer] can't restart the stream. */
         @Volatile
         private var immediateMuteRequested = false
 
-        /**
-         * The rate the DAC actually runs at. It equals [sampleRate] unless an adaptive DAC could
-         * not take that rate in whole frames per packet and the native negotiator promoted it
-         * (e.g. 44100 → 48000); async DACs are never promoted and stay bit-perfect.
-         */
         private val streamRate: Int = driver.getNegotiatedSampleRate().takeIf { it > 0 } ?: sampleRate
 
-        /** Non-null only when [streamRate] differs from [sampleRate]. */
         private val resampler: NativeResampler? =
             if (streamRate != sampleRate) {
                 Log.i(TAG, "USB DAC adaptive quirk — resampling $sampleRate Hz → $streamRate Hz")
@@ -544,10 +687,8 @@ class FelicityAudioSink(
             } else null
 
         private var resampleScratch = FloatArray(0)
-
         private var deviceLostReported = false
 
-        /** Asks the driver to run its detach cleanup once, off the playback thread. */
         private fun reportDeviceLost() {
             if (deviceLostReported) return
             deviceLostReported = true
@@ -555,19 +696,16 @@ class FelicityAudioSink(
             mainHandler.post { driver.onDeviceLost() }
         }
 
-        /**
-         * How many of [incomingSamples] input samples (channel-aligned) fit into [freeSamples] of
-         * ring-buffer space once converted to the stream rate.
-         */
         private fun fitInputSamples(incomingSamples: Int, freeSamples: Int): Int {
             val resampler = resampler
             if (resampler == null) {
                 return minOf(incomingSamples, freeSamples - (freeSamples % channelCount))
             }
             val freeFrames = freeSamples / channelCount
-            var inFrames = minOf(incomingSamples / channelCount,
-                    (freeFrames.toLong() * sampleRate / streamRate).toInt())
-            // maxOutputFrames is an upper bound, so shrink until it is guaranteed to fit.
+            var inFrames = minOf(
+                    incomingSamples / channelCount,
+                    (freeFrames.toLong() * sampleRate / streamRate).toInt()
+            )
             while (inFrames > 0) {
                 val excess = resampler.maxOutputFrames(inFrames) - freeFrames
                 if (excess <= 0) break
@@ -580,13 +718,6 @@ class FelicityAudioSink(
 
         override fun hasPendingData(): Boolean = !isFirstBuffer
 
-        /**
-         * ExoPlayer can call [AudioSink.play] before [configure] has swapped this sink in
-         * (cold start), so the play() never reaches us and the isochronous stream would stay
-         * down. Start it lazily here; attempts are rate-limited in case the DAC refuses.
-         *
-         * @return true when the stream is running.
-         */
         private fun ensureStreamRunning(): Boolean {
             if (driver.getFreeSamples() >= 0) return true
 
@@ -600,9 +731,6 @@ class FelicityAudioSink(
         }
 
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-            // If paused (or an immediate mute is pending the real pause() call), only accept the
-            // very first buffer to establish the base presentation time.
-            // Reject everything else so ExoPlayer stops decoding and feeding the void.
             if ((isPaused || immediateMuteRequested) && !isFirstBuffer) {
                 return false
             }
@@ -610,13 +738,7 @@ class FelicityAudioSink(
             if (isFirstBuffer) {
                 basePresentationTimeUs = presentationTimeUs
                 isFirstBuffer = false
-
-                // Only start the clock if we are actually playing.
-                // If paused, play() will call startClock() later.
-                if (!isPaused) {
-                    startClock()
-                }
-
+                if (!isPaused) startClock()
                 audioSinkListener?.onPositionAdvancing(System.currentTimeMillis() + 50)
             }
 
@@ -625,18 +747,11 @@ class FelicityAudioSink(
                 return false
             }
 
-            // While playing, never accept audio without a live stream: it would be dropped and
-            // ExoPlayer would race through the track.
             if (!isPaused && !immediateMuteRequested && !ensureStreamRunning()) {
                 return false
             }
 
             val snapshot = buffer.slice().order(buffer.order())
-
-            // The USB ring buffer never blocks and silently drops what doesn't fit, so we must
-            // apply backpressure ourselves. Without this ExoPlayer decodes far faster than
-            // real-time and most of the song is discarded, which sounds (and looks) like the
-            // track racing forward.
             val bytesPerSample = PcmUtils.bytesPerSample(currentEncoding)
             val incomingSamples = snapshot.remaining() / bytesPerSample
             val freeSamples = driver.getFreeSamples()
@@ -655,7 +770,7 @@ class FelicityAudioSink(
             if (sampleCount > 0) {
                 nativeDsp.processInPlace(floatScratchBuffer, sampleCount)
                 visualizer.feedFloat(floatScratchBuffer, sampleCount, channelCount)
-                
+
                 val gain = driver.softwareVolumeGain
                 if (gain < 1.0f) {
                     for (i in 0 until sampleCount) {
@@ -672,7 +787,14 @@ class FelicityAudioSink(
                     if (resampleScratch.size < maxOutFrames * channelCount) {
                         resampleScratch = FloatArray(maxOutFrames * channelCount)
                     }
-                    val outFrames = resampler.process(floatScratchBuffer, inFrames, resampleScratch, 0, maxOutFrames, 1.0f)
+                    val outFrames = resampler.process(
+                            floatScratchBuffer,
+                            inFrames,
+                            resampleScratch,
+                            0,
+                            maxOutFrames,
+                            1.0f
+                    )
                     if (outFrames > 0) {
                         driver.nativePushPcm(resampleScratch, 0, outFrames * channelCount)
                     }
@@ -680,8 +802,6 @@ class FelicityAudioSink(
             }
 
             if (sampleCount < incomingSamples) {
-                // Only part of the buffer fit. Advance past what was pushed and let ExoPlayer
-                // retry the remainder once the USB pipeline has drained some room.
                 buffer.position(buffer.position() + sampleCount * bytesPerSample)
                 return false
             }
@@ -718,7 +838,7 @@ class FelicityAudioSink(
             } else 0L
 
             val totalPlayedUs = accumulatedPlayedUs + currentElapsedUs
-            val latencyUs = 50_000L // 50ms estimated USB latency
+            val latencyUs = 50_000L
             val actualElapsedUs = (totalPlayedUs - latencyUs).coerceAtLeast(0L)
 
             return basePresentationTimeUs + actualElapsedUs
@@ -726,8 +846,6 @@ class FelicityAudioSink(
 
         override fun play() {
             immediateMuteRequested = false
-            // Restarting a live stream would throw away the audio already queued, so only
-            // start it when it is actually down (e.g. after a pause).
             if (driver.getFreeSamples() < 0) driver.startStream()
             startClock()
         }
@@ -738,11 +856,6 @@ class FelicityAudioSink(
             pauseClock()
         }
 
-        /**
-         * Every stop/start builds a fresh native stream whose position counter starts at zero.
-         * Folding the time already played into [basePresentationTimeUs] first keeps the
-         * reported position continuous across pause/resume instead of snapping back.
-         */
         @Synchronized
         private fun rebaseOnStreamRestart() {
             if (isFirstBuffer) return
@@ -750,16 +863,12 @@ class FelicityAudioSink(
             if (playedUs > 0) basePresentationTimeUs += playedUs
         }
 
-        /** Time the audio already queued for the DAC still needs to finish playing. */
         fun queuedLatencyMs(): Long {
             val queuedFrames = driver.getBufferedSamples() / channelCount
             return queuedFrames * 1000L / streamRate + USB_PIPELINE_LATENCY_MS
         }
 
         override fun flush() {
-            // Keep the isochronous pipeline running — just drain the ring buffer.
-            // A full stop/start cycle takes 20–500 ms and creates an audible gap
-            // on every seek; flushing plays silence seamlessly until fresh audio arrives.
             driver.flushRingBuffer()
             resampler?.reset()
             isFirstBuffer = true
@@ -778,9 +887,6 @@ class FelicityAudioSink(
         }
 
         override fun muteImmediately() {
-            // The USB isochronous pipeline does not use a blocking native write on the
-            // playback thread the way AAudio/Oboe do, so it is not affected by the same
-            // backlog-drain delay. Stopping here just gives it the same fast response.
             immediateMuteRequested = true
             rebaseOnStreamRestart()
             driver.stopStream()
@@ -788,141 +894,90 @@ class FelicityAudioSink(
     }
 
     // -----------------------------------------------------------------------------------------
-    // Shared Mixer Direct Access
+    // Shared Mixer Direct Access & External Route Refresh
     // -----------------------------------------------------------------------------------------
 
     /**
-     * Allows the SharedAudioMixer to push directly to the active hardware sink without going
-     * through ExoPlayer's standard rendering loop.
-     *
-     * @param buffer The mixed PCM audio buffer
-     * @param presentationTimeUs The presentation time
-     * @return true if fully consumed, false if the mixer should retry
+     * Allows SharedAudioMixer to push directly to the active hardware sink.
      */
-    fun pushMixedBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int = 1): Boolean {
+    fun pushMixedBuffer(
+            buffer: ByteBuffer,
+            presentationTimeUs: Long,
+            encodedAccessUnitCount: Int = 1
+    ): Boolean {
         return !isReleased && handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        // Goes through handleBuffer so a pending Bluetooth reroute is applied first.
+    }
+
+    /**
+     * Requests a safe playback-thread re-evaluation of the active route.
+     * Call this whenever the user changes [USBOutputMode] (e.g., from your USB attach
+     * chooser dialog or Audio Settings).
+     */
+    fun requestRouteRefresh() {
+        systemUsbRerouteNeeded.set(true)
     }
 
     // -----------------------------------------------------------------------------------------
     // Routing state
     // -----------------------------------------------------------------------------------------
 
-    /** The four possible output destinations. */
-    private enum class SinkType { DEFAULT, AAUDIO, OBOE, USB }
+    private enum class SinkType { DEFAULT, AAUDIO, OBOE, USB, USB_BIT_PERFECT }
 
-    /**
-     * Lazily created [DefaultAudioSink]. It is only instantiated when the DEFAULT
-     * route is selected or when ExoPlayer calls a method only [DefaultAudioSink]
-     * can handle (like [supportsFormat]).
-     */
     private val defaultSinkDelegate = lazy { defaultSinkProvider() }
     private val defaultSink: DefaultAudioSink by defaultSinkDelegate
 
-    /** The route that is currently producing audio. Starts at DEFAULT. */
     private var activeSink: InternalSink = DefaultSinkWrapper()
-
-    /** Which type of route [activeSink] represents. */
     private var activeSinkType = SinkType.DEFAULT
 
-    /**
-     * The listener that ExoPlayer's audio renderer registered via [setListener].
-     * Stored here so native sinks can forward position and state callbacks directly
-     * instead of routing them through the idle [DefaultAudioSink], which would never
-     * fire those callbacks when a native route is active.
-     */
     private var audioSinkListener: AudioSink.Listener? = null
 
     // -----------------------------------------------------------------------------------------
     // Format state
     // -----------------------------------------------------------------------------------------
 
-    /** PCM encoding of the most recently configured format. */
     private var currentEncoding: Int = C.ENCODING_PCM_16BIT
-
-    /** Sample rate of the most recently configured format, in Hz. */
     private var currentSampleRate: Int = 0
-
-    /** Channel count of the most recently configured format. */
     private var currentChannelCount: Int = 0
+
+    /** Cached so mid-stream swaps/fallbacks to [DefaultSinkWrapper] can configure it safely. */
+    private var lastInputFormat: Format? = null
+    private var lastSpecifiedBufferSize: Int = 0
+    private var lastOutputChannels: IntArray? = null
 
     // -----------------------------------------------------------------------------------------
     // Playback state
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * Whether the player is currently paused. Initialized to true so a [flush] during
-     * ExoPlayer's initial preparation does not accidentally start the hardware stream
-     * before the user has pressed play.
-     */
     private var isPaused: Boolean = true
-
-    /**
-     * Whether the stream that is currently open was created with Bluetooth-safe settings.
-     * Compared before rerouting so we only tear down and recreate when the mode actually
-     * changes — not on every device-change event.
-     */
     private var currentStreamSafeBufferMode: Boolean = false
-
-    /**
-     * Pre-allocated float buffer reused across every [handleBuffer] call to avoid
-     * creating garbage that could trigger GC pauses at exactly the wrong time.
-     * It grows only when an incoming frame needs more capacity than before.
-     */
     private var floatScratchBuffer: FloatArray = FloatArray(0)
 
-    /**
-     * Set to true by [audioDeviceCallback] when a Bluetooth device is added or removed.
-     * Checked at the top of [handleBuffer] so the reroute happens on the audio thread
-     * that already owns all stream references — no extra locking needed.
-     */
     private val rerouteNeeded = AtomicBoolean(false)
-
-    /**
-     * Set when the USB DAC becomes active. Consumed by [applyPendingUsbAttach] on the
-     * playback thread, which is the only thread allowed to replace [activeSink].
-     */
     private val usbAttachPending = AtomicBoolean(false)
     private val usbDetachPending = AtomicBoolean(false)
+    private val systemUsbRerouteNeeded = AtomicBoolean(false)
 
-    /** Posts Bluetooth reroute requests to the main thread to avoid duplicate scheduling. */
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /**
-     * Flipped to true at the very start of [release] so that any USB DAC detach
-     * notification that races in during teardown can see we are already shutting down
-     * and skip trying to release the underlying sink a second time from the wrong thread.
-     */
     @Volatile
     private var isReleased = false
 
-    /**
-     * Set to true when [playToEndOfStream] is called, which signals that no more
-     * audio data will be written to this sink for the current track.
-     */
     private var nativeSourceEnded = false
-
-    /**
-     * Wall-clock time in milliseconds at which [playToEndOfStream] was called plus the
-     * estimated latency of the active stream. [isEnded] returns true only after this
-     * timestamp, giving the hardware buffer time to play out all remaining audio.
-     */
     private var nativeEndDeadlineMs = 0L
 
     // -----------------------------------------------------------------------------------------
     // Device change & USB DAC callbacks
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * Fires when a Bluetooth device is added or removed. We set a flag here and let
-     * [handleBuffer] pick it up on the audio thread, which is the safe place to
-     * touch stream references.
-     */
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
             if (addedDevices.any { it.isBluetoothType() }) {
                 Log.i(TAG, "Bluetooth output device added — scheduling stream reroute")
                 rerouteNeeded.set(true)
+            }
+            if (addedDevices.any { it.isUsbOutputType() }) {
+                Log.i(TAG, "System USB audio device added — scheduling USB route re-evaluation")
+                systemUsbRerouteNeeded.set(true)
             }
         }
 
@@ -931,18 +986,15 @@ class FelicityAudioSink(
                 Log.i(TAG, "Bluetooth output device removed — scheduling stream reroute")
                 rerouteNeeded.set(true)
             }
+            if (removedDevices.any { it.isUsbOutputType() }) {
+                Log.i(TAG, "System USB audio device removed — scheduling USB route re-evaluation")
+                systemUsbRerouteNeeded.set(true)
+            }
         }
     }
 
-    /**
-     * Reacts to USB DAC connect/disconnect events so the active route can be
-     * swapped immediately without waiting for a new ExoPlayer [configure] call.
-     */
     private val usbDacListener = object : UsbDacManager.Listener {
         override fun onUsbDacAttached(sampleRate: Int, channelCount: Int) {
-            // This fires on the main thread, while ExoPlayer's playback thread may be inside
-            // handleBuffer() on the sink being replaced. Swapping here would race with it, so
-            // only raise a flag and let the playback thread do the swap.
             usbAttachPending.set(true)
         }
 
@@ -956,10 +1008,6 @@ class FelicityAudioSink(
         UsbDacManager.addListener(usbDacListener)
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         audioManager?.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
-
-        // Record ourselves as the reachable instance so requestImmediatePause() can find
-        // us from anywhere in the app without needing a reference threaded all the way
-        // through the service and MediaSession machinery.
         activeInstance = this
     }
 
@@ -967,54 +1015,80 @@ class FelicityAudioSink(
     // AudioSink implementation — routing core
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * Switches to the USB route if the DAC became active since the last call. Does
-     * nothing when no format is known yet; [configure] will pick USB by itself then.
-     * The isochronous stream is started lazily by the USB sink, not here, so a DAC that
-     * attaches while ExoPlayer is idle never streams silence.
-     */
     private fun applyPendingUsbAttach() {
         if (!usbAttachPending.compareAndSet(true, false)) return
         if (isReleased || activeSinkType == SinkType.USB) return
         if (currentSampleRate <= 0 || currentChannelCount <= 0) return
 
+        // Respect user choice: do not jump to custom USB driver if user explicitly picked
+        // Android Bit-Perfect or Standard (UsbDacManager should also stay unclaimed in those modes).
+        val mode = usbModeProvider()
+        if (mode == USBOutputMode.ANDROID_BIT_PERFECT || mode == USBOutputMode.STANDARD) return
+
         val bitDepth = encodingToBitDepth(currentEncoding)
-        Log.i(TAG, "USB DAC attached mid-stream — switching to USB route " +
+        Log.i(TAG, "Custom USB DAC attached mid-stream — switching to USB route " +
                 "($currentSampleRate Hz / ${bitDepth}-bit / $currentChannelCount ch)")
-        activeSink.release()
-        activeSink = createSink(SinkType.USB, currentSampleRate, currentChannelCount)
-        activeSinkType = SinkType.USB
-        isAAudioStreamActive = false
-        isOboeStreamActive = false
+        swapToSink(SinkType.USB, currentSampleRate, currentChannelCount, autoPlayIfUnpaused = false)
     }
 
     private fun applyPendingUsbDetach() {
         if (!usbDetachPending.compareAndSet(true, false)) return
         if (isReleased) return
 
-        Log.i(TAG, "USB DAC detached mid-stream — reverting to configured output sink")
-        activeSink.release()
+        Log.i(TAG, "Custom USB DAC detached mid-stream — reverting to configured output sink")
         if (currentSampleRate > 0 && currentChannelCount > 0) {
-            val targetType = targetSinkType()
-            activeSink = createSink(targetType, currentSampleRate, currentChannelCount)
-            activeSinkType = targetType
-            if (!isPaused) activeSink.play()
+            swapToSink(targetSinkType(), currentSampleRate, currentChannelCount, autoPlayIfUnpaused = true)
         } else {
+            activeSink.release()
             activeSink = DefaultSinkWrapper()
             activeSinkType = SinkType.DEFAULT
         }
     }
 
+    private fun applyPendingSystemUsbReroute() {
+        if (!systemUsbRerouteNeeded.compareAndSet(true, false)) return
+        if (isReleased || currentSampleRate <= 0 || currentChannelCount <= 0) return
+
+        val desiredType = targetSinkType()
+        if (desiredType == activeSinkType && activeSink.isReady) return
+
+        Log.i(TAG, "System USB / mode change — switching route ($activeSinkType → $desiredType)")
+        swapToSink(desiredType, currentSampleRate, currentChannelCount, autoPlayIfUnpaused = true)
+    }
+
     /**
-     * Selects the right output route for [inputFormat] and configures it. If the route
-     * type or audio format has changed since the last call, the previous route is released
-     * first and a fresh one is opened in its place.
-     *
-     * The DSP is always re-synchronized here so its filter coefficients match the new
-     * format before the first [handleBuffer] call arrives.
+     * Releases the current sink, creates [desiredType] (recording its actual resolved type in
+     * case of fallback), configures [DefaultSinkWrapper] if resolved to DEFAULT, and resumes
+     * playback if requested and unpaused.
      */
+    private fun swapToSink(
+            desiredType: SinkType,
+            sr: Int,
+            ch: Int,
+            autoPlayIfUnpaused: Boolean
+    ) {
+        activeSink.release()
+        isAAudioStreamActive = false
+        isOboeStreamActive = false
+        isBitPerfectStreamActive = false
+
+        val created = createSink(desiredType, sr, ch)
+        activeSink = created.sink
+        activeSinkType = created.type
+
+        if (activeSinkType == SinkType.DEFAULT) {
+            lastInputFormat?.let { fmt ->
+                activeSink.configure(fmt, lastSpecifiedBufferSize, lastOutputChannels)
+            }
+        }
+        if (autoPlayIfUnpaused && !isPaused) {
+            activeSink.play()
+        }
+    }
+
     @Throws(AudioSink.ConfigurationException::class)
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+        val prevEnc = currentEncoding
         val enc = inputFormat.pcmEncoding.takeIf { it != Format.NO_VALUE } ?: currentEncoding
         currentEncoding = enc
 
@@ -1026,23 +1100,32 @@ class FelicityAudioSink(
         currentSampleRate = sr
         currentChannelCount = ch
 
-        // Re-configure the DSP before any audio reaches handleBuffer so the
-        // filter coefficients are correct from the very first frame.
+        lastInputFormat = inputFormat
+        lastSpecifiedBufferSize = specifiedBufferSize
+        lastOutputChannels = outputChannels
+
         val audioFormat = AudioProcessor.AudioFormat(sr, ch, currentEncoding)
         nativeDsp.configure(audioFormat)
         nativeDsp.flush()
 
         val targetType = targetSinkType()
-        // configure() re-evaluates the route itself, so a pending USB switch is subsumed here.
         usbAttachPending.set(false)
-        val formatChanged = sr != prevSr || ch != prevCh
+        systemUsbRerouteNeeded.set(false)
+
+        // Include encoding changes so bit-perfect and USB routes reopen on 16 <-> 24 <-> 32-bit switches.
+        val formatChanged = sr != prevSr || ch != prevCh || enc != prevEnc
         val typeChanged = targetType != activeSinkType
         val streamBroken = !activeSink.isReady
 
         if (typeChanged || formatChanged || streamBroken) {
             activeSink.release()
-            activeSink = createSink(targetType, sr, ch)
-            activeSinkType = targetType
+            isAAudioStreamActive = false
+            isOboeStreamActive = false
+            isBitPerfectStreamActive = false
+
+            val created = createSink(targetType, sr, ch)
+            activeSink = created.sink
+            activeSinkType = created.type
         }
 
         activeSink.configure(inputFormat, specifiedBufferSize, outputChannels)
@@ -1054,13 +1137,12 @@ class FelicityAudioSink(
             presentationTimeUs: Long,
             encodedAccessUnitCount: Int
     ): Boolean {
-        // Pick up any pending Bluetooth reroute before writing audio, so the
-        // stream objects are always in the right state before we touch them.
         if (rerouteNeeded.compareAndSet(true, false)) {
             rerouteStreamForDeviceChange()
         }
         applyPendingUsbAttach()
         applyPendingUsbDetach()
+        applyPendingSystemUsbReroute()
         return activeSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
     }
 
@@ -1071,6 +1153,7 @@ class FelicityAudioSink(
     override fun play() {
         applyPendingUsbAttach()
         applyPendingUsbDetach()
+        applyPendingSystemUsbReroute()
         isPaused = false
         visualizer.setPlaybackPaused(false)
         activeSink.play()
@@ -1085,42 +1168,33 @@ class FelicityAudioSink(
     override fun flush() {
         applyPendingUsbAttach()
         applyPendingUsbDetach()
+        applyPendingSystemUsbReroute()
         nativeSourceEnded = false
         nativeEndDeadlineMs = 0L
         visualizer.clearPendingFrames()
         activeSink.flush()
     }
 
-    /**
-     * Called when all audio data for the current track has been submitted.
-     * For native sinks (AAudio, Oboe, USB) the writes are synchronous, so the
-     * hardware buffer already holds the last frames. We record a deadline that
-     * is roughly the stream's current latency from now — [isEnded] returns true
-     * once that window has elapsed, giving the hardware time to play the tail out.
-     */
     @Throws(AudioSink.WriteException::class)
     override fun playToEndOfStream() {
         if (activeSinkType == SinkType.DEFAULT) {
             defaultSink.playToEndOfStream()
         } else {
             nativeSourceEnded = true
-            // Give the hardware enough time to drain its buffer before signaling done.
             val latencyMs = when (activeSinkType) {
                 SinkType.AAUDIO -> (activeSink as? AaudioNativeSink)
                     ?.stream?.getLatencyMs()?.coerceAtLeast(40) ?: 100
                 SinkType.OBOE -> (activeSink as? OboeNativeSink)
                     ?.stream?.getLatencyMs()?.coerceAtLeast(40) ?: 100
-                else -> (activeSink as? UsbNativeSink)?.queuedLatencyMs()?.toInt()?.coerceAtLeast(40) ?: 200
+                SinkType.USB_BIT_PERFECT -> (activeSink as? UsbBitPerfectSink)
+                    ?.queuedLatencyMs()?.toInt()?.coerceAtLeast(40) ?: 100
+                else -> (activeSink as? UsbNativeSink)
+                    ?.queuedLatencyMs()?.toInt()?.coerceAtLeast(40) ?: 200
             }
             nativeEndDeadlineMs = System.currentTimeMillis() + latencyMs
         }
     }
 
-    /**
-     * Returns true when the active sink has finished playing all submitted audio.
-     * For native sinks (synchronous writes) this becomes true shortly after
-     * [playToEndOfStream] is called, once the hardware latency window elapses.
-     */
     override fun isEnded(): Boolean {
         if (activeSinkType == SinkType.DEFAULT) return defaultSink.isEnded
         return nativeSourceEnded && System.currentTimeMillis() >= nativeEndDeadlineMs
@@ -1138,6 +1212,7 @@ class FelicityAudioSink(
         activeSinkType = SinkType.DEFAULT
         isAAudioStreamActive = false
         isOboeStreamActive = false
+        isBitPerfectStreamActive = false
     }
 
     override fun release() {
@@ -1148,61 +1223,44 @@ class FelicityAudioSink(
         activeSink.release()
         if (defaultSinkDelegate.isInitialized()) defaultSink.release()
 
+        isAAudioStreamActive = false
+        isOboeStreamActive = false
+        isBitPerfectStreamActive = false
+
         if (activeInstance === this) activeInstance = null
     }
 
     // -----------------------------------------------------------------------------------------
     // AudioSink implementation — ExoPlayer state methods delegated to DefaultAudioSink
-    //
-    // These are calls ExoPlayer makes for stream management, format queries, and renderer
-    // setup. They all go to the DefaultAudioSink because it is the only implementation that
-    // has the full AudioTrack machinery needed to answer them correctly.
     // -----------------------------------------------------------------------------------------
 
     override fun setListener(listener: AudioSink.Listener) {
-        // Store the listener locally so native sinks (AAudio, Oboe, USB) can forward
-        // position and state callbacks directly. We still delegate to DefaultAudioSink
-        // so that the DEFAULT route works exactly as before.
         audioSinkListener = listener
         defaultSink.setListener(listener)
     }
 
-    override fun supportsFormat(format: Format): Boolean {
-        return defaultSink.supportsFormat(format)
-    }
+    override fun supportsFormat(format: Format): Boolean = defaultSink.supportsFormat(format)
 
-    override fun getFormatSupport(format: Format): Int {
-        return defaultSink.getFormatSupport(format)
-    }
+    override fun getFormatSupport(format: Format): Int = defaultSink.getFormatSupport(format)
 
-    override fun hasPendingData(): Boolean {
-        // Delegate to the active route so ExoPlayer knows the hardware buffer isn't empty
-        return activeSink.hasPendingData()
-    }
+    override fun hasPendingData(): Boolean = activeSink.hasPendingData()
 
     override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
         defaultSink.playbackParameters = playbackParameters
     }
 
-    override fun getPlaybackParameters(): PlaybackParameters {
-        return defaultSink.playbackParameters
-    }
+    override fun getPlaybackParameters(): PlaybackParameters = defaultSink.playbackParameters
 
     override fun setSkipSilenceEnabled(skipSilenceEnabled: Boolean) {
         defaultSink.setSkipSilenceEnabled(skipSilenceEnabled)
     }
 
-    override fun getSkipSilenceEnabled(): Boolean {
-        return defaultSink.skipSilenceEnabled
-    }
+    override fun getSkipSilenceEnabled(): Boolean = defaultSink.skipSilenceEnabled
 
     override fun handleDiscontinuity() {
         if (activeSinkType == SinkType.DEFAULT) {
             defaultSink.handleDiscontinuity()
         } else {
-            // Notify ExoPlayer that the audio position has jumped (e.g. after a seek).
-            // Without this the renderer may continue to report the old position and
-            // the seekbar will not update until new audio data arrives.
             audioSinkListener?.onPositionDiscontinuity()
         }
     }
@@ -1211,9 +1269,7 @@ class FelicityAudioSink(
         defaultSink.setAudioAttributes(audioAttributes)
     }
 
-    override fun getAudioAttributes(): AudioAttributes {
-        return defaultSink.audioAttributes
-    }
+    override fun getAudioAttributes(): AudioAttributes = defaultSink.audioAttributes
 
     override fun setAudioSessionId(audioSessionId: Int) {
         defaultSink.setAudioSessionId(audioSessionId)
@@ -1230,13 +1286,17 @@ class FelicityAudioSink(
                 ?.stream?.getLatencyMs()
                 ?.coerceAtLeast(10)
                 ?.let { it * 1000L }
-                ?: 40_000L // ~40ms default for AAudio
+                ?: 40_000L
             SinkType.OBOE -> (activeSink as? OboeNativeSink)
                 ?.stream?.getLatencyMs()
                 ?.coerceAtLeast(10)
                 ?.let { it * 1000L }
-                ?: 40_000L // ~40ms default for Oboe
-            SinkType.USB -> 200_000L // ~200ms estimate for USB isochronous pipeline
+                ?: 40_000L
+            SinkType.USB_BIT_PERFECT -> (activeSink as? UsbBitPerfectSink)
+                ?.queuedLatencyMs()
+                ?.times(1000L)
+                ?: 100_000L
+            SinkType.USB -> 200_000L
         }
     }
 
@@ -1252,25 +1312,54 @@ class FelicityAudioSink(
     // Routing helpers
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * Figures out which [SinkType] should be active right now, given the current
-     * USB connection state and the user's output preference. USB always wins when
-     * a DAC is physically connected.
-     */
-    private fun targetSinkType(): SinkType = when {
-        UsbDacManager.isActive -> SinkType.USB
-        AudioPreferences.getOutputSink() == AudioPreferences.SINK_AAUDIO -> SinkType.AAUDIO
-        AudioPreferences.getOutputSink() == AudioPreferences.SINK_OBOE -> SinkType.OBOE
+    private fun configuredStandardSinkType(): SinkType = when (AudioPreferences.getOutputSink()) {
+        AudioPreferences.SINK_AAUDIO -> SinkType.AAUDIO
+        AudioPreferences.SINK_OBOE -> SinkType.OBOE
         else -> SinkType.DEFAULT
     }
 
     /**
-     * Opens and returns the appropriate [InternalSink] for [type]. If native stream
-     * creation fails for any reason, it falls back transparently to [DefaultSinkWrapper]
-     * so audio never stops playing due to a stream-open error.
+     * Resolves the desired [SinkType] using the user's [USBOutputMode], active USB state,
+     * and Android 14+ system USB DAC visibility.
      */
-    private fun createSink(type: SinkType, sr: Int, ch: Int): InternalSink = when (type) {
-        SinkType.DEFAULT -> DefaultSinkWrapper()
+    private fun targetSinkType(): SinkType {
+        val usbMode = usbModeProvider()
+
+        return when (usbMode) {
+            USBOutputMode.STANDARD -> configuredStandardSinkType()
+
+            USBOutputMode.CUSTOM_DRIVER -> {
+                if (UsbDacManager.isActive) SinkType.USB else configuredStandardSinkType()
+            }
+
+            USBOutputMode.ANDROID_BIT_PERFECT -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                        !UsbDacManager.isActive &&
+                        findSystemUsbOutputDevice(context) != null
+                ) {
+                    SinkType.USB_BIT_PERFECT
+                } else {
+                    configuredStandardSinkType()
+                }
+            }
+
+            USBOutputMode.AUTO -> {
+                when {
+                    UsbDacManager.isActive -> SinkType.USB
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                            findSystemUsbOutputDevice(context) != null -> SinkType.USB_BIT_PERFECT
+                    else -> configuredStandardSinkType()
+                }
+            }
+        }
+    }
+
+    /**
+     * Opens and returns the [CreatedSink] (actual sink + resolved [SinkType]).
+     * Always falls back cleanly if the requested hardware route cannot be opened.
+     */
+    private fun createSink(type: SinkType, sr: Int, ch: Int): CreatedSink = when (type) {
+        SinkType.DEFAULT -> CreatedSink(DefaultSinkWrapper(), SinkType.DEFAULT)
 
         SinkType.AAUDIO -> {
             val useSafeBuffers = isBluetoothOutputActive()
@@ -1281,11 +1370,11 @@ class FelicityAudioSink(
                 isAAudioStreamActive = true
                 Log.i(TAG, "AAudio route created — $sr Hz / $ch ch / " +
                         "${stream.getActualFormatName()} / safeBuffers=$useSafeBuffers")
-                AaudioNativeSink(stream, ch)
+                CreatedSink(AaudioNativeSink(stream, ch), SinkType.AAUDIO)
             } else {
                 Log.e(TAG, "AAudio stream creation failed for $sr Hz / $ch ch — falling back to AudioTrack")
                 isAAudioStreamActive = false
-                DefaultSinkWrapper()
+                CreatedSink(DefaultSinkWrapper(), SinkType.DEFAULT)
             }
         }
 
@@ -1298,11 +1387,11 @@ class FelicityAudioSink(
                 isOboeStreamActive = true
                 Log.i(TAG, "Oboe route created — $sr Hz / $ch ch / " +
                         "api=${stream.getActualApiName()} / safeBuffers=$useSafeBuffers")
-                OboeNativeSink(stream, ch)
+                CreatedSink(OboeNativeSink(stream, ch), SinkType.OBOE)
             } else {
                 Log.e(TAG, "Oboe stream creation failed for $sr Hz / $ch ch — falling back to AudioTrack")
                 isOboeStreamActive = false
-                DefaultSinkWrapper()
+                CreatedSink(DefaultSinkWrapper(), SinkType.DEFAULT)
             }
         }
 
@@ -1310,23 +1399,138 @@ class FelicityAudioSink(
             val bitDepth = encodingToBitDepth(currentEncoding)
             val driver = UsbDacDriver.getInstance(context)
             driver.negotiateFormat(sr, bitDepth, ch)
-            Log.i(TAG, "USB DAC route created — $sr Hz / ${bitDepth}-bit / $ch ch")
-            UsbNativeSink(driver, sr, ch)
+            Log.i(TAG, "Custom USB DAC route created — $sr Hz / ${bitDepth}-bit / $ch ch")
+            CreatedSink(UsbNativeSink(driver, sr, ch), SinkType.USB)
+        }
+
+        SinkType.USB_BIT_PERFECT -> {
+            val bpSink = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                createBitPerfectSinkOrNull(sr, ch, currentEncoding)
+            } else {
+                null
+            }
+            if (bpSink != null) {
+                isBitPerfectStreamActive = true
+                CreatedSink(bpSink, SinkType.USB_BIT_PERFECT)
+            } else {
+                Log.w(TAG, "Android Bit-Perfect unavailable for $sr Hz / $ch ch / enc=$currentEncoding — falling back")
+                isBitPerfectStreamActive = false
+                createSink(configuredStandardSinkType(), sr, ch)
+            }
         }
     }
 
     /**
-     * Tears down the current native stream and opens a fresh one with the updated
-     * Bluetooth-safe buffer mode. Called from [handleBuffer] on the audio thread
-     * when [rerouteNeeded] is raised by [audioDeviceCallback].
+     * Attempts to configure [AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT] on the connected
+     * USB output device and build a matching [AudioTrack].
      *
-     * Skips the teardown entirely when the safe-buffer mode has not actually changed,
-     * so connecting a non-audio Bluetooth device (e.g. a keyboard) never interrupts
-     * playback.
+     * Tries an exact encoding match first, then falls back to lossless 24-in-32 zero-padding
+     * if the track is 24-bit and the DAC only exposes a 32-bit bit-perfect container.
      */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun createBitPerfectSinkOrNull(
+            sr: Int,
+            ch: Int,
+            media3Encoding: Int
+    ): UsbBitPerfectSink? {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return null
+        val usbDevice = findSystemUsbOutputDevice(context) ?: return null
+        val desiredFrameworkEncoding = media3ToFrameworkEncoding(media3Encoding) ?: return null
+        val channelMask = Util.getAudioTrackChannelConfig(ch)
+        if (channelMask == FrameworkAudioFormat.CHANNEL_INVALID) return null
+
+        val supported = runCatching { audioManager.getSupportedMixerAttributes(usbDevice) }
+            .onFailure { Log.w(TAG, "getSupportedMixerAttributes failed", it) }
+            .getOrNull()
+            ?: return null
+
+        val bitPerfectCandidates = supported.filter {
+            it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT &&
+                    it.format.sampleRate == sr &&
+                    it.format.channelMask == channelMask
+        }
+
+        // 1. Exact format match
+        var pack24To32 = false
+        var chosen = bitPerfectCandidates.firstOrNull {
+            it.format.encoding == desiredFrameworkEncoding
+        }
+
+        // 2. Lossless 24-bit -> 32-bit container fallback for DACs that only advertise 32-bit
+        if (chosen == null && media3Encoding == C.ENCODING_PCM_24BIT) {
+            chosen = bitPerfectCandidates.firstOrNull {
+                it.format.encoding == FrameworkAudioFormat.ENCODING_PCM_32BIT
+            }
+            if (chosen != null) pack24To32 = true
+        }
+
+        val mixerAttrs = chosen ?: return null
+
+        // USAGE_MEDIA is required for USB preferred mixer attributes.
+        val mediaAttrs = FrameworkAudioAttributes.Builder()
+            .setUsage(FrameworkAudioAttributes.USAGE_MEDIA)
+            .setContentType(FrameworkAudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
+        val applied = runCatching {
+            audioManager.setPreferredMixerAttributes(mediaAttrs, usbDevice, mixerAttrs)
+        }.onFailure {
+            Log.w(TAG, "setPreferredMixerAttributes failed (is MODIFY_AUDIO_SETTINGS in manifest?)", it)
+        }.getOrDefault(false)
+
+        if (!applied) return null
+
+        val format = mixerAttrs.format
+        val minBufSize = AudioTrack.getMinBufferSize(format.sampleRate, format.channelMask, format.encoding)
+        if (minBufSize <= 0) {
+            runCatching { audioManager.clearPreferredMixerAttributes(mediaAttrs, usbDevice) }
+            return null
+        }
+
+        val outputBytesPerSample = frameworkBytesPerSample(format.encoding)
+        val outputBytesPerFrame = outputBytesPerSample * ch
+        val bufferSizeBytes = ((minBufSize * 2) / outputBytesPerFrame).coerceAtLeast(1) * outputBytesPerFrame
+
+        val track = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(mediaAttrs)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(bufferSizeBytes)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        }.onFailure {
+            Log.e(TAG, "Failed to build bit-perfect AudioTrack", it)
+            runCatching { audioManager.clearPreferredMixerAttributes(mediaAttrs, usbDevice) }
+        }.getOrNull() ?: return null
+
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
+            runCatching { audioManager.clearPreferredMixerAttributes(mediaAttrs, usbDevice) }
+            return null
+        }
+
+        track.preferredDevice = usbDevice
+
+        Log.i(TAG, "Android Bit-Perfect USB route created — " +
+                "${format.sampleRate} Hz / ${outputBytesPerSample * 8}-bit / $ch ch " +
+                "(pack24To32=$pack24To32, device=${usbDevice.productName})")
+
+        return UsbBitPerfectSink(
+                audioManager = audioManager,
+                usbDevice = usbDevice,
+                mediaAttrs = mediaAttrs,
+                track = track,
+                sampleRate = format.sampleRate,
+                channelCount = ch,
+                outputBytesPerFrame = outputBytesPerFrame,
+                pack24To32 = pack24To32
+        )
+    }
+
     private fun rerouteStreamForDeviceChange() {
         if (currentSampleRate <= 0 || currentChannelCount <= 0) return
-        if (UsbDacManager.isActive) return
+        if (activeSinkType == SinkType.USB || activeSinkType == SinkType.USB_BIT_PERFECT) return
 
         val sink = AudioPreferences.getOutputSink()
         if (sink != AudioPreferences.SINK_AAUDIO && sink != AudioPreferences.SINK_OBOE) return
@@ -1338,26 +1542,14 @@ class FelicityAudioSink(
         }
 
         Log.i(TAG, "Rerouting — safeBuffers: $currentStreamSafeBufferMode → $needSafeBuffers")
-        activeSink.release()
         val targetType = if (sink == AudioPreferences.SINK_AAUDIO) SinkType.AAUDIO else SinkType.OBOE
-        activeSink = createSink(targetType, currentSampleRate, currentChannelCount)
-        activeSinkType = targetType
-        if (!isPaused) activeSink.play()
+        swapToSink(targetType, currentSampleRate, currentChannelCount, autoPlayIfUnpaused = true)
     }
 
     // -----------------------------------------------------------------------------------------
-    // PCM conversion helpers
+    // PCM conversion & device helpers
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * Converts the PCM bytes in [snapshot] to interleaved float32 and fills
-     * [floatScratchBuffer]. The scratch buffer only grows when the incoming frame
-     * needs more capacity than before — in steady state, no heap allocation occurs.
-     *
-     * @param snapshot  A read-only view of the raw PCM bytes for one render cycle.
-     * @param encoding  The Media3 encoding constant describing the sample layout.
-     * @return Number of valid samples written into [floatScratchBuffer], or 0 if empty.
-     */
     private fun snapshotToFloat(snapshot: ByteBuffer, encoding: Int, maxSamples: Int = Int.MAX_VALUE): Int {
         val bps = PcmUtils.bytesPerSample(encoding)
         val totalSamples = minOf(snapshot.remaining() / bps, maxSamples)
@@ -1377,10 +1569,6 @@ class FelicityAudioSink(
         return totalSamples
     }
 
-    /**
-     * Maps a Media3 PCM encoding constant to the closest integer bit depth for
-     * use in USB DAC format negotiation.
-     */
     private fun encodingToBitDepth(encoding: Int): Int = when (encoding) {
         C.ENCODING_PCM_8BIT -> 8
         C.ENCODING_PCM_16BIT -> 16
@@ -1389,20 +1577,32 @@ class FelicityAudioSink(
         else -> 16
     }
 
-    /**
-     * Returns true when at least one Bluetooth A2DP or BLE audio output device is
-     * currently connected, according to [AudioManager.getDevices].
-     */
+    private fun media3ToFrameworkEncoding(encoding: Int): Int? = when (encoding) {
+        C.ENCODING_PCM_8BIT -> FrameworkAudioFormat.ENCODING_PCM_8BIT
+        C.ENCODING_PCM_16BIT -> FrameworkAudioFormat.ENCODING_PCM_16BIT
+        C.ENCODING_PCM_24BIT -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            FrameworkAudioFormat.ENCODING_PCM_24BIT_PACKED
+        } else null
+        C.ENCODING_PCM_32BIT -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            FrameworkAudioFormat.ENCODING_PCM_32BIT
+        } else null
+        else -> null // Float PCM is not supported for bit-perfect USB mixer behavior
+    }
+
+    private fun frameworkBytesPerSample(frameworkEncoding: Int): Int = when (frameworkEncoding) {
+        FrameworkAudioFormat.ENCODING_PCM_8BIT -> 1
+        FrameworkAudioFormat.ENCODING_PCM_16BIT -> 2
+        FrameworkAudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+        FrameworkAudioFormat.ENCODING_PCM_32BIT, FrameworkAudioFormat.ENCODING_PCM_FLOAT -> 4
+        else -> 2
+    }
+
     private fun isBluetoothOutputActive(): Boolean {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return false
         return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.isBluetoothType() }
     }
 
-    /**
-     * Returns true if this [AudioDeviceInfo] is any flavor of Bluetooth audio output
-     * (A2DP classic, SCO, or the BLE audio types added in Android 12).
-     */
     private fun AudioDeviceInfo.isBluetoothType(): Boolean {
         return type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
@@ -1414,62 +1614,78 @@ class FelicityAudioSink(
     companion object {
         private const val TAG = "FelicityAudioSink"
 
-        /** Smallest chunk worth pushing to the USB ring buffer when only part of a buffer fits. */
         private const val MIN_PARTIAL_PUSH_SAMPLES = 4096
-
-        /** Kaiser resampler quality used when an adaptive DAC forces a rate conversion. */
         private const val USB_RESAMPLER_QUALITY = 32
-
-        /** Approximate depth of the in-flight URB pipeline that still has to play out. */
         private const val USB_PIPELINE_LATENCY_MS = 100L
-
-        /** Minimum gap between attempts to (re)start the USB stream from handleBuffer. */
         private const val STREAM_RESTART_BACKOFF_NS = 500_000_000L
 
-        /**
-         * Whether the AAudio route is currently open and streaming.
-         * The pipeline snapshot display reads this to show the real hardware state.
-         */
         @Volatile
         var isAAudioStreamActive: Boolean = false
 
-        /**
-         * Whether the Oboe route is currently open and streaming.
-         * The pipeline snapshot display reads this to show the real hardware state.
-         */
         @Volatile
         var isOboeStreamActive: Boolean = false
 
-        /**
-         * The most recently created [FelicityAudioSink], if any is still alive. Kept so
-         * [requestImmediatePause] can reach the active sink without needing a reference
-         * threaded all the way through the service and MediaSession callback chain.
-         *
-         * Always cleared in [release], so this never outlives the sink it points at and
-         * cannot leak the [Context] the sink was built with.
-         */
+        @Volatile
+        var isBitPerfectStreamActive: Boolean = false
+
         @SuppressLint("StaticFieldLeak")
         @Volatile
         private var activeInstance: FelicityAudioSink? = null
 
+        private fun AudioDeviceInfo.isUsbOutputType(): Boolean =
+            type == AudioDeviceInfo.TYPE_USB_DEVICE || type == AudioDeviceInfo.TYPE_USB_HEADSET
+
+        private fun findSystemUsbOutputDevice(context: Context): AudioDeviceInfo? {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return null
+            return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.isUsbOutputType() }
+        }
+
         /**
-         * Silences whichever native route is currently active right away, without waiting
-         * for ExoPlayer's own [pause] call to make its way through the internal playback
-         * thread's message queue.
-         *
-         * Call this the instant the app decides playback should pause — for example from a
-         * [androidx.media3.common.Player.Listener.onPlayWhenReadyChanged] callback, which
-         * fires on the app's own thread as soon as [androidx.media3.common.Player.pause] is
-         * requested. That happens well before the internal playback thread necessarily gets
-         * a chance to run its own queued [pause], since that thread may still be working
-         * through a backlog of already-decoded buffers from [InternalSink.handleBuffer].
-         *
-         * This only stops the sound. The regular [pause] call still runs afterward and
-         * handles the rest of the bookkeeping (position clock, running flags), so no state
-         * gets skipped — it just no longer has to be fast for the pause to feel instant.
+         * Probes live Android 14+ bit-perfect availability for your Settings UI
+         * or USB-attach chooser dialog.
+         */
+        fun probeNativeBitPerfectSupport(context: Context): NativeBitPerfectStatus {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                return NativeBitPerfectStatus.RequiresAndroid14
+            }
+            if (UsbDacManager.isActive) {
+                return NativeBitPerfectStatus.HeldByCustomDriver
+            }
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                ?: return NativeBitPerfectStatus.NoUsbDacVisible
+            val usbDevice = findSystemUsbOutputDevice(context)
+                ?: return NativeBitPerfectStatus.NoUsbDacVisible
+
+            val rates = runCatching { audioManager.getSupportedMixerAttributes(usbDevice) }
+                .getOrDefault(emptyList())
+                .filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+                .map { it.format.sampleRate }
+
+            return if (rates.isNotEmpty()) {
+                NativeBitPerfectStatus.Available(
+                        maxSampleRate = rates.max(),
+                        deviceName = usbDevice.productName?.toString().orEmpty()
+                )
+            } else {
+                NativeBitPerfectStatus.UnsupportedByOemOrDac
+            }
+        }
+
+        /**
+         * Silences whichever native route is currently active immediately from any thread.
          */
         fun requestImmediatePause() {
             activeInstance?.activeSink?.muteImmediately()
+        }
+
+        /**
+         * Triggers a safe playback-thread route switch after the user changes [USBOutputMode]
+         * or dismisses a USB-attach chooser dialog.
+         */
+        fun requestRouteRefresh() {
+            activeInstance?.requestRouteRefresh()
         }
     }
 }
