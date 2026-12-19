@@ -15,6 +15,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -55,6 +58,7 @@ import app.simple.felicity.engine.managers.PlaybackStateManager
 import app.simple.felicity.engine.managers.VisualizerManager
 import app.simple.felicity.engine.model.AudioPipelineSnapshot
 import app.simple.felicity.engine.notifications.PlaybackErrorNotifier
+import app.simple.felicity.engine.observers.VolumeObserver
 import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.engine.usb.UsbDacManager
 import app.simple.felicity.manager.SharedPreferences.initRegisterSharedPreferenceChangeListener
@@ -99,7 +103,10 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 @AndroidEntryPoint
 @OptIn(UnstableApi::class)
-class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedPreferenceChangeListener {
+class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedPreferenceChangeListener, LifecycleOwner {
+
+    override val lifecycle: Lifecycle
+        field = LifecycleRegistry(this)
 
     @Inject
     lateinit var audioRepository: AudioRepository
@@ -252,8 +259,20 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      */
     private var seekStateSaveJob: Job? = null
 
+    private lateinit var volumeObserver: VolumeObserver
+
     override fun onCreate() {
         super.onCreate()
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+
+        volumeObserver = VolumeObserver(context = applicationContext, ownerTag = TAG) {
+            if (AudioPreferences.isUsbDacEnabled()) {
+                UsbDacDriver.getInstance(applicationContext).syncSystemVolumeToDac()
+            }
+        }
+
+        lifecycle.addObserver(volumeObserver)
+
         initRegisterSharedPreferenceChangeListener(applicationContext)
         playbackErrorNotifier = PlaybackErrorNotifier(applicationContext)
 
@@ -1543,10 +1562,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         savePlaybackStateToDatabaseBlocking()
-        
+
         val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
         val shouldStop = currentPlayer == null || !(currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0 || MediaPlaybackManager.isPlaybackActive())
-        
+
         if (shouldStop) {
             stopSelf()
         }
@@ -1554,6 +1573,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     }
 
     override fun onDestroy() {
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+
         savePlaybackStateToDatabaseBlocking()
         unregisterSharedPreferenceChangeListener()
 

@@ -5,16 +5,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
-import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.StrictMode
-import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -37,14 +32,12 @@ import app.simple.felicity.decorations.popups.SimpleDialog
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.engine.managers.PlaybackStateManager
 import app.simple.felicity.engine.services.FelicityPlayerService
-import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.manager.SharedPreferences.registerEncryptedSharedPreferencesListener
 import app.simple.felicity.manager.SharedPreferences.registerSharedPreferenceChangeListener
 import app.simple.felicity.manager.SharedPreferences.unregisterEncryptedSharedPreferencesListener
 import app.simple.felicity.manager.SharedPreferences.unregisterSharedPreferenceChangeListener
 import app.simple.felicity.preferences.AlbumArtPreferences
 import app.simple.felicity.preferences.AppearancePreferences
-import app.simple.felicity.preferences.AudioPreferences
 import app.simple.felicity.preferences.BehaviourPreferences
 import app.simple.felicity.preferences.ConfigurationPreferences
 import app.simple.felicity.preferences.ShufflePreferences
@@ -93,15 +86,6 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
     /** ID of the song whose palette is already applied — skip re-extraction for the same track. */
     private var lastPaletteSongId: Long = -1L
 
-    private val volumeObserver by lazy {
-        object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean, uri: Uri?) {
-                super.onChange(selfChange, uri)
-                syncDacVolume()
-            }
-        }
-    }
-
     override fun attachBaseContext(newBase: Context?) {
 
         /**
@@ -139,8 +123,7 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
         applyPredictiveBackGesture()
         observeSongChangesForPalette()
 
-        // Sync DAC volume
-        syncDacVolume()
+
 
         if (TrialPreferences.isFirstLaunchDateSet().not()) { // Only set once, on the very first launch
             val firstInstallTime = packageManager.getPackageInfo(packageName, 0).firstInstallTime
@@ -160,9 +143,7 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
 
-        // Register activity's volume observer
-        contentResolver.registerContentObserver(
-                Settings.System.CONTENT_URI, true, volumeObserver)
+
     }
 
     /**
@@ -726,18 +707,7 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
         }
     }
 
-    /**
-     * Pushes the current system volume to the USB DAC's hardware Feature Unit so
-     * the DAC output level stays paired with the Android media volume. Safe to call
-     * even when no DAC is connected — [UsbDacDriver.setHardwareVolume] no-ops.
-     */
-    private fun syncDacVolume() {
-        if (AudioPreferences.isUsbDacEnabled().not()) {
-            Log.d(TAG, "USB DAC is not enabled, skipping volume sync")
-        }
 
-        UsbDacDriver.getInstance(applicationContext).syncSystemVolumeToDac()
-    }
 
     override fun onDestroy() {
         super.onDestroy()
@@ -761,8 +731,7 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
             }
         }
 
-        // Unregister volume observer
-        contentResolver.unregisterContentObserver(volumeObserver)
+
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
