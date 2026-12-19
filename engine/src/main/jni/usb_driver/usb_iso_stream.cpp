@@ -565,6 +565,14 @@ UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const Uac
     const int packetsNeeded = (PIPELINE_TARGET_MS * packetsPerSecond_ + 999) / 1000;
     numTransfers_ = std::min(std::max((packetsNeeded + packetsPerUrb_ - 1) / packetsPerUrb_, 4),
                              static_cast<int>(MAX_TRANSFERS));
+
+    // Some xHCI hosts (Qualcomm dwc3, 256-entry TRB ring) stop completing isochronous URBs
+    // when the in-flight window lands exactly on a multiple of the ring size, e.g.
+    // 24 URBs x 32 packets = 768 packets. Step one URB off the boundary; see issue #253.
+    constexpr int ringEntries = 256;
+    if (numTransfers_ > 4 && ((numTransfers_ * packetsPerUrb_) % ringEntries) == 0) {
+        numTransfers_--;
+    }
     underrunPackets_.store(0, std::memory_order_relaxed);
 
     LOGI("Sample packing: subslot=%d bits=%d → %s", subslotSize_, bitResolution_,
