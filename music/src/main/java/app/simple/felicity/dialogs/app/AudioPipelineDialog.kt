@@ -135,9 +135,9 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
         // Resampler — Build a detailed chain if multiple resampling stages exist
         val isDirectUsb = snapshot.audioOutputMode == "USB DAC (Direct)"
         val usbAdaptiveResampling = isDirectUsb && snapshot.outputSampleRate > 0 && snapshot.outputSampleRate != snapshot.deviceSampleRate
-        
+
         val swResampling = (snapshot.inputSampleRate > 0 && snapshot.inputSampleRate != snapshot.outputSampleRate) || usbAdaptiveResampling
-        val hwResampling = !isDirectUsb && snapshot.outputSampleRate > 0 && snapshot.outputSampleRate != snapshot.deviceSampleRate
+        val hwResampling = !isDirectUsb && snapshot.deviceSampleRate > 0 && snapshot.outputSampleRate > 0 && snapshot.outputSampleRate != snapshot.deviceSampleRate
 
         val ioRateValue = when {
             swResampling && hwResampling -> {
@@ -165,7 +165,12 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
             }
             else -> {
                 if (snapshot.inputSampleRate > 0) {
-                    getString(R.string.format_hz, snapshot.inputSampleRate) + " (Bit-Perfect)"
+                    if (isDirectUsb) {
+                        getString(R.string.format_hz, snapshot.inputSampleRate)
+                    } else {
+                        val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
+                        "$inStr ➔ Android Mixer"
+                    }
                 } else "—"
             }
         }

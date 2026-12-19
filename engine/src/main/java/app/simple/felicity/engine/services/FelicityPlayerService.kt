@@ -1843,12 +1843,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 dspInputFormat.encoding.takeIf { it != Format.NO_VALUE } ?: C.ENCODING_PCM_16BIT
         )
 
-        // The hardware HAL mixer rate is what AudioFlinger actually runs at, which may differ
-        // from the source or DSP rate. Reading it directly from AudioManager avoids the guess
-        // work of picking from a device's supported-rates list.
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        val halNativeSampleRate = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
-
         // Hardware output device info
         val deviceName = outputDevice?.productName?.toString() ?: "Unknown"
         val deviceBitDepthOut = getDeviceBitDepth(outputDevice, deviceBitDepthIn)
@@ -1861,8 +1855,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val isDirectUsbPath = UsbDacManager.isActive
         val deviceSampleRate = if (isDirectUsbPath) {
             UsbDacDriver.getInstance(this).getNegotiatedSampleRate().takeIf { it > 0 } ?: outputSampleRate
-        } else if (halNativeSampleRate > 0) {
-            halNativeSampleRate
         } else {
             getDeviceSampleRate(outputDevice, outputSampleRate)
         }
@@ -1872,7 +1864,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // HW resampling: the AudioTrack/HAL resamples because its native rate ≠ what we write.
         val usbAdaptiveResampling = isDirectUsbPath && outputSampleRate != deviceSampleRate
         val swResampling = (inputSampleRate > 0 && inputSampleRate != outputSampleRate) || usbAdaptiveResampling
-        val hwResampling = !isDirectUsbPath && outputSampleRate > 0 && outputSampleRate != deviceSampleRate
+        val hwResampling = !isDirectUsbPath && deviceSampleRate > 0 && outputSampleRate > 0 && outputSampleRate != deviceSampleRate
         val resamplerType = when {
             swResampling && hwResampling -> "SW + HW"
             swResampling -> "Software (Native)"
@@ -2117,12 +2109,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * @return The best-matching hardware sample rate in Hz.
      */
     private fun getDeviceSampleRate(device: AudioDeviceInfo?, sourceSampleRate: Int): Int {
-        device ?: return sourceSampleRate
+        device ?: return 0
         val rates = device.sampleRates
-        if (rates.isEmpty()) return sourceSampleRate
+        if (rates.isEmpty()) return 0
         return rates.filter { it <= sourceSampleRate }.maxOrNull()
             ?: rates.minOrNull()
-            ?: sourceSampleRate
+            ?: 0
     }
 
     private fun startPeriodicStateSaving() {
