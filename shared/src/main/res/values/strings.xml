@@ -554,15 +554,7 @@
     <string name="current_queue">Queue %1$d</string>
     <string name="rename">Rename</string>
     <string name="clear_queue">Clear</string>
-    <string name="usb_output_mode">USB Output Mode</string>
-    <string name="usb_output_mode_summary">Select the output mode for the USB DAC.</string>
-    <string name="android_bit_perfect">Android Bit-Perfect</string>
-    <string name="android_bit_perfect_summary">Uses Android 14+ native bit-perfect USB output.</string>
-    <string name="custom_driver">Native Driver</string>
-    <string name="custom_driver_summary">Uses Felicity\'s custom userspace USB DAC driver.</string>
-    <string name="standard">Standard</string>
-    <string name="standard_summary">Use normal output sinks for the USB output.</string>
-    <string name="auto_summary">Uses Custom Driver if claimed, otherwise Android Bit-Perfect, then falls back to Standard.</string>
+    <string name="usb_dac_control_summary">Use app\'s internal DAC driver to create a direct audio output via DAC.</string>
     <string name="stack_media_controls">Stack Media Controls</string>
     <string name="stack_media_controls_summary">Stack media controls with waveform to create more vertical space.</string>
     <string name="show_forward_rewind_buttons">Show Forward/Rewind Buttons</string>

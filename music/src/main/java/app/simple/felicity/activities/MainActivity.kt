@@ -650,9 +650,12 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
             TrialPreferences.HAS_LICENSE_KEY -> {
 
             }
-            AudioPreferences.USB_OUTPUT_MODE -> {
-                // Re-check for DAC and re-initialize audio output path
-                UsbDacDriver.getInstance(this).checkForExistingDac()
+            AudioPreferences.IS_USB_DAC -> {
+                // If the user toggled the USB DAC preference, we need to re-check for a DAC
+                // and re-initialize the audio output path accordingly.
+                if (AudioPreferences.isUsbDacEnabled()) {
+                    UsbDacDriver.getInstance(this).checkForExistingDac()
+                }
             }
             UserInterfacePreferences.MINIPLAYER_WIDTH -> {
                 applyMiniPlayerResponsiveLayout(UserInterfacePreferences.getMiniplayerWidth())
@@ -734,9 +737,11 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
         // One-shot pulse to discover a USB DAC that was already plugged in before the
         // app launched. The broadcast receiver only catches hotplug events while the
         // process is alive, so we manually scan the USB device list on first resume.
-        if (!dacPulseDone) {
-            dacPulseDone = true
-            UsbDacDriver.getInstance(this).checkForExistingDac()
+        if (AudioPreferences.isUsbDacEnabled()) {
+            if (!dacPulseDone) {
+                dacPulseDone = true
+                UsbDacDriver.getInstance(this).checkForExistingDac()
+            }
         }
     }
 

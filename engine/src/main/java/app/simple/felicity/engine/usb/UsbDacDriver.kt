@@ -79,6 +79,13 @@ class UsbDacDriver private constructor(private val context: Context) {
             return
         }
 
+        if (AudioPreferences.isUsbDacEnabled()) {
+            Log.d(TAG, "USB DAC support is enabled in preferences")
+        } else {
+            Log.d(TAG, "USB DAC support is disabled in preferences — skipping attach()")
+            return
+        }
+
         val filter = IntentFilter(ACTION_USB_PERMISSION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -173,6 +180,11 @@ class UsbDacDriver private constructor(private val context: Context) {
      * show the system dialog and wait for [permissionReceiver] to fire.
      */
     fun onDeviceAttached(device: UsbDevice) {
+        if (AudioPreferences.isUsbDacEnabled().not()) {
+            Log.d(TAG, "USB DAC support is disabled in preferences — ignoring device ${device.deviceName}")
+            return
+        }
+
         if (activeDevice?.deviceId == device.deviceId) {
             Log.d(TAG, "USB DAC ${device.deviceName} is already active, ignoring attachment")
             return

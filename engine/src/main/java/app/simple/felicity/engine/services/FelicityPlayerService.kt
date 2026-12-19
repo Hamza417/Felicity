@@ -266,7 +266,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
         volumeObserver = VolumeObserver(context = applicationContext, ownerTag = TAG) {
-            if (UsbDacManager.isActive) {
+            if (AudioPreferences.isUsbDacEnabled()) {
                 UsbDacDriver.getInstance(applicationContext).syncSystemVolumeToDac()
             }
         }

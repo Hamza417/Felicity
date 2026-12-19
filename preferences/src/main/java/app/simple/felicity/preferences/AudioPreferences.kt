@@ -13,7 +13,7 @@ object AudioPreferences {
     const val CROSSFADE_ENABLED = "crossfade_enabled"
     const val CROSSFADE_MANUAL_SKIP = "crossfade_manual_skip"
     const val IS_STEREO_DOWNMIX_FORCED = "is_stereo_downmix_forced"
-    const val USB_OUTPUT_MODE = "usb_output_mode"
+    const val IS_USB_DAC = "is_usb_dac1"
 
     /**
      * The key used to store the user's chosen audio output sink.
@@ -184,15 +184,14 @@ object AudioPreferences {
                 || isOboeEnabled()
     }
 
-    fun setUSBOutputMode(mode: String) {
-        SharedPreferences.getSharedPreferences().edit { putString(USB_OUTPUT_MODE, mode) }
+    /**
+     * Should use USB DAC for audio output.
+     */
+    fun setUsbDac(enabled: Boolean) {
+        SharedPreferences.getSharedPreferences().edit { putBoolean(IS_USB_DAC, enabled) }
     }
 
-    fun getUsbOutputMode(): String {
-        return SharedPreferences.getSharedPreferences().getString(USB_OUTPUT_MODE, "AUTO") ?: "AUTO"
-    }
-
-    fun isNativeDriverEnabled(): Boolean {
-        return getUsbOutputMode() == "NATIVE"
+    fun isUsbDacEnabled(): Boolean {
+        return SharedPreferences.getSharedPreferences().getBoolean(IS_USB_DAC, false)
     }
 }
