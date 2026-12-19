@@ -20,6 +20,7 @@ import app.simple.felicity.engine.managers.MediaPlaybackManager.pendingSeekPosit
 import app.simple.felicity.preferences.PlayerPreferences
 import app.simple.felicity.preferences.ShufflePreferences
 import app.simple.felicity.repository.constants.MediaConstants
+import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.listeners.MediaStateListener
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.shuffle.Shuffle.smartShuffle
@@ -87,6 +88,18 @@ object MediaPlaybackManager {
 
     // Single app-scoped Main dispatcher scope to avoid leaking ad-hoc scopes
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    
+    init {
+        scope.launch {
+            AudioDatabase.deletedAudioFlow.collect { deletedIds ->
+                for (i in songs.indices.reversed()) {
+                    if (deletedIds.contains(songs[i].id)) {
+                        removeQueueItemSilently(i)
+                    }
+                }
+            }
+        }
+    }
 
     private var mediaController: MediaController? = null
 
