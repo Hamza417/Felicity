@@ -141,6 +141,10 @@ class UsbDacDriver private constructor(private val context: Context) {
         for ((_, device) in devices) {
             if (isAudioDevice(device)) {
                 foundAudioDevice = true
+                if (activeDevice?.deviceId == device.deviceId) {
+                    Log.i(TAG, "DAC pulse: USB audio device ${device.deviceName} is already open and active — skipping re-init")
+                    break
+                }
                 Log.i(TAG, "DAC pulse: found pre-connected audio device — " +
                         "VID=0x${device.vendorId.toString(16).uppercase()} " +
                         "PID=0x${device.productId.toString(16).uppercase()} " +
@@ -178,6 +182,11 @@ class UsbDacDriver private constructor(private val context: Context) {
     fun onDeviceAttached(device: UsbDevice) {
         if (AudioPreferences.isUsbDacEnabled().not()) {
             Log.d(TAG, "USB DAC support is disabled in preferences — ignoring device ${device.deviceName}")
+            return
+        }
+
+        if (activeDevice?.deviceId == device.deviceId) {
+            Log.d(TAG, "USB DAC ${device.deviceName} is already active, ignoring attachment")
             return
         }
 
