@@ -1,7 +1,11 @@
 #include "usb_iso_stream.h"
 #include "felicity_usb_dac.h"
+#include "uac_negotiator.h"
 
 #include <cstring>
+#include <algorithm>
+#include <cmath>
+#include <sys/system_properties.h>
 #include <cstdlib>
 #include <climits>
 #include <cerrno>
@@ -17,6 +21,11 @@
 static void LIBUSB_CALL iso_transfer_callback(struct libusb_transfer *transfer) {
     UsbIsoStream *stream = static_cast<UsbIsoStream *>(transfer->user_data);
     stream->onTransferComplete(transfer);
+}
+
+static void LIBUSB_CALL feedback_transfer_callback(struct libusb_transfer *transfer) {
+    UsbIsoStream *stream = static_cast<UsbIsoStream *>(transfer->user_data);
+    stream->onFeedbackComplete(transfer);
 }
 
 // ------------------------------------------------------------------ //
@@ -43,39 +52,69 @@ UsbIsoStream::~UsbIsoStream() {
  * The float values are expected to be in the [-1.0, 1.0] range; anything outside
  * is clamped to avoid wrapping artifacts.
  */
+static inline uint32_t xorshift32(uint32_t &s) {
+    s ^= s << 13;
+    s ^= s >> 17;
+    s ^= s << 5;
+    return s;
+}
+
 void UsbIsoStream::convertAndPack(const float *src, uint8_t *dst, int frames) const {
     const int samples = frames * channels_;
+    static thread_local uint32_t rng = 0x9E3779B9u;
+
+    // Subslot 4 carrying fewer than 32 significant bits: the sample is MSB-aligned inside
+    // the slot (USB Audio Data Formats 2.0 §2.2.2) with the unused low bits zeroed.
+    const bool partialSlot4 = subslotSize_ == 4 && bitResolution_ > 0 && bitResolution_ < 32;
+    const int slotBits = partialSlot4 ? bitResolution_ : 32;
+    const double slotScale = static_cast<double>((1LL << (slotBits - 1)) - 1);
+    const int slotShift = 32 - slotBits;
 
     for (int i = 0; i < samples; i++) {
         const float f = (src[i] < -1.f) ? -1.f : (src[i] > 1.f) ? 1.f
                                                                 : src[i];
 
         if (subslotSize_ == 2) {
-            // 16-bit PCM: scale to [-32768, 32767]
-            const int16_t s16 = static_cast<int16_t>(f * 32767.f);
+            // 16-bit PCM. Plain truncation correlates the error with the signal, which sounds
+            // gritty; TPDF dither (±1 LSB) plus rounding turns it into a benign noise floor.
+            const float dither = (static_cast<int32_t>(xorshift32(rng) >> 8) -
+                                  static_cast<int32_t>(xorshift32(rng) >> 8)) *
+                                 (1.0f / 16777216.0f);
+            const float scaled = f * 32767.f + dither;
+            const int16_t s16 = static_cast<int16_t>(
+                    std::max(-32768.f, std::min(32767.f, std::nearbyintf(scaled))));
             dst[0] = static_cast<uint8_t>(s16 & 0xFF);
             dst[1] = static_cast<uint8_t>((s16 >> 8) & 0xFF);
             dst += 2;
         } else if (subslotSize_ == 3) {
             // 24-bit PCM packed into 3 bytes (the most common high-res DAC format)
-            const int32_t s24 = static_cast<int32_t>(f * 8388607.f); // 2^23 - 1
+            const int32_t s24 = static_cast<int32_t>(std::nearbyintf(f * 8388607.f)); // 2^23 - 1
             dst[0] = static_cast<uint8_t>(s24 & 0xFF);
             dst[1] = static_cast<uint8_t>((s24 >> 8) & 0xFF);
             dst[2] = static_cast<uint8_t>((s24 >> 16) & 0xFF);
             dst += 3;
-        } else {
-            // 32-bit PCM (subslotSize == 4). We use double-precision here on purpose:
-            // 2147483647 is not exactly representable as a 32-bit float — it rounds up
-            // to 2^31 = 2147483648.0f. Multiplying a near-peak float by that and then
-            // casting to int32_t overflows, which is undefined behavior and produces
-            // garbage (often INT32_MIN) on some platforms — heard as sharp crackle/clipping
-            // at loud volumes. Using double keeps the full integer range without UB.
-            const int32_t s32 = static_cast<int32_t>((double) f * 2147483647.0);
+        } else if (subslotSize_ == 4) {
+            int32_t s32;
+            if (partialSlot4) {
+                // Round to bitResolution_ bits, then place it MSB-aligned (spec).
+                const int32_t sN = static_cast<int32_t>(std::nearbyint((double) f * slotScale));
+                s32 = static_cast<int32_t>(static_cast<uint32_t>(sN) << slotShift);
+            } else {
+                // Full-range 32-bit PCM. Double precision on purpose: 2147483647 is not
+                // exactly representable as a float (it rounds up to 2^31), and casting a
+                // near-peak product to int32_t would overflow, which is undefined behavior
+                // and shows up as sharp crackle at loud volumes.
+                s32 = static_cast<int32_t>((double) f * 2147483647.0);
+            }
             dst[0] = static_cast<uint8_t>(s32 & 0xFF);
             dst[1] = static_cast<uint8_t>((s32 >> 8) & 0xFF);
             dst[2] = static_cast<uint8_t>((s32 >> 16) & 0xFF);
             dst[3] = static_cast<uint8_t>((s32 >> 24) & 0xFF);
             dst += 4;
+        } else {
+            // Unsupported subslot size (negotiation rejects these); emit nothing rather
+            // than mispacking the stream.
+            return;
         }
     }
 }
@@ -85,96 +124,96 @@ void UsbIsoStream::convertAndPack(const float *src, uint8_t *dst, int frames) co
 // ------------------------------------------------------------------ //
 
 /**
- * Computes how many audio frames the current microframe should carry so the
- * long-term data rate matches the negotiated sample rate exactly.
- *
- * USB high-speed runs at 8000 microframes per second.  For sample rates that are
- * integer multiples of 8000 (e.g. 48000, 96000) every microframe gets the same
- * number of frames.  For rates like 44100 Hz the ratio is fractional (5.5125);
- * we use a Bresenham-style accumulator so that the average over many microframes
- * is exactly 44100/8000, preventing the ring buffer from draining faster than the
- * DAC actually consumes audio.
- *
- * @return Number of frames to pack into this microframe's packet.
- */
-int UsbIsoStream::framesForCurrentUframe() {
-    const int baseFrames = sampleRate_ / 8000;
-    const uint32_t remainder = static_cast<uint32_t>(sampleRate_ % 8000);
-
-    if (remainder == 0) {
-        // Exact integer ratio (e.g. 48000/8000 = 6) — no fractional tracking needed.
-        return baseFrames;
-    }
-
-    uframeFraction_ += remainder;
-    if (uframeFraction_ >= 8000u) {
-        uframeFraction_ -= 8000u;
-        return baseFrames + 1; // emit an extra frame this microframe
-    }
-    return baseFrames;
-}
-
-/**
  * Fills [transfer]'s buffer by reading from the ring buffer and converting each
  * packet worth of frames to packed PCM.  The number of frames packed into each
- * microframe is determined by [framesForCurrentUframe] so it matches the DAC's
+ * packet is determined by [framesForCurrentPacket] so it matches the DAC's
  * audio clock rather than the endpoint's maximum bandwidth — this is what
  * prevents the chronic underruns that would otherwise happen when maxPacketSize
  * is dozens of times larger than the sample-rate-dictated packet size.
  *
  * Any packet that cannot be satisfied from live ring-buffer data is zero-filled
- * (silence) — this is the underrun guard.
+ * (silence) — this is the underrun guard. When muted (see [UsbIsoStream::setMuted]),
+ * every packet is zero-filled unconditionally and the ring buffer is not touched at all.
  */
 void UsbIsoStream::fillTransferBuffer(libusb_transfer *transfer) {
     const int bytesPerFrame = subslotSize_ * channels_;
     uint8_t *bufferPtr = transfer->buffer;
+    const bool muted = muted_.load(std::memory_order_acquire);
 
     for (int p = 0; p < transfer->num_iso_packets; p++) {
         libusb_iso_packet_descriptor &pkt = transfer->iso_packet_desc[p];
 
         // Determine how many audio frames belong in this packet based on the
-        // negotiated sample rate and the physical bus speed (Full vs High).
-        const int framesInPkt = framesForCurrentPacket();
+        // negotiated sample rate and the physical bus speed (Full vs High). This runs
+        // unconditionally, muted or not, so framesForCurrentPacket()'s internal pacing
+        // accumulators (packetFraction_, feedbackPhase_) keep advancing in lockstep with
+        // real time and do not drift out of sync while muted.
+        const int framesInPkt = std::min(framesForCurrentPacket(),
+                                         static_cast<int>(maxPacketSize_) / bytesPerFrame);
         const int packetBytes = framesInPkt * bytesPerFrame;
 
-        // Guard against exceeding the endpoint's hardware limit.
-        if (packetBytes > static_cast<int>(maxPacketSize_)) {
-            LOGW("Calculated packet size %d exceeds maxPacketSize %d — clamping",
-                 packetBytes, maxPacketSize_);
-            pkt.length = maxPacketSize_;
-        } else {
-            pkt.length = static_cast<unsigned int>(packetBytes);
-        }
+        pkt.length = static_cast<unsigned int>(packetBytes);
 
         if (framesInPkt > 0 && packetBytes > 0) {
-            // Increased stack buffer. At Full Speed (1ms), 96kHz stereo requires 192 samples.
-            // 2048 provides massive headroom for 8-channel or exotic sample rates.
-            const int MAX_SAMPLES = 2048;
-            float scratch[MAX_SAMPLES]{};
+            if (muted) {
+                // Explicit silence path (see setMuted): skips the ring buffer entirely
+                // rather than letting it drain to empty, so totalRead_ — and the playback
+                // position derived from it — holds steady instead of moving, and a long
+                // pause does not spam the underrun counter/log below with packets that
+                // were silenced on purpose.
+                memset(bufferPtr, 0, static_cast<size_t>(packetBytes));
+            } else {
+                // Increased stack buffer. At Full Speed (1ms), 96kHz stereo requires 192 samples.
+                // 2048 provides massive headroom for 8-channel or exotic sample rates.
+                const int MAX_SAMPLES = 2048;
+                float scratch[MAX_SAMPLES];
 
-            int samplesNeeded = framesInPkt * channels_;
+                int samplesNeeded = framesInPkt * channels_;
 
-            // Hardware clamp to prevent stack corruption
-            if (samplesNeeded > MAX_SAMPLES) {
-                LOGE("CRITICAL: samplesNeeded (%d) exceeds scratch buffer (%d). Truncating.",
-                     samplesNeeded, MAX_SAMPLES);
-                samplesNeeded = MAX_SAMPLES;
+                // Hardware clamp to prevent stack corruption
+                if (samplesNeeded > MAX_SAMPLES) {
+                    LOGE("CRITICAL: samplesNeeded (%d) exceeds scratch buffer (%d). Truncating.",
+                         samplesNeeded, MAX_SAMPLES);
+                    samplesNeeded = MAX_SAMPLES;
+                }
+
+                // read() zero-pads anything it cannot fill, so scratch is fully initialised.
+                const uint32_t got = ringBuffer_.read(scratch, static_cast<uint32_t>(samplesNeeded));
+                if (got < static_cast<uint32_t>(samplesNeeded)) {
+                    const uint32_t n = underrunPackets_.fetch_add(1, std::memory_order_relaxed) + 1;
+                    if ((n & 0xFFu) == 1u) {
+                        LOGW("USB underrun: %u packets padded with silence so far (ring has %u samples)",
+                             n, ringBuffer_.available());
+                    }
+                }
+
+                // Convert float → packed PCM
+                convertAndPack(scratch, bufferPtr, samplesNeeded / channels_);
             }
-
-            const uint32_t got = ringBuffer_.read(scratch, static_cast<uint32_t>(samplesNeeded));
-            (void) got; // silence is already padded by UsbRingBuffer::read when got < samplesNeeded
-
-            // Convert float → packed PCM
-            convertAndPack(scratch, bufferPtr, samplesNeeded / channels_);
         }
 
         bufferPtr += pkt.length;
     }
+
+    // The URB's total length must equal the sum of its packet lengths.
+    transfer->length = static_cast<int>(bufferPtr - transfer->buffer);
 }
 
 int UsbIsoStream::framesForCurrentPacket() {
+    // The DAC's own clock is the reference: when it reports a rate over the feedback
+    // endpoint, size packets from that so we neither starve nor overrun its buffer.
+    if (useFeedback_) {
+        const uint32_t fb = feedbackQ16_.load(std::memory_order_relaxed);
+        if (fb != 0) {
+            const uint64_t acc = static_cast<uint64_t>(feedbackPhase_ & 0xFFFFu) +
+                                 (static_cast<uint64_t>(fb) << packetShift_);
+            feedbackPhase_ = static_cast<uint32_t>(acc & 0xFFFFu);
+            return static_cast<int>(acc >> 16);
+        }
+    }
+
     // packetsPerSecond_ must be cached in start()
-    // 1000 for LIBUSB_SPEED_FULL, 8000 for LIBUSB_SPEED_HIGH
+    // 1000 for LIBUSB_SPEED_FULL, 8000 (shifted by bInterval) for LIBUSB_SPEED_HIGH
 
     const int baseFrames = sampleRate_ / packetsPerSecond_;
     const int remainder = sampleRate_ % packetsPerSecond_;
@@ -200,10 +239,10 @@ int UsbIsoStream::framesForCurrentPacket() {
 bool UsbIsoStream::allocateTransfers(libusb_device_handle *handle,
                                      uint8_t endpointAddr,
                                      uint16_t maxPacketSize) {
-    const int bufferSize = PACKETS_PER_URB * maxPacketSize;
+    const int bufferSize = packetsPerUrb_ * maxPacketSize;
 
-    for (int i = 0; i < NUM_TRANSFERS; i++) {
-        libusb_transfer *t = libusb_alloc_transfer(PACKETS_PER_URB);
+    for (int i = 0; i < numTransfers_; i++) {
+        libusb_transfer *t = libusb_alloc_transfer(packetsPerUrb_);
         if (!t) {
             LOGE("libusb_alloc_transfer failed for URB %d", i);
             return false;
@@ -223,7 +262,7 @@ bool UsbIsoStream::allocateTransfers(libusb_device_handle *handle,
                 endpointAddr,
                 buf,
                 bufferSize,
-                PACKETS_PER_URB,
+                packetsPerUrb_,
                 iso_transfer_callback,
                 this, // user_data → routed to onTransferComplete
                 0     // no timeout — isochronous transfers don't use one
@@ -236,11 +275,49 @@ bool UsbIsoStream::allocateTransfers(libusb_device_handle *handle,
 }
 
 void UsbIsoStream::freeTransfers() {
-    for (int i = 0; i < NUM_TRANSFERS; i++) {
+    for (int i = 0; i < MAX_TRANSFERS; i++) {
         if (transfers_[i]) {
             free(transfers_[i]->buffer);
             libusb_free_transfer(transfers_[i]);
             transfers_[i] = nullptr;
+        }
+    }
+    freeFeedbackTransfers();
+}
+
+bool UsbIsoStream::allocateFeedbackTransfers(libusb_device_handle *handle,
+                                             uint8_t endpointAddr,
+                                             uint16_t maxPacketSize) {
+    const int bufferSize = PACKETS_PER_FEEDBACK_URB * maxPacketSize;
+
+    for (int i = 0; i < NUM_FEEDBACK_TRANSFERS; i++) {
+        libusb_transfer *t = libusb_alloc_transfer(PACKETS_PER_FEEDBACK_URB);
+        if (!t) {
+            LOGE("libusb_alloc_transfer failed for feedback URB %d", i);
+            return false;
+        }
+
+        auto *buf = static_cast<uint8_t *>(calloc(1, bufferSize));
+        if (!buf) {
+            libusb_free_transfer(t);
+            LOGE("Failed to allocate buffer for feedback URB %d", i);
+            return false;
+        }
+
+        libusb_fill_iso_transfer(t, handle, endpointAddr, buf, bufferSize,
+                                 PACKETS_PER_FEEDBACK_URB, feedback_transfer_callback, this, 0);
+        libusb_set_iso_packet_lengths(t, maxPacketSize);
+        feedbackTransfers_[i] = t;
+    }
+    return true;
+}
+
+void UsbIsoStream::freeFeedbackTransfers() {
+    for (int i = 0; i < NUM_FEEDBACK_TRANSFERS; i++) {
+        if (feedbackTransfers_[i]) {
+            free(feedbackTransfers_[i]->buffer);
+            libusb_free_transfer(feedbackTransfers_[i]);
+            feedbackTransfers_[i] = nullptr;
         }
     }
 }
@@ -248,6 +325,12 @@ void UsbIsoStream::freeTransfers() {
 // ------------------------------------------------------------------ //
 //  Callback — called by libusb on the event thread
 // ------------------------------------------------------------------ //
+
+void UsbIsoStream::markDeviceLost() {
+    if (!deviceLost_.exchange(true, std::memory_order_acq_rel)) {
+        LOGE("USB DAC disconnected — stopping URB resubmission");
+    }
+}
 
 void UsbIsoStream::onTransferComplete(libusb_transfer *transfer) {
     // Cancellation means we are shutting down. Just count it down.
@@ -271,10 +354,45 @@ void UsbIsoStream::onTransferComplete(libusb_transfer *transfer) {
         return;
     }
 
+    // An unplugged (or reset) DAC fails every URB with NO_DEVICE; resubmitting only floods
+    // the log. Retire the URB and report the loss once.
+    if (transfer->status == LIBUSB_TRANSFER_NO_DEVICE) {
+        markDeviceLost();
+        pendingCount_.fetch_sub(1, std::memory_order_release);
+        return;
+    }
+
     // Log non-success statuses but keep going — a one-off error is far less
     // harmful than stopping the entire USB stream over it.
     if (transfer->status != LIBUSB_TRANSFER_COMPLETED) {
         LOGW("ISO transfer status %d — continuing", transfer->status);
+    }
+
+    struct timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const int64_t nowNs = static_cast<int64_t>(now.tv_sec) * 1000000000LL + now.tv_nsec;
+    if (statLastCompletionNs_ != 0) {
+        statMaxGapNs_ = std::max(statMaxGapNs_, nowNs - statLastCompletionNs_);
+    }
+    statLastCompletionNs_ = nowNs;
+    statCompletions_++;
+    for (int p = 0; p < transfer->num_iso_packets; p++) {
+        const libusb_iso_packet_descriptor &pkt = transfer->iso_packet_desc[p];
+        if (pkt.status != LIBUSB_TRANSFER_COMPLETED) {
+            if (statPacketErrors_++ == 0) statFirstPacketError_ = pkt.status;
+        }
+    }
+    if (statWindowStartNs_ == 0) statWindowStartNs_ = nowNs;
+    if (nowNs - statWindowStartNs_ >= 2000000000LL) {
+        LOGI("ISO stats: %u URBs in %.2fs, max completion gap %.2f ms, packet errors %u (first status %d), underruns %u",
+             statCompletions_, (nowNs - statWindowStartNs_) / 1e9, statMaxGapNs_ / 1e6,
+             statPacketErrors_, statFirstPacketError_,
+             underrunPackets_.load(std::memory_order_relaxed));
+        statWindowStartNs_ = nowNs;
+        statMaxGapNs_ = 0;
+        statCompletions_ = 0;
+        statPacketErrors_ = 0;
+        statFirstPacketError_ = 0;
     }
 
     // Refill the transfer buffer with fresh PCM (or silence on underrun).
@@ -283,9 +401,76 @@ void UsbIsoStream::onTransferComplete(libusb_transfer *transfer) {
     // Resubmit immediately so the pipeline is always full.
     const int ret = libusb_submit_transfer(transfer);
     if (ret != LIBUSB_SUCCESS) {
-        LOGE("libusb_submit_transfer failed after callback: %s — stream may stall",
-             libusb_strerror((libusb_error) ret));
+        if (ret == LIBUSB_ERROR_NO_DEVICE) {
+            markDeviceLost();
+        } else {
+            LOGE("libusb_submit_transfer failed after callback: %s — stream may stall",
+                 libusb_strerror((libusb_error) ret));
+        }
         pendingCount_.fetch_sub(1, std::memory_order_release);
+    }
+}
+
+// ------------------------------------------------------------------ //
+//  Feedback callback — called by libusb on the event thread
+// ------------------------------------------------------------------ //
+
+void UsbIsoStream::onFeedbackComplete(libusb_transfer *transfer) {
+    if (transfer->status == LIBUSB_TRANSFER_CANCELLED ||
+        !running_.load(std::memory_order_acquire)) {
+        feedbackPending_.fetch_sub(1, std::memory_order_release);
+        return;
+    }
+
+    if (transfer->status == LIBUSB_TRANSFER_NO_DEVICE) {
+        markDeviceLost();
+        feedbackPending_.fetch_sub(1, std::memory_order_release);
+        return;
+    }
+
+    for (int p = 0; p < transfer->num_iso_packets; p++) {
+        const libusb_iso_packet_descriptor &pkt = transfer->iso_packet_desc[p];
+        if (pkt.status != LIBUSB_TRANSFER_COMPLETED)
+            continue;
+
+        const uint8_t *d = libusb_get_iso_packet_buffer_simple(transfer, p);
+        uint32_t q16;
+        if (pkt.actual_length == 3) {
+            // Full-speed report: 10.14 fixed point samples per frame → widen to 16.16.
+            q16 = (static_cast<uint32_t>(d[0]) | (static_cast<uint32_t>(d[1]) << 8) |
+                   (static_cast<uint32_t>(d[2]) << 16)) << 2;
+        } else if (pkt.actual_length == 4) {
+            // High-speed report: 16.16 fixed point samples per microframe.
+            q16 = static_cast<uint32_t>(d[0]) | (static_cast<uint32_t>(d[1]) << 8) |
+                  (static_cast<uint32_t>(d[2]) << 16) | (static_cast<uint32_t>(d[3]) << 24);
+        } else {
+            continue;
+        }
+
+        // Ignore garbage: a real DAC clock is within a percent or two of nominal.
+        const uint32_t tolerance = nominalQ16_ / 50u;
+        if (q16 < nominalQ16_ - tolerance || q16 > nominalQ16_ + tolerance)
+            continue;
+
+        if (feedbackQ16_.exchange(q16, std::memory_order_relaxed) == 0) {
+            LOGI("Feedback locked: %.4f samples/unit (nominal %.4f)",
+                 q16 / 65536.0, nominalQ16_ / 65536.0);
+        }
+    }
+
+    if (deviceLost_.load(std::memory_order_acquire)) {
+        feedbackPending_.fetch_sub(1, std::memory_order_release);
+        return;
+    }
+
+    const int ret = libusb_submit_transfer(transfer);
+    if (ret != LIBUSB_SUCCESS) {
+        if (ret == LIBUSB_ERROR_NO_DEVICE) {
+            markDeviceLost();
+        } else {
+            LOGE("Feedback resubmit failed: %s", libusb_strerror((libusb_error) ret));
+        }
+        feedbackPending_.fetch_sub(1, std::memory_order_release);
     }
 }
 
@@ -329,9 +514,22 @@ void UsbIsoStream::eventThreadLoop() {
 //  Public API
 // ------------------------------------------------------------------ //
 
+/**
+ * Decides whether the bus runs at Full Speed (1000 packets/s) or High Speed (8000).
+ * Android's libusb often reports LIBUSB_SPEED_UNKNOWN for FD-wrapped devices; blindly
+ * assuming High Speed then makes a Full Speed DAC receive packets 8x too small, which
+ * sounds like a buzzing, signal-starved radio.
+ */
+bool UsbIsoStream::resolveFullSpeed(const UacAltSetting &alt, int deviceSpeed,
+                                    int uacVersion, uint16_t bcdUSB) {
+    return uac_resolve_full_speed(alt, deviceSpeed, uacVersion, bcdUSB, subslotSize_, channels_,
+                                  sampleRate_);
+}
+
 bool
 UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const UacAltSetting &alt,
-                    int subslotSize, int bitResolution, int sampleRate, int deviceSpeed) {
+                    int subslotSize, int bitResolution, int sampleRate, int deviceSpeed,
+                    int uacVersion, uint16_t bcdUSB) {
     if (alt.endpointAddress == 0 || alt.wMaxPacketSize == 0) {
         LOGE("Cannot start ISO stream — alt-setting has no valid endpoint");
         return false;
@@ -348,23 +546,64 @@ UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const Uac
     channels_ = (alt.bNrChannels > 0) ? alt.bNrChannels : 2;
     sampleRate_ = sampleRate;
 
-    // Reset the accumulator
+    // Reset the accumulators
     packetFraction_ = 0;
+    feedbackPhase_ = 0;
+    feedbackQ16_.store(0, std::memory_order_relaxed);
+    muted_.store(false, std::memory_order_relaxed);
 
     // Cache the packet rate based on physical bus speed
     // Full Speed = 1000 frames/sec | High Speed = 8000 microframes/sec
-    packetsPerSecond_ = (deviceSpeed == LIBUSB_SPEED_FULL) ? 1000 : 8000;
+    const bool fullSpeed = resolveFullSpeed(alt, deviceSpeed, uacVersion, bcdUSB);
+    const int unitsPerSecond = fullSpeed ? 1000 : 8000;
+
+    packetsPerSecond_ = uac_packets_per_second(alt, fullSpeed);
+    // On high speed a packet covers 2^(bInterval-1) microframes; full speed is always 1 frame.
+    packetShift_ = (fullSpeed || alt.bInterval < 1)
+                   ? 0 : std::min<int>(alt.bInterval - 1, 7);
+
+    nominalQ16_ = static_cast<uint32_t>(
+            ((static_cast<uint64_t>(sampleRate_) << 16) + unitsPerSecond / 2) / unitsPerSecond);
+    useFeedback_ = alt.feedbackEndpointAddress != 0 && alt.feedbackMaxPacketSize >= 3;
 
     const int baseFramesPerPacket = sampleRate_ / packetsPerSecond_;
 
+    // Cover PIPELINE_TARGET_MS of audio with in-flight URBs, whatever the bus speed.
+    packetsPerUrb_ = PACKETS_PER_URB;
+    statWindowStartNs_ = 0;
+    statLastCompletionNs_ = 0;
+    statMaxGapNs_ = 0;
+    statCompletions_ = 0;
+    statPacketErrors_ = 0;
+    statFirstPacketError_ = 0;
+
+    const int packetsNeeded = (PIPELINE_TARGET_MS * packetsPerSecond_ + 999) / 1000;
+    numTransfers_ = std::min(std::max((packetsNeeded + packetsPerUrb_ - 1) / packetsPerUrb_, 4),
+                             static_cast<int>(MAX_TRANSFERS));
+    underrunPackets_.store(0, std::memory_order_relaxed);
+
+    LOGI("Sample packing: subslot=%d bits=%d → %s", subslotSize_, bitResolution_,
+         subslotSize_ == 4
+         ? (bitResolution_ >= 32 || bitResolution_ <= 0 ? "S32_LE full range"
+                                                        : "MSB-aligned, low bits zeroed")
+         : subslotSize_ == 3 ? "S24_3LE" : "S16_LE");
+
     LOGI("Starting ISO stream: ep=0x%02X maxPkt=%d subslot=%d bits=%d ch=%d rate=%dHz "
-         "baseFramesPerPacket=%d (via %d pkts/sec)",
+         "baseFramesPerPacket=%d (via %d pkts/sec) feedback=%s urbs=%d",
          alt.endpointAddress, maxPacketSize_, subslotSize_, bitResolution_, channels_,
-         sampleRate_, baseFramesPerPacket, packetsPerSecond_);
+         sampleRate_, baseFramesPerPacket, packetsPerSecond_,
+         useFeedback_ ? "explicit" : "none", numTransfers_);
 
     if (!allocateTransfers(handle, alt.endpointAddress, maxPacketSize_)) {
         freeTransfers();
         return false;
+    }
+
+    if (useFeedback_ &&
+        !allocateFeedbackTransfers(handle, alt.feedbackEndpointAddress, alt.feedbackMaxPacketSize)) {
+        LOGW("Could not allocate feedback URBs — falling back to the nominal rate");
+        freeFeedbackTransfers();
+        useFeedback_ = false;
     }
 
     // Pre-fill the ring buffer with enough silence to cover the entire USB
@@ -387,14 +626,39 @@ UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const Uac
     // Submit all URBs before starting the event thread to ensure the DAC has a
     // full pipeline immediately on open, avoiding an initial starvation burst.
     pendingCount_.store(0, std::memory_order_relaxed);
-    for (int i = 0; i < NUM_TRANSFERS; i++) {
+    deviceLost_.store(false, std::memory_order_relaxed);
+    for (int i = 0; i < numTransfers_; i++) {
         fillTransferBuffer(transfers_[i]);
         int ret = libusb_submit_transfer(transfers_[i]);
         if (ret != LIBUSB_SUCCESS) {
             LOGE("Failed to submit initial URB %d: %s", i, libusb_strerror((libusb_error) ret));
-            // Don't abort — the event thread will retry on the next cycle.
+            if (ret == LIBUSB_ERROR_NO_DEVICE) {
+                markDeviceLost();
+                break; // every remaining submit would fail the same way
+            }
         } else {
             pendingCount_.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
+    if (pendingCount_.load(std::memory_order_relaxed) == 0) {
+        LOGE("No URBs could be submitted — not starting the stream");
+        running_.store(false, std::memory_order_release);
+        freeTransfers();
+        return false;
+    }
+
+    // Start listening for the DAC's rate reports. A failed submit just leaves the stream on
+    // the nominal rate, so it is not fatal.
+    feedbackPending_.store(0, std::memory_order_relaxed);
+    if (useFeedback_) {
+        for (int i = 0; i < NUM_FEEDBACK_TRANSFERS; i++) {
+            const int ret = libusb_submit_transfer(feedbackTransfers_[i]);
+            if (ret != LIBUSB_SUCCESS) {
+                LOGW("Failed to submit feedback URB %d: %s", i, libusb_strerror((libusb_error) ret));
+            } else {
+                feedbackPending_.fetch_add(1, std::memory_order_relaxed);
+            }
         }
     }
 
@@ -423,9 +687,14 @@ void UsbIsoStream::stop() {
     // 2. Cancel all pending transfers. The cancellations are processed by
     //    libusb_handle_events() on the event thread; each fires the callback
     //    with LIBUSB_TRANSFER_CANCELLED, which decrements pendingCount_.
-    for (int i = 0; i < NUM_TRANSFERS; i++) {
+    for (int i = 0; i < MAX_TRANSFERS; i++) {
         if (transfers_[i]) {
             libusb_cancel_transfer(transfers_[i]);
+        }
+    }
+    for (int i = 0; i < NUM_FEEDBACK_TRANSFERS; i++) {
+        if (feedbackTransfers_[i]) {
+            libusb_cancel_transfer(feedbackTransfers_[i]);
         }
     }
 
@@ -435,15 +704,17 @@ void UsbIsoStream::stop() {
     //    safety net in case a kernel driver holds a transfer unexpectedly long.
     const int maxWaitMs = 500;
     int waitedMs = 0;
-    while (pendingCount_.load(std::memory_order_acquire) > 0 && waitedMs < maxWaitMs) {
+    while ((pendingCount_.load(std::memory_order_acquire) > 0 ||
+            feedbackPending_.load(std::memory_order_acquire) > 0) && waitedMs < maxWaitMs) {
         struct timespec ts{0, 5'000'000L}; // 5 ms
         nanosleep(&ts, nullptr);
         waitedMs += 5;
     }
 
-    if (pendingCount_.load(std::memory_order_acquire) > 0) {
+    if (pendingCount_.load(std::memory_order_acquire) > 0 ||
+        feedbackPending_.load(std::memory_order_acquire) > 0) {
         LOGW("Timed out waiting for %d URBs to cancel — forcing thread exit",
-             pendingCount_.load());
+             pendingCount_.load() + feedbackPending_.load());
     } else {
         LOGI("All URBs cancelled cleanly");
     }
@@ -480,25 +751,26 @@ void UsbIsoStream::flushRingBuffer() {
 }
 
 int64_t UsbIsoStream::getPlaybackPositionUs(int channelCount, int sampleRate) const {
+    // The ring buffer holds audio at the negotiated stream rate (which differs from the
+    // track rate when the host resamples), so that rate — not the caller's — is the divisor.
+    if (sampleRate_ > 0) sampleRate = sampleRate_;
     if (channelCount <= 0 || sampleRate <= 0) return -1LL;
 
-    const uint64_t totalSamples = ringBuffer_.totalWritten();
-    if (totalSamples == 0) return -1LL;
+    if (ringBuffer_.totalWritten() == 0) return -1LL;
 
-    /**
-     * Estimate how many interleaved samples have left the ring buffer and are
-     * on their way to (or already at) the DAC. We subtract what's still
-     * sitting in the buffer from the lifetime total, which gives us the
-     * samples that the USB pipeline has already consumed.
-     *
-     * Converting from interleaved samples → frames → microseconds:
-     *   frames = samples / channelCount
-     *   positionUs = frames * 1_000_000 / sampleRate
-     */
-    const uint32_t bufferSamples = ringBuffer_.available();
-    const int64_t consumedSamples = static_cast<int64_t>(totalSamples) - bufferSamples;
-    if (consumedSamples <= 0) return 0LL;
-
-    const int64_t consumedFrames = consumedSamples / channelCount;
+    // Only real audio the USB pipeline has pulled out of the ring buffer counts.
+    // Prefilled silence, underrun padding and samples discarded by a flush are excluded,
+    // so the estimate can never run ahead of what was actually sent to the DAC. While
+    // muted, fillTransferBuffer does not touch the ring buffer at all, so this naturally
+    // holds steady rather than advancing.
+    const int64_t consumedFrames = static_cast<int64_t>(ringBuffer_.totalRead()) / channelCount;
     return consumedFrames * 1000000LL / sampleRate;
+}
+
+int UsbIsoStream::freeSamples() const {
+    return static_cast<int>(ringBuffer_.freeSpace());
+}
+
+int UsbIsoStream::bufferedSamples() const {
+    return static_cast<int>(ringBuffer_.available());
 }
