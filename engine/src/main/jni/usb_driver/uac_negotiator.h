@@ -28,6 +28,10 @@ int uac_packets_per_second(const UacAltSetting &alt, bool fullSpeed);
  *      adaptive endpoint that cannot carry the rate in whole frames per packet
  *      (e.g. 44100 Hz at 8000 packets/s) the nearest integer-packet rate is used instead
  *      (44100 → 48000, 88200 → 96000, 176400 → 192000); async DACs are never promoted.
+ *      For UAC1, the rate actually sent to the endpoint is additionally validated against
+ *      the chosen alt-setting's own advertised discrete rate list / continuous range, and
+ *      snapped to the nearest value the alt-setting supports if the requested (or promoted)
+ *      rate is not actually advertised.
  *   3. Confirm the clock has locked and turn off the mute on the output path.
  *
  * Returns the index (into [UacDeviceInfo::altSettings]) of the alt-setting that was
@@ -35,9 +39,10 @@ int uac_packets_per_second(const UacAltSetting &alt, bool fullSpeed);
  * corresponding [UacAltSetting] to the isochronous stream so it uses the exact
  * endpoint address and packet parameters for the negotiated format.
  *
- * @param outSampleRate Receives the rate the DAC was actually programmed to. It differs
- *                      from [UacFormatRequest::sampleRate] only when promoted, in which
- *                      case the caller must resample before pushing PCM.
+ * @param outSampleRate Receives the rate the DAC was actually programmed to. It can differ
+ *                      from [UacFormatRequest::sampleRate] when promoted for the adaptive-
+ *                      endpoint quirk, or snapped to a rate a UAC1 alt-setting actually
+ *                      supports; in either case the caller must resample before pushing PCM.
  *
  * @author Hamza417
  */

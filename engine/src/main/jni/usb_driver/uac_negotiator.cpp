@@ -460,7 +460,7 @@ static uint8_t resolve_clock_source(const UacDeviceInfo *info, const UacAltSetti
                 // If this Output Terminal gets its data from our Input Terminal...
                 if (info->outputTerminals[o].bSourceId == chosenAlt.bTerminalLink ||
                     info->outputTerminals[o].bSourceId ==
-                            info->inputTerminals[i].bTerminalID) { // Note: these might be the same
+                    info->inputTerminals[i].bTerminalID) { // Note: these might be the same
 
                     if (info->outputTerminals[o].bClockSourceId != 0) {
                         LOGI("Found clock via Output Terminal %d: %d",
@@ -552,6 +552,40 @@ static bool alt_supports_rate(const UacAltSetting &alt, uint32_t rate) {
 }
 
 /**
+ * UAC1 only: the sample rate from [alt]'s own advertised list or continuous range that is
+ * closest to [rate]. Used as a last-resort correction when the alt-setting chosen by
+ * select_best_alt_setting() does not actually advertise the requested rate — that function
+ * can still pick such an alt-setting as the least-bad fallback when nothing better exists
+ * (see its own comment), so without this check uac1_set_endpoint_sample_rate() could blindly
+ * SET_CUR a rate the endpoint never declared support for.
+ *
+ * @return 0 only if [alt] has no sample rate entries at all, which should not happen for a
+ *         validly parsed Type I alt-setting.
+ */
+static uint32_t nearest_supported_uac1_rate(const UacAltSetting &alt, uint32_t rate) {
+    if (alt.bSamFreqType == 0 && alt.sampleRateCount >= 2) {
+        // Continuous range: rates[0] = min, rates[1] = max — clamp into range.
+        if (rate < alt.sampleRates[0])
+            return alt.sampleRates[0];
+        if (rate > alt.sampleRates[1])
+            return alt.sampleRates[1];
+        return rate; // alt_supports_rate() would already have accepted this.
+    }
+
+    uint32_t best = 0;
+    uint32_t bestDiff = 0xFFFFFFFFu;
+    for (int i = 0; i < alt.sampleRateCount; i++) {
+        const uint32_t candidate = alt.sampleRates[i];
+        const uint32_t diff = (candidate > rate) ? (candidate - rate) : (rate - candidate);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            best = candidate;
+        }
+    }
+    return best;
+}
+
+/**
  * Smallest standard rate at or above [rate] that is a whole number of frames per packet,
  * e.g. 44100 → 48000, 88200 → 96000, 176400 → 192000 at 8000 packets/s. 0 if none.
  */
@@ -566,14 +600,41 @@ static uint32_t nearest_integer_packet_rate(uint32_t rate, int packetsPerSecond)
 
 /**
  * Programs [rate] into the DAC (UAC1 endpoint / UAC2 clock).
- * @return true if the DAC accepted and confirmed the rate.
+ *
+ * For UAC1, [rate] is validated against what the chosen alt-setting actually advertises
+ * (its discrete rate list, or its continuous [min, max] range) before anything is sent to
+ * the device. score_alt_setting() can select an alt-setting that does not support the
+ * requested rate at all when it is the only usable one (its own comment: "we still return
+ * a non-zero score for the fallback path so we always end up with something workable"), and
+ * without this check we would otherwise SET_CUR a rate the endpoint never declared and rely
+ * solely on the device's readback to notice a problem — which some DACs do not implement, so
+ * the mismatch would go undetected. When the rate is unsupported, [rate] is snapped in place
+ * to the nearest one the alt-setting does advertise, and the caller's outSampleRate ends up
+ * reflecting the rate that was actually sent — exactly as it already does for the adaptive-
+ * endpoint promotion case below.
+ *
+ * @param rate in/out: the rate to program; may be snapped to the nearest UAC1-supported rate.
+ * @return true if the DAC accepted and confirmed the (possibly snapped) rate.
  */
 static bool program_sample_rate(libusb_device_handle *handle, const UacDeviceInfo *info,
-                                const UacAltSetting &chosen, uint32_t rate) {
+                                const UacAltSetting &chosen, uint32_t *rate) {
     if (info->uacVersion == 1) {
         if (chosen.endpointAddress == 0)
             return false;
-        return uac1_set_endpoint_sample_rate(handle, chosen.endpointAddress, rate);
+
+        if (!alt_supports_rate(chosen, *rate)) {
+            const uint32_t snapped = nearest_supported_uac1_rate(chosen, *rate);
+            if (snapped == 0) {
+                LOGE("UAC1 alt %d advertises no usable sample rates — refusing to guess",
+                     chosen.bAlternateSetting);
+                return false;
+            }
+            LOGW("UAC1 alt %d does not advertise %u Hz — snapping to nearest supported rate %u Hz",
+                 chosen.bAlternateSetting, *rate, snapped);
+            *rate = snapped;
+        }
+
+        return uac1_set_endpoint_sample_rate(handle, chosen.endpointAddress, *rate);
     }
 
     const uint8_t clockId = resolve_clock_source(info, chosen);
@@ -582,7 +643,7 @@ static bool program_sample_rate(libusb_device_handle *handle, const UacDeviceInf
         return false;
     }
     bool accepted = false;
-    if (uac2_program_clock(handle, info, clockId, rate, &accepted) == 0) {
+    if (uac2_program_clock(handle, info, clockId, *rate, &accepted) == 0) {
         LOGW("UAC2 clock programming failed — device may auto-select a rate");
         return false;
     }
@@ -592,7 +653,10 @@ static bool program_sample_rate(libusb_device_handle *handle, const UacDeviceInf
 /**
  * Programs [startRate] with the adaptive-quirk fallbacks: if a promoted rate is refused, revert
  * to [requestedRate]; if the requested rate is refused on an adaptive DAC, try the next
- * integer-packet rate up.
+ * integer-packet rate up. For UAC1, program_sample_rate() may itself snap whatever rate it is
+ * given to the nearest one the chosen alt-setting actually advertises, so [outRate] always
+ * reflects what was actually sent to the DAC at the end of this call — not necessarily any of
+ * [requestedRate], [startRate], or the promoted rate tried in between.
  *
  * @param outRate receives the rate that ended up programmed.
  * @return true if the DAC accepted and confirmed it.
@@ -602,22 +666,24 @@ static bool apply_sample_rate(libusb_device_handle *handle, const UacDeviceInfo 
                               uint32_t startRate, bool adaptive, int packetsPerSecond,
                               uint32_t *outRate) {
     uint32_t rate = startRate;
-    bool accepted = program_sample_rate(handle, info, chosen, rate);
+    bool accepted = program_sample_rate(handle, info, chosen, &rate);
     if (!accepted && rate != requestedRate) {
         LOGW("adaptive_fractional_quirk: DAC did not accept %u Hz — reverting to %u Hz",
              rate, requestedRate);
         rate = requestedRate;
-        accepted = program_sample_rate(handle, info, chosen, rate);
+        accepted = program_sample_rate(handle, info, chosen, &rate);
     } else if (!accepted && adaptive && packetsPerSecond > 0) {
         // The DAC refused the requested rate; try the next integer-packet rate up.
         const uint32_t next = nearest_integer_packet_rate(rate + 1, packetsPerSecond);
         if (next != 0 && alt_supports_rate(chosen, next)) {
             LOGW("adaptive_fractional_quirk: DAC did not accept %u Hz — trying %u Hz", rate, next);
-            if (program_sample_rate(handle, info, chosen, next)) {
-                rate = next;
+            uint32_t tryRate = next;
+            if (program_sample_rate(handle, info, chosen, &tryRate)) {
+                rate = tryRate;
                 accepted = true;
             } else {
-                program_sample_rate(handle, info, chosen, rate);
+                uint32_t restoreRate = rate;
+                program_sample_rate(handle, info, chosen, &restoreRate);
             }
         }
     }
