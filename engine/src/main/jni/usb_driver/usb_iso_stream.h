@@ -19,11 +19,15 @@
  *     float to the DAC's native PCM format, refills the URB, and resubmits it.
  *   - On underrun (ring buffer momentarily empty) silently pads with zeros so
  *     the USB stream never collapses.
+ *   - Can be muted in place via [setMuted], silencing output while leaving the URB
+ *     pool, the ring buffer's lifetime counters, and the DAC's alt-setting untouched —
+ *     used for an ordinary pause/resume instead of a full [stop]/[start] cycle, since
+ *     re-activating the alt-setting is what causes an audible click/pop on many DACs.
  *
  * Thread model:
- *   - DSP thread   → calls [pushPcm]  (ring buffer writer, only producer)
- *   - USB thread   → fires callbacks  (ring buffer reader, only consumer)
- *   - Kotlin thread → calls [start] / [stop]
+ *   - DSP thread    → calls [pushPcm]  (ring buffer writer, only producer)
+ *   - USB thread    → fires callbacks  (ring buffer reader, only consumer)
+ *   - Kotlin thread → calls [start] / [stop] / [setMuted]
  *
  * @author Hamza417
  */
@@ -87,6 +91,38 @@ public:
     void flushRingBuffer();
 
     /**
+     * Mutes or unmutes the isochronous output in place, without cancelling any URBs,
+     * touching the AS interface's alt-setting, or renegotiating the clock. Pairs with
+     * [flushRingBuffer] conceptually, but goes one step further: while muted,
+     * [fillTransferBuffer] emits silence directly and does not drain the ring buffer at
+     * all, so [UsbRingBuffer::totalRead] — and therefore [getPlaybackPositionUs] — holds
+     * steady at exactly the position muting began, instead of draining to empty and then
+     * sitting at a moving fallback wall-clock estimate.
+     *
+     * Muting also flushes the ring buffer, discarding anything already queued there: on
+     * an ordinary pause nothing further should play once mute takes effect. Unmuting does
+     * not need a flush — it simply lets fresh PCM reach the ring buffer and be drained
+     * again as normal.
+     *
+     * This exists because re-activating a USB Audio alt-setting (which a full
+     * [stop] + [start] cycle requires) makes many DAC chips emit an audible click or pop,
+     * since most firmwares treat "streaming interface deactivated" as "reset my output
+     * stage". Muting in place sidesteps that entirely for the common pause/resume case;
+     * [stop] remains the right call when the stream should actually release the device
+     * (track change, app backgrounding, DAC detach).
+     *
+     * Safe to call from any thread, including concurrently with an in-flight
+     * [onTransferComplete] callback on the USB event thread — see [UsbRingBuffer::flush]'s
+     * own documentation for why a concurrent flush is safe alongside an in-progress read.
+     */
+    void setMuted(bool muted) {
+        muted_.store(muted, std::memory_order_release);
+        if (muted) {
+            ringBuffer_.flush();
+        }
+    }
+
+    /**
      * Delivers interleaved float PCM samples from the DSP thread into the ring
      * buffer. Thread-safe (SPSC — only one producer, only one consumer).
      *
@@ -115,6 +151,9 @@ public:
      * It intentionally does not attempt to account for the small USB pipeline
      * depth (a few ms) because that constant offset is negligible for seek/
      * progress display purposes and would require per-packet accounting.
+     *
+     * While muted (see [setMuted]), this holds steady rather than advancing, since
+     * [fillTransferBuffer] does not drain the ring buffer during that time.
      *
      * @param channelCount Number of interleaved channels (matches how samples were pushed).
      * @param sampleRate   Fallback rate; the stream's own negotiated rate is used when known,
@@ -187,6 +226,13 @@ private:
 
     /** Set when a URB reports LIBUSB_TRANSFER_NO_DEVICE; stops all resubmission. */
     std::atomic<bool> deviceLost_{false};
+
+    /**
+     * When true, [fillTransferBuffer] emits silence directly and does not drain the ring
+     * buffer at all. Set via [setMuted]; always reset to false at the start of every
+     * [start] call.
+     */
+    std::atomic<bool> muted_{false};
 
     pthread_t eventThread_{};
     bool threadStarted_ = false;

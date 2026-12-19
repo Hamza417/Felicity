@@ -92,7 +92,7 @@ class FelicityAudioSink(
         /** True when the underlying hardware stream was opened successfully. */
         val isReady: Boolean
 
-        /** Sets up the route for the given format. May be a no-op for native routes. */
+        /** Sets up the route for the given format. Maybe a no-op for native routes. */
         fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?)
 
         /**
@@ -560,13 +560,10 @@ class FelicityAudioSink(
          * ring-buffer space once converted to the stream rate.
          */
         private fun fitInputSamples(incomingSamples: Int, freeSamples: Int): Int {
-            val resampler = resampler
-            if (resampler == null) {
-                return minOf(incomingSamples, freeSamples - (freeSamples % channelCount))
-            }
+            val resampler = resampler ?: return minOf(incomingSamples, freeSamples - (freeSamples % channelCount))
             val freeFrames = freeSamples / channelCount
             var inFrames = minOf(incomingSamples / channelCount,
-                    (freeFrames.toLong() * sampleRate / streamRate).toInt())
+                                 (freeFrames.toLong() * sampleRate / streamRate).toInt())
             // maxOutputFrames is an upper bound, so shrink until it is guaranteed to fit.
             while (inFrames > 0) {
                 val excess = resampler.maxOutputFrames(inFrames) - freeFrames
@@ -655,7 +652,7 @@ class FelicityAudioSink(
             if (sampleCount > 0) {
                 nativeDsp.processInPlace(floatScratchBuffer, sampleCount)
                 visualizer.feedFloat(floatScratchBuffer, sampleCount, channelCount)
-                
+
                 val gain = driver.softwareVolumeGain
                 if (gain < 1.0f) {
                     for (i in 0 until sampleCount) {
@@ -726,28 +723,28 @@ class FelicityAudioSink(
 
         override fun play() {
             immediateMuteRequested = false
-            // Restarting a live stream would throw away the audio already queued, so only
-            // start it when it is actually down (e.g. after a pause).
-            if (driver.getFreeSamples() < 0) driver.startStream()
+            if (driver.getFreeSamples() < 0) {
+                // The pipeline isn't running at all — cold start, or it was fully torn down
+                // for a reason other than an ordinary pause (format renegotiation, a prior
+                // device loss). Bring it up from scratch.
+                driver.startStream()
+            } else {
+                // The common case: resuming from an ordinary pause. The isochronous pipeline
+                // and the DAC's alt-setting were never touched, so just unmute — no USB
+                // control transfers, no re-negotiation, no click/pop.
+                driver.setMuted(false)
+            }
             startClock()
         }
 
         override fun pause() {
-            rebaseOnStreamRestart()
-            driver.stopStream()
+            // Mute in place rather than driver.stopStream(): stopping cancels every URB and
+            // parks the AS interface on Alt 0, and re-activating that alt-setting on resume
+            // is exactly what makes many DAC chips emit an audible click/pop on every pause.
+            // Muting keeps the pipeline — and the negotiated alt-setting — alive and silences
+            // the output at the USB layer instead. See [UsbIsoStream.setMuted].
+            driver.setMuted(true)
             pauseClock()
-        }
-
-        /**
-         * Every stop/start builds a fresh native stream whose position counter starts at zero.
-         * Folding the time already played into [basePresentationTimeUs] first keeps the
-         * reported position continuous across pause/resume instead of snapping back.
-         */
-        @Synchronized
-        private fun rebaseOnStreamRestart() {
-            if (isFirstBuffer) return
-            val playedUs = driver.getPlaybackPositionUs(channelCount, streamRate)
-            if (playedUs > 0) basePresentationTimeUs += playedUs
         }
 
         /** Time the audio already queued for the DAC still needs to finish playing. */
@@ -778,12 +775,11 @@ class FelicityAudioSink(
         }
 
         override fun muteImmediately() {
-            // The USB isochronous pipeline does not use a blocking native write on the
-            // playback thread the way AAudio/Oboe do, so it is not affected by the same
-            // backlog-drain delay. Stopping here just gives it the same fast response.
+            // See [pause] — mute in place instead of stopping the stream. This avoids the
+            // same alt-setting click/pop a full stop would cause, and keeps resume (unmute)
+            // instant instead of re-running the clock/alt-setting handshake.
             immediateMuteRequested = true
-            rebaseOnStreamRestart()
-            driver.stopStream()
+            driver.setMuted(true)
         }
     }
 

@@ -642,6 +642,22 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeFlushStream(
     LOGD("nativeFlushStream — ring buffer cleared after seek");
 }
 
+JNIEXPORT void JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeSetMuted(
+        JNIEnv * /*env*/, jobject /*thiz*/,
+        jboolean muted) {
+
+    std::lock_guard<std::mutex> lock(g_stream_mutex);
+    if (!g_iso_stream_ready.load(std::memory_order_acquire) || g_iso_stream == nullptr) {
+        LOGD("nativeSetMuted(%s) — stream not running, ignoring",
+             muted == JNI_TRUE ? "true" : "false");
+        return;
+    }
+
+    g_iso_stream->setMuted(muted == JNI_TRUE);
+    LOGD("nativeSetMuted — stream %s", muted == JNI_TRUE ? "muted (pipeline kept alive)" : "unmuted");
+}
+
 JNIEXPORT jboolean JNICALL
 Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeSetVolume(
         JNIEnv * /*env*/, jobject /*thiz*/,

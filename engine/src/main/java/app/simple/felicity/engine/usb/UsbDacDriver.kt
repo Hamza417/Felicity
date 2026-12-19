@@ -340,9 +340,15 @@ class UsbDacDriver private constructor(private val context: Context) {
     }
 
     /**
-     * Stops the isochronous USB stream. Idempotent — safe to call even if the
-     * stream was never started or the DAC has already been detached.
-     * The audio sink calls this when playback is paused or flushed.
+     * Stops the isochronous USB stream entirely: cancels every URB and parks the AS
+     * interface back on Alt 0. Idempotent — safe to call even if the stream was never
+     * started or the DAC has already been detached.
+     *
+     * This is a heavier operation than it looks: re-activating the alt-setting on the
+     * next [startStream] is what causes an audible click/pop on many DAC chips, so the
+     * audio sink no longer calls this for an ordinary transport pause — use [setMuted]
+     * for that instead. Reserve this for actual teardown: format renegotiation, device
+     * detach, or releasing the sink.
      */
     fun stopStream() {
         nativeStopStream()
@@ -359,6 +365,24 @@ class UsbDacDriver private constructor(private val context: Context) {
     fun flushRingBuffer() {
         if (connection != null) {
             nativeFlushStream()
+        }
+    }
+
+    /**
+     * Mutes or unmutes the isochronous output in place, without cancelling URBs or
+     * touching the DAC's active alt-setting. Use this instead of [stopStream] +
+     * [startStream] for an ordinary playback pause/resume — switching the alt-setting on
+     * every pause is what makes many DAC chips emit an audible click/pop, and this avoids
+     * it entirely by leaving the pipeline (and the negotiated format) exactly as it was.
+     *
+     * While muted, the playback position reported by [getPlaybackPositionUs] holds steady
+     * rather than advancing, since no real audio is being drained from the ring buffer.
+     *
+     * Safe to call at any time; no-ops if no isochronous stream is currently running.
+     */
+    fun setMuted(muted: Boolean) {
+        if (connection != null) {
+            nativeSetMuted(muted)
         }
     }
 
@@ -451,6 +475,14 @@ class UsbDacDriver private constructor(private val context: Context) {
      * so there is no audible gap on seeks or format discontinuities.
      */
     private external fun nativeFlushStream()
+
+    /**
+     * Mutes or unmutes the isochronous output in place, without cancelling URBs or
+     * touching the AS interface's alt-setting.
+     *
+     * @param muted true to silence the output in place, false to resume normal playback.
+     */
+    private external fun nativeSetMuted(muted: Boolean)
 
     /**
      * Pushes interleaved float PCM into the ring buffer that feeds the isochronous
@@ -612,4 +644,3 @@ class UsbDacDriver private constructor(private val context: Context) {
         }
     }
 }
-

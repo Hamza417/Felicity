@@ -132,17 +132,22 @@ void UsbIsoStream::convertAndPack(const float *src, uint8_t *dst, int frames) co
  * is dozens of times larger than the sample-rate-dictated packet size.
  *
  * Any packet that cannot be satisfied from live ring-buffer data is zero-filled
- * (silence) — this is the underrun guard.
+ * (silence) — this is the underrun guard. When muted (see [UsbIsoStream::setMuted]),
+ * every packet is zero-filled unconditionally and the ring buffer is not touched at all.
  */
 void UsbIsoStream::fillTransferBuffer(libusb_transfer *transfer) {
     const int bytesPerFrame = subslotSize_ * channels_;
     uint8_t *bufferPtr = transfer->buffer;
+    const bool muted = muted_.load(std::memory_order_acquire);
 
     for (int p = 0; p < transfer->num_iso_packets; p++) {
         libusb_iso_packet_descriptor &pkt = transfer->iso_packet_desc[p];
 
         // Determine how many audio frames belong in this packet based on the
-        // negotiated sample rate and the physical bus speed (Full vs High).
+        // negotiated sample rate and the physical bus speed (Full vs High). This runs
+        // unconditionally, muted or not, so framesForCurrentPacket()'s internal pacing
+        // accumulators (packetFraction_, feedbackPhase_) keep advancing in lockstep with
+        // real time and do not drift out of sync while muted.
         const int framesInPkt = std::min(framesForCurrentPacket(),
                                          static_cast<int>(maxPacketSize_) / bytesPerFrame);
         const int packetBytes = framesInPkt * bytesPerFrame;
@@ -150,32 +155,41 @@ void UsbIsoStream::fillTransferBuffer(libusb_transfer *transfer) {
         pkt.length = static_cast<unsigned int>(packetBytes);
 
         if (framesInPkt > 0 && packetBytes > 0) {
-            // Increased stack buffer. At Full Speed (1ms), 96kHz stereo requires 192 samples.
-            // 2048 provides massive headroom for 8-channel or exotic sample rates.
-            const int MAX_SAMPLES = 2048;
-            float scratch[MAX_SAMPLES];
+            if (muted) {
+                // Explicit silence path (see setMuted): skips the ring buffer entirely
+                // rather than letting it drain to empty, so totalRead_ — and the playback
+                // position derived from it — holds steady instead of moving, and a long
+                // pause does not spam the underrun counter/log below with packets that
+                // were silenced on purpose.
+                memset(bufferPtr, 0, static_cast<size_t>(packetBytes));
+            } else {
+                // Increased stack buffer. At Full Speed (1ms), 96kHz stereo requires 192 samples.
+                // 2048 provides massive headroom for 8-channel or exotic sample rates.
+                const int MAX_SAMPLES = 2048;
+                float scratch[MAX_SAMPLES];
 
-            int samplesNeeded = framesInPkt * channels_;
+                int samplesNeeded = framesInPkt * channels_;
 
-            // Hardware clamp to prevent stack corruption
-            if (samplesNeeded > MAX_SAMPLES) {
-                LOGE("CRITICAL: samplesNeeded (%d) exceeds scratch buffer (%d). Truncating.",
-                     samplesNeeded, MAX_SAMPLES);
-                samplesNeeded = MAX_SAMPLES;
-            }
-
-            // read() zero-pads anything it cannot fill, so scratch is fully initialised.
-            const uint32_t got = ringBuffer_.read(scratch, static_cast<uint32_t>(samplesNeeded));
-            if (got < static_cast<uint32_t>(samplesNeeded)) {
-                const uint32_t n = underrunPackets_.fetch_add(1, std::memory_order_relaxed) + 1;
-                if ((n & 0xFFu) == 1u) {
-                    LOGW("USB underrun: %u packets padded with silence so far (ring has %u samples)",
-                         n, ringBuffer_.available());
+                // Hardware clamp to prevent stack corruption
+                if (samplesNeeded > MAX_SAMPLES) {
+                    LOGE("CRITICAL: samplesNeeded (%d) exceeds scratch buffer (%d). Truncating.",
+                         samplesNeeded, MAX_SAMPLES);
+                    samplesNeeded = MAX_SAMPLES;
                 }
-            }
 
-            // Convert float → packed PCM
-            convertAndPack(scratch, bufferPtr, samplesNeeded / channels_);
+                // read() zero-pads anything it cannot fill, so scratch is fully initialised.
+                const uint32_t got = ringBuffer_.read(scratch, static_cast<uint32_t>(samplesNeeded));
+                if (got < static_cast<uint32_t>(samplesNeeded)) {
+                    const uint32_t n = underrunPackets_.fetch_add(1, std::memory_order_relaxed) + 1;
+                    if ((n & 0xFFu) == 1u) {
+                        LOGW("USB underrun: %u packets padded with silence so far (ring has %u samples)",
+                             n, ringBuffer_.available());
+                    }
+                }
+
+                // Convert float → packed PCM
+                convertAndPack(scratch, bufferPtr, samplesNeeded / channels_);
+            }
         }
 
         bufferPtr += pkt.length;
@@ -536,6 +550,7 @@ UsbIsoStream::start(libusb_context *ctx, libusb_device_handle *handle, const Uac
     packetFraction_ = 0;
     feedbackPhase_ = 0;
     feedbackQ16_.store(0, std::memory_order_relaxed);
+    muted_.store(false, std::memory_order_relaxed);
 
     // Cache the packet rate based on physical bus speed
     // Full Speed = 1000 frames/sec | High Speed = 8000 microframes/sec
@@ -745,7 +760,9 @@ int64_t UsbIsoStream::getPlaybackPositionUs(int channelCount, int sampleRate) co
 
     // Only real audio the USB pipeline has pulled out of the ring buffer counts.
     // Prefilled silence, underrun padding and samples discarded by a flush are excluded,
-    // so the estimate can never run ahead of what was actually sent to the DAC.
+    // so the estimate can never run ahead of what was actually sent to the DAC. While
+    // muted, fillTransferBuffer does not touch the ring buffer at all, so this naturally
+    // holds steady rather than advancing.
     const int64_t consumedFrames = static_cast<int64_t>(ringBuffer_.totalRead()) / channelCount;
     return consumedFrames * 1000000LL / sampleRate;
 }

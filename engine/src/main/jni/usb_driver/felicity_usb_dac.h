@@ -103,6 +103,22 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeFlushStream(
         JNIEnv *env, jobject thiz);
 
 /**
+ * Mutes or unmutes the isochronous output in place, without cancelling URBs or
+ * touching the AS interface's alt-setting. Mirrors nativeFlushStream's no-op guard
+ * when no stream is running.
+ *
+ * Used for an ordinary playback pause/resume instead of nativeStopStream() /
+ * nativeStartStream(): re-activating the alt-setting on every pause is what causes
+ * an audible click/pop on many DAC chips, and this sidesteps it entirely.
+ *
+ * @param muted true to silence the output in place, false to resume normal playback.
+ */
+JNIEXPORT void JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeSetMuted(
+        JNIEnv *env, jobject thiz,
+        jboolean muted);
+
+/**
  * Returns the estimated playback position in microseconds by computing how many
  * samples have left the ring buffer relative to the total written so far.
  *
@@ -137,4 +153,3 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetBufferedSamples(
 #ifdef __cplusplus
 }
 #endif
-
