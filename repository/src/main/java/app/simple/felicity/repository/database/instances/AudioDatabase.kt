@@ -78,6 +78,10 @@ import app.simple.felicity.repository.models.WaveformData
  *
  * @author Hamza417
  */
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
 @Database(
         entities = [
             Audio::class,
@@ -391,6 +395,13 @@ abstract class AudioDatabase : RoomDatabase() {
         }
 
         fun getInstance(): AudioDatabase? = instance
+        
+        private val _deletedAudioFlow = MutableSharedFlow<List<Long>>(extraBufferCapacity = 1)
+        val deletedAudioFlow: SharedFlow<List<Long>> = _deletedAudioFlow.asSharedFlow()
+
+        suspend fun emitDeletedAudio(deletedIds: List<Long>) {
+            _deletedAudioFlow.emit(deletedIds)
+        }
 
         /**
          * Bumps Android's default [android.database.CursorWindow] size from the factory default

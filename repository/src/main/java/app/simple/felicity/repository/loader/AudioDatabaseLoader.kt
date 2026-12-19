@@ -444,7 +444,10 @@ class AudioDatabaseLoader @Inject constructor(private val context: Context) {
             }
         }
 
-        if (toDelete.isNotEmpty()) dao.delete(toDelete)
+        if (toDelete.isNotEmpty()) {
+            dao.delete(toDelete)
+            AudioDatabase.emitDeletedAudio(toDelete.map { it.id })
+        }
         if (toUpdate.isNotEmpty()) dao.update(toUpdate)
 
         Log.d(TAG, "Reconcile complete: Deleted ${toDelete.size}, Updated status for ${toUpdate.size}")
