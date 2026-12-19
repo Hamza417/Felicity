@@ -628,6 +628,19 @@ class SharedAudioMixer(
         if (env.muteOnComplete) {
             s.sink.mute()
             s.reset()
+            
+            val other = sources.firstOrNull { it !== s && it.sink.isActive }
+            if (other != null) {
+                val f = other.sink.peekFormat()
+                if (f >= 0) {
+                    val rate = (f shr 8).toInt()
+                    val channels = (f and 0xFF).toInt()
+                    if (rate != outRate || channels != outChannels) {
+                        Log.i(TAG, "Outgoing fade finished; reconfiguring hardware from ${outRate}Hz to ${rate}Hz")
+                        hwConfigured = false
+                    }
+                }
+            }
         }
         pauseHardwareIfIdle()
         if (env.notify) onCrossfadeComplete?.invoke(s.sink, env.token)
