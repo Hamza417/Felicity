@@ -547,6 +547,14 @@ class FelicityAudioSink(
 
         private var deviceLostReported = false
 
+        /** How long to wait after a pause before tearing down the USB stream to save power. */
+        private val teardownRunnable = Runnable {
+            if (activeSinkType == SinkType.USB && activeSink === this@UsbNativeSink) {
+                Log.i(TAG, "USB DAC paused for extended time (30s) — stopping stream to save power")
+                driver.stopStream()
+            }
+        }
+
         /** Asks the driver to run its detach cleanup once, off the playback thread. */
         private fun reportDeviceLost() {
             if (deviceLostReported) return
@@ -723,6 +731,7 @@ class FelicityAudioSink(
 
         override fun play() {
             immediateMuteRequested = false
+            mainHandler.removeCallbacks(teardownRunnable)
             if (driver.getFreeSamples() < 0) {
                 // The pipeline isn't running at all — cold start, or it was fully torn down
                 // for a reason other than an ordinary pause (format renegotiation, a prior
@@ -745,6 +754,7 @@ class FelicityAudioSink(
             // the output at the USB layer instead. See [UsbIsoStream.setMuted].
             driver.setMuted(true)
             pauseClock()
+            mainHandler.postDelayed(teardownRunnable, USB_TEARDOWN_DELAY_MS)
         }
 
         /** Time the audio already queued for the DAC still needs to finish playing. */
@@ -765,6 +775,7 @@ class FelicityAudioSink(
         }
 
         override fun release() {
+            mainHandler.removeCallbacks(teardownRunnable)
             driver.stopStream()
             resampler?.release()
             Log.i(TAG, "USB DAC native sink released")
@@ -1421,6 +1432,9 @@ class FelicityAudioSink(
 
         /** Minimum gap between attempts to (re)start the USB stream from handleBuffer. */
         private const val STREAM_RESTART_BACKOFF_NS = 500_000_000L
+
+        /** How long to wait after a pause before tearing down the USB stream to save power. */
+        private const val USB_TEARDOWN_DELAY_MS = 30_000L // 30 seconds
 
         /**
          * Whether the AAudio route is currently open and streaming.
