@@ -212,6 +212,7 @@
     <string name="minimum_audio_size">Минимальный размер аудио</string>
     <string name="minimum_audio_size_summary">Минимальный размер аудиофайла для сканирования и отображения в приложении.</string>
     <string name="filters">Фильтры</string>
+    <string name="filter_search_results">Фильтровать результаты поиска</string>
     <string name="skip_hidden_files">Пропускать скрытые файлы</string>
     <string name="skip_hidden_files_summary">Пропускает аудиофайлы с точкой в начале имени (напр., .трек.mp3) при сканировании медиатеки.</string>
     <string name="skip_hidden_folders">Пропускать скрытые папки</string>

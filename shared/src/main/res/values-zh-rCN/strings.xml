@@ -214,6 +214,7 @@
     <string name="minimum_audio_size">最小音频大小</string>
     <string name="minimum_audio_size_summary">扫描并在应用中显示所需的最小音频文件大小。</string>
     <string name="filters">过滤器</string>
+    <string name="filter_search_results">筛选搜索结果</string>
     <string name="skip_hidden_files">跳过隐藏文件</string>
     <string name="skip_hidden_files_summary">在扫描媒体库时排除以点开头的音频文件（例如 .song.mp3）。</string>
     <string name="skip_hidden_folders">跳过隐藏文件夹</string>

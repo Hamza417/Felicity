@@ -213,6 +213,7 @@
     <string name="minimum_audio_size">Minimalny rozmiar pliku audio</string>
     <string name="minimum_audio_size_summary">Minimalny rozmiar pliku audio wymagany do skanowania i wyświetlania w aplikacji.</string>
     <string name="filters">Filtry</string>
+    <string name="filter_search_results">Filtruj wyniki wyszukiwania</string>
     <string name="skip_hidden_files">Pomiń ukryte pliki</string>
     <string name="skip_hidden_files_summary">Wyklucz pliki audio zaczynające się kropką (np. .song.mp3) ze skanowania biblioteki.</string>
     <string name="skip_hidden_folders">Pomiń ukryte foldery</string>
