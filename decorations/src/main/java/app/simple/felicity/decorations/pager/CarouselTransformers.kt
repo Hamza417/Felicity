@@ -1,5 +1,6 @@
 package app.simple.felicity.decorations.pager
 
+import app.simple.felicity.core.singletons.AppOrientation
 import kotlin.math.abs
 
 /**
@@ -17,7 +18,9 @@ object CarouselTransformers {
      * choice for image galleries. The center card is always full-size and fully opaque;
      * side cards are 85 % scale and 50 % alpha.
      */
-    val depth: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+    val DEPTH: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+        page.pivotX = page.width / 2f
+        page.pivotY = page.height / 2f
         val absPos = abs(position).coerceIn(0f, 1f)
         val scale = 1f - 0.15f * absPos
         page.scaleX = scale
@@ -26,24 +29,13 @@ object CarouselTransformers {
     }
 
     /**
-     * Shrinks cards toward the sides without touching their alpha — gives the classic
-     * "zoom out" feel made popular by the ViewPager2 documentation sample. Side cards
-     * sit at 85 % of the center card's size.
-     */
-    val zoomOut: CarouselPageTransformer = CarouselPageTransformer { page, position ->
-        val absPos = abs(position).coerceIn(0f, 1f)
-        val scale = 1f - 0.15f * absPos
-        page.scaleX = scale
-        page.scaleY = scale
-        page.alpha = 1f
-    }
-
-    /**
      * Dims side cards toward transparency without resizing them. Works especially well
      * when you want the neighbor cards to stay the same physical size but feel "behind"
      * the active card, like flipping through a stack of photos.
      */
-    val fade: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+    val FADE: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+        page.pivotX = page.width / 2f
+        page.pivotY = page.height / 2f
         page.alpha = 1f - 0.65f * abs(position).coerceIn(0f, 1f)
         page.scaleX = 1f
         page.scaleY = 1f
@@ -54,13 +46,45 @@ object CarouselTransformers {
      * subtle 3D book-flip effect. The center card faces the viewer straight on; side
      * cards tilt up to 20° and shrink slightly to reinforce the depth illusion.
      */
-    val tilt: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+    val TILT: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+        page.pivotX = page.width / 2f
+        page.pivotY = page.height / 2f
         val clampedPos = position.coerceIn(-1f, 1f)
         val absPos = abs(clampedPos)
-        page.rotationY = -20f * clampedPos
+
+        if (AppOrientation.isLandscape()) {
+            page.rotationX = 20f * clampedPos
+        } else {
+            page.rotationY = -20f * clampedPos
+        }
+
         val scale = 1f - 0.12f * absPos
         page.scaleX = scale
         page.scaleY = scale
         page.alpha = 1f - 0.3f * absPos
+    }
+
+    /**
+     * Classic Artflow effect. Extreme rotation combined with some translation
+     * to keep the cards closer together.
+     */
+    val ARTFLOW: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+        page.pivotX = page.width / 2f
+        page.pivotY = page.height / 2f
+        val clampedPos = position.coerceIn(-1f, 1f)
+        val absPos = abs(clampedPos)
+
+        if (AppOrientation.isLandscape()) {
+            page.rotationX = 45f * clampedPos
+            page.translationY += (if (position < 0) 1 else -1) * (page.height * 0.15f * absPos)
+        } else {
+            page.rotationY = -45f * clampedPos
+            page.translationX += (if (position < 0) 1 else -1) * (page.width * 0.15f * absPos)
+        }
+
+        val scale = 1f - 0.2f * absPos
+        page.scaleX = scale
+        page.scaleY = scale
+        page.alpha = 1f - 0.4f * absPos
     }
 }
