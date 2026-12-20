@@ -6,8 +6,11 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import androidx.transition.TransitionValues
+import androidx.transition.Visibility
 import kotlin.math.roundToInt
 
 class SwipeDownToCloseListener(
@@ -56,15 +59,11 @@ class SwipeDownToCloseListener(
                 val deltaY = event.rawY - initialY
 
                 if (deltaY > dismissThreshold) {
-                    // Threshold met: commit the pop first so the screen underneath is restored
-                    // and laid out while this one slides away. Popping afterwards leaves the
-                    // window empty for the whole exit animation, because the restored screen
-                    // does not exist yet when the player is already off screen.
+                    // Threshold met: override the default exit transition so the sliding
+                    // view isn't scaled/faded by the SharedAxis pop transition, and the
+                    // main thread block from popBackStack doesn't jitter the animation.
+                    fragment.returnTransition = SwipeExitTransition(view.translationY, view.height.toFloat())
                     fragment.parentFragmentManager.popBackStack()
-                    view.animate()
-                        .translationY(view.height.toFloat())
-                        .setDuration(200)
-                        .start()
                 } else {
                     // Threshold not met: Snap back to original position
                     settle()
@@ -127,13 +126,8 @@ class SwipeDownToCloseListener(
         val deltaY = finalRawY - initialY
 
         if (deltaY > dismissThreshold) {
-            // See onTouch(ACTION_UP): pop before animating so the restored screen is already
-            // there while this one slides away.
+            fragment.returnTransition = SwipeExitTransition(view.translationY, view.height.toFloat())
             fragment.parentFragmentManager.popBackStack()
-            view.animate()
-                .translationY(view.height.toFloat())
-                .setDuration(200)
-                .start()
         } else {
             settle()
         }
@@ -152,7 +146,7 @@ class SwipeDownToCloseListener(
      *
      * @param targetY destination [View.getTranslationY], in pixels
      * @param fadeOut whether to fade the root from its current alpha down to `0`
-     * @param onEnd   invoked once the animation finishes, not when it is cancelled
+     * @param onEnd   invoked once the animation finishes, not when it is canceled
      */
     private fun animateTranslationTo(targetY: Float, fadeOut: Boolean, onEnd: (() -> Unit)? = null) {
         cancelSettle()
@@ -204,5 +198,27 @@ class SwipeDownToCloseListener(
     private companion object {
         /** Duration of the snap-back and slide-out runs, in milliseconds. */
         const val SETTLE_DURATION_MS = 200L
+    }
+
+    private class SwipeExitTransition(
+            private val startY: Float,
+            private val targetY: Float
+    ) : Visibility() {
+        override fun onDisappear(
+                sceneRoot: ViewGroup,
+                view: View,
+                startValues: TransitionValues?,
+                endValues: TransitionValues?
+        ): Animator? {
+            return ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = SETTLE_DURATION_MS
+                // Same curve ViewPropertyAnimator used before, so the motion feel is unchanged.
+                interpolator = FastOutSlowInInterpolator()
+                addUpdateListener {
+                    val t = it.animatedValue as Float
+                    view.translationY = (startY + (targetY - startY) * t).roundToInt().toFloat()
+                }
+            }
+        }
     }
 }
