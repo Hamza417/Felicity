@@ -486,10 +486,11 @@ abstract class BasePreferenceFragment : MediaFragment() {
                 type = PreferenceType.POPUP,
                 valueProvider = {
                     when (PlayerPreferences.getCarouselAnimation()) {
-                        PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> getString(R.string.carousel_animation_depth)
-                        PlayerPreferences.CAROUSEL_ANIMATION_ZOOM_OUT -> getString(R.string.carousel_animation_zoom_out)
-                        PlayerPreferences.CAROUSEL_ANIMATION_FADE -> getString(R.string.carousel_animation_fade)
-                        else -> getString(R.string.carousel_animation_tilt)
+                        PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> getString(R.string.depth)
+                        PlayerPreferences.CAROUSEL_ANIMATION_FADE -> getString(R.string.fade)
+                        PlayerPreferences.CAROUSEL_ANIMATION_ARTFLOW -> getString(R.string.artflow)
+                        PlayerPreferences.CAROUSEL_ANIMATION_WHEEL -> getString(R.string.wheel)
+                        else -> getString(R.string.tilt)
                     }
                 },
                 onPreferenceAction = { view, callback ->
@@ -497,28 +498,33 @@ abstract class BasePreferenceFragment : MediaFragment() {
                             container = requireContainerView(),
                             anchorView = view,
                             menuItems = listOf(
-                                    PopupMenuItem(title = R.string.carousel_animation_depth),
-                                    PopupMenuItem(title = R.string.carousel_animation_zoom_out),
-                                    PopupMenuItem(title = R.string.carousel_animation_fade),
-                                    PopupMenuItem(title = R.string.carousel_animation_tilt)
+                                    PopupMenuItem(title = R.string.depth),
+                                    PopupMenuItem(title = R.string.fade),
+                                    PopupMenuItem(title = R.string.tilt),
+                                    PopupMenuItem(title = R.string.artflow),
+                                    PopupMenuItem(title = R.string.wheel)
                             ),
                             onMenuItemClick = {
                                 when (it) {
-                                    R.string.carousel_animation_depth -> {
+                                    R.string.depth -> {
                                         PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_DEPTH)
-                                        (view as TextView).text = getString(R.string.carousel_animation_depth)
+                                        (view as TextView).text = getString(R.string.depth)
                                     }
-                                    R.string.carousel_animation_zoom_out -> {
-                                        PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_ZOOM_OUT)
-                                        (view as TextView).text = getString(R.string.carousel_animation_zoom_out)
-                                    }
-                                    R.string.carousel_animation_fade -> {
+                                    R.string.fade -> {
                                         PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_FADE)
-                                        (view as TextView).text = getString(R.string.carousel_animation_fade)
+                                        (view as TextView).text = getString(R.string.fade)
                                     }
-                                    R.string.carousel_animation_tilt -> {
+                                    R.string.tilt -> {
                                         PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_TILT)
-                                        (view as TextView).text = getString(R.string.carousel_animation_tilt)
+                                        (view as TextView).text = getString(R.string.tilt)
+                                    }
+                                    R.string.artflow -> {
+                                        PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_ARTFLOW)
+                                        (view as TextView).text = getString(R.string.artflow)
+                                    }
+                                    R.string.wheel -> {
+                                        PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_WHEEL)
+                                        (view as TextView).text = getString(R.string.wheel)
                                     }
                                 }
                             }

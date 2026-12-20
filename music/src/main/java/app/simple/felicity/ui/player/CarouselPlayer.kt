@@ -107,8 +107,9 @@ class CarouselPlayer : BasePlayerFragment() {
         
         binding.pager.carouselPageTransformer = when (PlayerPreferences.getCarouselAnimation()) {
             PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> CarouselTransformers.DEPTH
-            PlayerPreferences.CAROUSEL_ANIMATION_ZOOM_OUT -> CarouselTransformers.ZOOM_OUT
             PlayerPreferences.CAROUSEL_ANIMATION_FADE -> CarouselTransformers.FADE
+            PlayerPreferences.CAROUSEL_ANIMATION_ARTFLOW -> CarouselTransformers.ARTFLOW
+            PlayerPreferences.CAROUSEL_ANIMATION_WHEEL -> CarouselTransformers.WHEEL
             PlayerPreferences.CAROUSEL_ANIMATION_TILT -> CarouselTransformers.TILT
             else -> CarouselTransformers.DEPTH
         }
