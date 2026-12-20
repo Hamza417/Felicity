@@ -47,6 +47,8 @@ class WaveformViewModel @Inject constructor(
     private val waveformData: MutableLiveData<FloatArray> = MutableLiveData()
     private var currentUri: String? = null
     private var loadJob: Job? = null
+    @Volatile
+    private var isGhostData = false
 
     /**
      * Returns a [LiveData] stream of normalized amplitude arrays.
@@ -99,6 +101,8 @@ class WaveformViewModel @Inject constructor(
                         return@runCatching
                     }
                 }
+
+                if (isBurst) return@runCatching
 
                 // Nothing in the DB yet — decode the file and save the result.
                 // Still stale after acquiring the lock? Don't spend native work on an
@@ -207,7 +211,7 @@ class WaveformViewModel @Inject constructor(
      * Posts a fixed-density varying height placeholder for long audio files.
      */
     private fun postLongAudioData() {
-        isGhostData = true
+
         waveformData.postValue(getFixedLengthRandomGhostData())
     }
 
@@ -265,11 +269,6 @@ class WaveformViewModel @Inject constructor(
          * Files longer than this (e.g. audiobooks, podcasts) will get a random placeholder.
          */
         private const val MAX_WAVEFORM_DURATION = 15 * 60 * 1000L // 15 minutes
-
-        /**
-         * Bar count used for the placeholder waveform of a long audio file.
-         */
-        private const val AUDIOBOOK_WAVEFORM_BARS = 1200
 
         /**
          * Serializes waveform decoding across every ViewModel in the process.
