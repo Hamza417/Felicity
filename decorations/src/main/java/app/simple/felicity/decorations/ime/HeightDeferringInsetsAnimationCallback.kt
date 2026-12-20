@@ -1,11 +1,11 @@
 package app.simple.felicity.decorations.ime
 
 import android.view.View
+import android.view.ViewGroup
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
-import app.simple.felicity.shared.utils.ViewUtils.onDimensions
 import kotlin.math.abs
 
 /**
@@ -27,20 +27,47 @@ import kotlin.math.abs
  */
 class HeightDeferringInsetsAnimationCallback(private val view: View, val persistentInsetTypes: Int, val deferredInsetTypes: Int, dispatchMode: Int = DISPATCH_MODE_STOP) : WindowInsetsAnimationCompat.Callback(dispatchMode) {
 
-    private var height = 0
+    /**
+     * Height of the view when the current inset animation started.
+     *
+     * Captured in [onPrepare] instead of reading [View.getHeight] on every progress callback:
+     * the layout params written below change the view height, so reading the live value would
+     * subtract the inset again on each frame and shrink the view to nothing.
+     */
+    private var startHeight = 0
+
+    /** Layout height the view had before the animation, restored once it ends. */
+    private var originalHeight = ViewGroup.LayoutParams.MATCH_PARENT
+
+    /** `true` while this callback has modified the layout params. */
+    private var heightChanged = false
 
     init {
-        view.onDimensions { _, height ->
-            this.height = height
-        }
         require(persistentInsetTypes and deferredInsetTypes == 0) {
             "persistentInsetTypes and deferredInsetTypes can not contain any of " +
                     " same WindowInsetsCompat.Type values"
         }
     }
 
+    /**
+     * Animations are dispatched to every view in the hierarchy, including a view that was just
+     * added and has not been laid out yet — for example a fragment restored while the outgoing
+     * screen's insets animation is still running. Such a view has no height to animate, and
+     * writing the captured 0 back into its layout params would collapse it for good, leaving
+     * the screen blank until something else requests a layout.
+     */
+    override fun onPrepare(animation: WindowInsetsAnimationCompat) {
+        startHeight = view.height
+        originalHeight = view.layoutParams?.height ?: ViewGroup.LayoutParams.MATCH_PARENT
+        heightChanged = false
+    }
+
     override fun onProgress(insets: WindowInsetsCompat, runningAnimations: List<WindowInsetsAnimationCompat>): WindowInsetsCompat {
         // onProgress() is called when any of the running animations progress...
+
+        // Nothing to animate for a view without bounds, and nothing to shrink when the deferred
+        // insets do not actually change: leave the layout params untouched in both cases.
+        if (startHeight <= 0) return insets
 
         // First we get the insets which are potentially deferred
         val typesInset = insets.getInsets(deferredInsetTypes)
@@ -58,9 +85,16 @@ class HeightDeferringInsetsAnimationCallback(private val view: View, val persist
         // val x = (diff.left - diff.right)
         val yBottom = (diff.top - diff.bottom)
 
+        if (abs(yBottom) == 0) return insets
+
+        val targetHeight = (startHeight - abs(yBottom)).coerceAtLeast(0)
+
         with(view) {
-            updateLayoutParams {
-                height = this@HeightDeferringInsetsAnimationCallback.height - abs(yBottom)
+            if (this.height != targetHeight) {
+                updateLayoutParams {
+                    this.height = targetHeight
+                }
+                heightChanged = true
             }
         }
 
@@ -68,6 +102,16 @@ class HeightDeferringInsetsAnimationCallback(private val view: View, val persist
     }
 
     override fun onEnd(animation: WindowInsetsAnimationCompat) {
-        /* no-op */
+        // The animation ended (or was cancelled): the deferred insets are applied as padding
+        // again, so the view must go back to the layout height it had before we touched it.
+        if (!heightChanged) return
+
+        with(view) {
+            updateLayoutParams {
+                height = originalHeight
+            }
+        }
+
+        heightChanged = false
     }
 }
