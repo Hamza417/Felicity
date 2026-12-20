@@ -17,7 +17,7 @@ object CarouselTransformers {
      * choice for image galleries. The center card is always full-size and fully opaque;
      * side cards are 85 % scale and 50 % alpha.
      */
-    val depth: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+    val DEPTH: CarouselPageTransformer = CarouselPageTransformer { page, position ->
         val absPos = abs(position).coerceIn(0f, 1f)
         val scale = 1f - 0.15f * absPos
         page.scaleX = scale
@@ -30,7 +30,7 @@ object CarouselTransformers {
      * "zoom out" feel made popular by the ViewPager2 documentation sample. Side cards
      * sit at 85 % of the center card's size.
      */
-    val zoomOut: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+    val ZOOM_OUT: CarouselPageTransformer = CarouselPageTransformer { page, position ->
         val absPos = abs(position).coerceIn(0f, 1f)
         val scale = 1f - 0.15f * absPos
         page.scaleX = scale
@@ -43,7 +43,7 @@ object CarouselTransformers {
      * when you want the neighbor cards to stay the same physical size but feel "behind"
      * the active card, like flipping through a stack of photos.
      */
-    val fade: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+    val FADE: CarouselPageTransformer = CarouselPageTransformer { page, position ->
         page.alpha = 1f - 0.65f * abs(position).coerceIn(0f, 1f)
         page.scaleX = 1f
         page.scaleY = 1f
@@ -54,7 +54,7 @@ object CarouselTransformers {
      * subtle 3D book-flip effect. The center card faces the viewer straight on; side
      * cards tilt up to 20° and shrink slightly to reinforce the depth illusion.
      */
-    val tilt: CarouselPageTransformer = CarouselPageTransformer { page, position ->
+    val TILT: CarouselPageTransformer = CarouselPageTransformer { page, position ->
         val clampedPos = position.coerceIn(-1f, 1f)
         val absPos = abs(clampedPos)
         page.rotationY = -20f * clampedPos

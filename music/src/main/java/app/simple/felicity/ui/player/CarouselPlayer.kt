@@ -20,6 +20,7 @@ import app.simple.felicity.decorations.views.FelicityMediaControls
 import app.simple.felicity.decorations.views.FelicityVisualizer
 import app.simple.felicity.decorations.views.FlexStackLayout
 import app.simple.felicity.extensions.fragments.BasePlayerFragment
+import app.simple.felicity.preferences.PlayerPreferences
 import dagger.hilt.android.AndroidEntryPoint
 
 /**
@@ -103,7 +104,14 @@ class CarouselPlayer : BasePlayerFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         binding.pager.setCarouselSidePagesVisible(visible = true)
-        binding.pager.carouselPageTransformer = CarouselTransformers.depth
+        
+        binding.pager.carouselPageTransformer = when (PlayerPreferences.getCarouselAnimation()) {
+            PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> CarouselTransformers.DEPTH
+            PlayerPreferences.CAROUSEL_ANIMATION_ZOOM_OUT -> CarouselTransformers.ZOOM_OUT
+            PlayerPreferences.CAROUSEL_ANIMATION_FADE -> CarouselTransformers.FADE
+            PlayerPreferences.CAROUSEL_ANIMATION_TILT -> CarouselTransformers.TILT
+            else -> CarouselTransformers.DEPTH
+        }
 
         lrc.setShowBackground(AppOrientation.isLandscape())
     }

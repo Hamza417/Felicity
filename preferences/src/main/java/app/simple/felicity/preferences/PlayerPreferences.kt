@@ -34,6 +34,21 @@ object PlayerPreferences {
 
     private const val FINISH_LAST_SONG = "finish_last_song"
 
+    const val CAROUSEL_ANIMATION = "carousel_animation"
+    
+    const val CAROUSEL_ANIMATION_DEPTH = 0
+    const val CAROUSEL_ANIMATION_ZOOM_OUT = 1
+    const val CAROUSEL_ANIMATION_FADE = 2
+    const val CAROUSEL_ANIMATION_TILT = 3
+
+    fun setCarouselAnimation(value: Int) {
+        SharedPreferences.getSharedPreferences().edit { putInt(CAROUSEL_ANIMATION, value) }
+    }
+    
+    fun getCarouselAnimation(): Int {
+        return SharedPreferences.getSharedPreferences().getInt(CAROUSEL_ANIMATION, CAROUSEL_ANIMATION_TILT)
+    }
+
     fun setFinishLastSong(value: Boolean) {
         SharedPreferences.getSharedPreferences().edit { putBoolean(FINISH_LAST_SONG, value) }
     }

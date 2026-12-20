@@ -478,6 +478,54 @@ abstract class BasePreferenceFragment : MediaFragment() {
                 }
         )
 
+        // Carousel pager animation
+        val carouselAnimation = Preference(
+                title = R.string.carousel_animation,
+                summary = R.string.carousel_animation_summary,
+                icon = R.drawable.ic_carousel,
+                type = PreferenceType.POPUP,
+                valueProvider = {
+                    when (PlayerPreferences.getCarouselAnimation()) {
+                        PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> getString(R.string.carousel_animation_depth)
+                        PlayerPreferences.CAROUSEL_ANIMATION_ZOOM_OUT -> getString(R.string.carousel_animation_zoom_out)
+                        PlayerPreferences.CAROUSEL_ANIMATION_FADE -> getString(R.string.carousel_animation_fade)
+                        else -> getString(R.string.carousel_animation_tilt)
+                    }
+                },
+                onPreferenceAction = { view, callback ->
+                    SharedScrollViewPopup(
+                            container = requireContainerView(),
+                            anchorView = view,
+                            menuItems = listOf(
+                                    PopupMenuItem(title = R.string.carousel_animation_depth),
+                                    PopupMenuItem(title = R.string.carousel_animation_zoom_out),
+                                    PopupMenuItem(title = R.string.carousel_animation_fade),
+                                    PopupMenuItem(title = R.string.carousel_animation_tilt)
+                            ),
+                            onMenuItemClick = {
+                                when (it) {
+                                    R.string.carousel_animation_depth -> {
+                                        PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_DEPTH)
+                                        (view as TextView).text = getString(R.string.carousel_animation_depth)
+                                    }
+                                    R.string.carousel_animation_zoom_out -> {
+                                        PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_ZOOM_OUT)
+                                        (view as TextView).text = getString(R.string.carousel_animation_zoom_out)
+                                    }
+                                    R.string.carousel_animation_fade -> {
+                                        PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_FADE)
+                                        (view as TextView).text = getString(R.string.carousel_animation_fade)
+                                    }
+                                    R.string.carousel_animation_tilt -> {
+                                        PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_TILT)
+                                        (view as TextView).text = getString(R.string.carousel_animation_tilt)
+                                    }
+                                }
+                            }
+                    ).show()
+                }
+        )
+
         val lyricsToggle = Preference(
                 title = R.string.lyrics,
                 summary = R.string.show_lyrics_summary,
@@ -620,6 +668,7 @@ abstract class BasePreferenceFragment : MediaFragment() {
         preferences.add(homeInterface)
         preferences.add(playerHeader)
         preferences.add(playerInterface)
+        preferences.add(carouselAnimation)
         preferences.add(lyricsToggle)
         preferences.add(stackMediaControlsToggle)
         preferences.add(showForwardAndRewindButtons)
