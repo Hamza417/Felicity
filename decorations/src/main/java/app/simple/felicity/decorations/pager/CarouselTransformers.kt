@@ -87,28 +87,4 @@ object CarouselTransformers {
         page.scaleY = scale
         page.alpha = 1f - 0.4f * absPos
     }
-
-    /**
-     * Rotates the cards around the Z axis (like a steering wheel) and pulls them down/up 
-     * to form a curved wheel layout.
-     */
-    val WHEEL: CarouselPageTransformer = CarouselPageTransformer { page, position ->
-        val clampedPos = position.coerceIn(-1f, 1f)
-        val absPos = abs(clampedPos)
-
-        if (AppOrientation.isLandscape()) {
-            page.pivotX = page.width.toFloat()
-            page.pivotY = page.height / 2f
-            page.rotation = 45f * clampedPos
-        } else {
-            page.pivotX = page.width / 2f
-            page.pivotY = page.height.toFloat()
-            page.rotation = 45f * clampedPos
-        }
-
-        val scale = 1f - 0.15f * absPos
-        page.scaleX = scale
-        page.scaleY = scale
-        page.alpha = 1f - 0.5f * absPos
-    }
 }

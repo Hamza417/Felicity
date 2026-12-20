@@ -40,7 +40,6 @@ object PlayerPreferences {
     const val CAROUSEL_ANIMATION_FADE = 2
     const val CAROUSEL_ANIMATION_TILT = 3
     const val CAROUSEL_ANIMATION_ARTFLOW = 4
-    const val CAROUSEL_ANIMATION_WHEEL = 5
 
     fun setCarouselAnimation(value: Int) {
         SharedPreferences.getSharedPreferences().edit { putInt(CAROUSEL_ANIMATION, value) }

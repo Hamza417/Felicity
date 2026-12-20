@@ -547,7 +547,6 @@
     <string name="carousel_animation">Carousel Animation</string>
     <string name="carousel_animation_summary">Choose the animation style when swiping through songs in the Carousel player.</string>
     <string name="tilt">Tilt</string>
-    <string name="wheel">Wheel</string>
     <string name="bars">Bars</string>
     <string name="wave">Wave</string>
     <string name="blocks">Blocks</string>

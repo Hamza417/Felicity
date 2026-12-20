@@ -489,7 +489,6 @@ abstract class BasePreferenceFragment : MediaFragment() {
                         PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> getString(R.string.depth)
                         PlayerPreferences.CAROUSEL_ANIMATION_FADE -> getString(R.string.fade)
                         PlayerPreferences.CAROUSEL_ANIMATION_ARTFLOW -> getString(R.string.artflow)
-                        PlayerPreferences.CAROUSEL_ANIMATION_WHEEL -> getString(R.string.wheel)
                         else -> getString(R.string.tilt)
                     }
                 },
@@ -502,7 +501,6 @@ abstract class BasePreferenceFragment : MediaFragment() {
                                     PopupMenuItem(title = R.string.fade),
                                     PopupMenuItem(title = R.string.tilt),
                                     PopupMenuItem(title = R.string.artflow),
-                                    PopupMenuItem(title = R.string.wheel)
                             ),
                             onMenuItemClick = {
                                 when (it) {
@@ -521,10 +519,6 @@ abstract class BasePreferenceFragment : MediaFragment() {
                                     R.string.artflow -> {
                                         PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_ARTFLOW)
                                         (view as TextView).text = getString(R.string.artflow)
-                                    }
-                                    R.string.wheel -> {
-                                        PlayerPreferences.setCarouselAnimation(PlayerPreferences.CAROUSEL_ANIMATION_WHEEL)
-                                        (view as TextView).text = getString(R.string.wheel)
                                     }
                                 }
                             }
