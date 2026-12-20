@@ -87,6 +87,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -180,6 +181,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     private lateinit var playbackErrorNotifier: PlaybackErrorNotifier
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private var playbackParamsJob: Job? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -531,7 +533,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+        val playWhenReady = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
 
         // The user just picked a decoder: whatever sticky fallback segment was running is over,
         // and the rebuild below must follow the new preference rather than keep FFmpeg.
@@ -563,7 +565,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+        val playWhenReady = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
         val hiresEnabled = AudioPreferences.isHiresOutputEnabled()
 
         Log.i(TAG, "Switching audio mode to: ${if (hiresEnabled) "Hi-Res (32-bit Float)" else "Standard (16-bit PCM)"}")
@@ -689,7 +691,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
          * the one I tapped never starts" report. The manager's last reported state survives
          * the abort and reflects what the user actually asked for.
          */
-        val wasPlayWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+        val wasPlayWhenReady = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
 
         // Temporarily force the FFmpeg extension without touching user preferences.
         renderersFactory?.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -744,7 +746,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val mediaItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         val currentIndex = player.currentMediaItemIndex
         val currentPos = player.currentPosition
-        val playWhenReady = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+        val playWhenReady = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
 
         playerManager.release()
 
@@ -963,8 +965,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * @param pitchSemitones Pitch offset in semitones. 0 = concert pitch, ±12 = ±1 octave.
      */
     private fun applyPlaybackParameters(speed: Float, pitchSemitones: Float) {
-        val pitchMultiplier = 2f.pow(pitchSemitones / 12f).coerceIn(0.5f, 2.0f)
-        player.playbackParameters = PlaybackParameters(speed, pitchMultiplier)
+        playbackParamsJob?.cancel()
+        playbackParamsJob = serviceScope.launch(Dispatchers.Main) {
+            delay(RAPID_SUCCESSION_DEBOUNCE_DURATION.milliseconds) // Debounce rapid back-to-back updates
+            val pitchMultiplier = 2f.pow(pitchSemitones / 12f).coerceIn(0.5f, 2.0f)
+            player.playbackParameters = PlaybackParameters(speed, pitchMultiplier)
+        }
     }
 
     private val playerListener = object : Player.Listener {
@@ -1300,7 +1306,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 // player is often already buffering the next track, which makes isPlaying return
                 // false even though the user is absolutely in "play" mode. Using playWhenReady
                 // instead captures what the user actually wants, not a fleeting buffer state.
-                wasPlayingBeforeTransition = player.playWhenReady || MediaPlaybackManager.isPlaybackActive()
+                wasPlayingBeforeTransition = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
                 // Reset the cached duration so it does not bleed into the next track's skip
                 // check in the unlikely event that STATE_READY is delayed for the new item.
                 currentItemDurationMs = 0L
@@ -1554,15 +1560,19 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        savePlaybackStateToDatabase()
-        if (!(player.playWhenReady || player.mediaItemCount == 0 || MediaPlaybackManager.isPlaybackActive())) {
+        savePlaybackStateToDatabaseBlocking()
+        
+        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+        val shouldStop = currentPlayer == null || !(currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0 || MediaPlaybackManager.isPlaybackActive())
+        
+        if (shouldStop) {
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
-        savePlaybackStateToDatabase()
+        savePlaybackStateToDatabaseBlocking()
         unregisterSharedPreferenceChangeListener()
 
         // Remove the service-level USB DAC listener first so it no longer receives
@@ -1608,8 +1618,29 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     private fun savePlaybackStateToDatabase() {
         serviceScope.launch(Dispatchers.Main.immediate) {
-            val seek = player.currentPosition
+            // The debounced job may fire after the session/player was torn down (e.g. the
+            // activity backgrounded while the timer was pending); saving nothing beats
+            // crashing the whole process in that window.
+            val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+            if (currentPlayer == null) return@launch
 
+            val seek = currentPlayer.currentPosition
+
+            PlaybackStateManager.saveCurrentPlaybackState(
+                    applicationContext,
+                    TAG,
+                    seekOverride = seek
+            )
+        }
+    }
+
+    private fun savePlaybackStateToDatabaseBlocking() {
+        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+        if (currentPlayer == null) return
+
+        val seek = currentPlayer.currentPosition
+
+        runBlocking {
             PlaybackStateManager.saveCurrentPlaybackState(
                     applicationContext,
                     TAG,
@@ -1638,11 +1669,14 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * Called from the player listener whenever the song or isPlaying state changes.
      */
     private fun broadcastWidgetUpdate() {
-        val mediaItem = player.currentMediaItem ?: return
+        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+        if (currentPlayer == null) return
+
+        val mediaItem = currentPlayer.currentMediaItem ?: return
         val currentSong = MediaPlaybackManager.getCurrentSong()
         val title = currentSong?.getProperTitle()
         val artist = currentSong?.getProperArtists()
-        val isPlaying = player.isPlaying
+        val isPlaying = currentPlayer.isPlaying
         val songId = mediaItem.mediaId.toLongOrNull() ?: -1L
 
         val intent = Intent("app.simple.felicity.ACTION_WIDGET_UPDATE").apply {
@@ -1809,7 +1843,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // The hardware HAL mixer rate is what AudioFlinger actually runs at, which may differ
         // from the source or DSP rate. Reading it directly from AudioManager avoids the guess
         // work of picking from a device's supported-rates list.
-        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         val halNativeSampleRate = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
 
         // Hardware output device info
@@ -1874,7 +1908,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             else -> "AudioTrack"
         }
 
-        val mediaId = player.currentMediaItem?.mediaId
+        val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
+        if (currentPlayer == null) return
+
+        val mediaId = currentPlayer.currentMediaItem?.mediaId
         val audioId = mediaId?.toLongOrNull()
         val audio = audioId?.let { id -> cachedSongList.find { it.id == id } }
 
@@ -2426,6 +2463,11 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
          * the skip counter in the song statistics database.
          */
         private const val SKIP_THRESHOLD = 0.30
+
+        /**
+         * Debounce duration for rapid-fire speed and pitch adjustments.
+         */
+        private const val RAPID_SUCCESSION_DEBOUNCE_DURATION = 400L
 
         /**
          * Cooldown window in milliseconds that coalesces rapid-fire [buildAndPushSnapshot]

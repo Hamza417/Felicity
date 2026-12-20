@@ -79,8 +79,8 @@ import app.simple.felicity.ui.pages.AlbumPage
 import app.simple.felicity.ui.pages.ArtistPage
 import app.simple.felicity.ui.panels.Milkdrop
 import app.simple.felicity.ui.player.CarouselPlayer
-import app.simple.felicity.ui.player.DefaultPlayer
 import app.simple.felicity.ui.player.PlayerFaded
+import app.simple.felicity.ui.player.SimplePlayer
 import app.simple.felicity.ui.subpanels.MetadataEditor
 import app.simple.felicity.utils.AdapterUtils.addAudioQualityIcon
 import kotlinx.coroutines.Dispatchers
@@ -402,7 +402,7 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
         val player = when (UserInterfacePreferences.getPlayerInterface()) {
             UserInterfacePreferences.PLAYER_INTERFACE_FADED -> PlayerFaded.newInstance()
             UserInterfacePreferences.PLAYER_INTERFACE_CAROUSEL -> CarouselPlayer.newInstance()
-            else -> DefaultPlayer.newInstance()
+            else -> SimplePlayer.newInstance()
         }
         openFragment(player, BasePlayerFragment.TAG)
     }
@@ -822,7 +822,7 @@ open class MediaFragment : KeyboardScopedFragment(), MiniPlayerPolicy {
     /**
      * Toggles the favorite state of the currently playing song.
      * Updates the [AudioDatabase] and the in-memory [Audio] object, then re-emits
-     * [MediaPlaybackManager.notifyCurrentSongUpdated] so observers (e.g. [DefaultPlayer]) refresh their UI.
+     * [MediaPlaybackManager.notifyCurrentSongUpdated] so observers (e.g. [SimplePlayer]) refresh their UI.
      */
     protected fun toggleFavorite() {
         val audio = MediaPlaybackManager.getCurrentSong() ?: return

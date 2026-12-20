@@ -7,7 +7,6 @@ import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
@@ -16,8 +15,10 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.Interpolator
 import android.view.animation.OvershootInterpolator
 import androidx.annotation.ColorInt
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withRotation
 import app.simple.felicity.decoration.R
 import app.simple.felicity.decorations.knobs.FelicityKnobView.Companion.END
@@ -25,6 +26,8 @@ import app.simple.felicity.decorations.knobs.FelicityKnobView.Companion.HAPTIC_T
 import app.simple.felicity.decorations.knobs.FelicityKnobView.Companion.START
 import app.simple.felicity.decorations.typeface.TypeFace
 import app.simple.felicity.decorations.utils.VibrateUtils.vibrateEffect
+import app.simple.felicity.manager.SharedPreferences.registerSharedPreferenceChangeListener
+import app.simple.felicity.manager.SharedPreferences.unregisterSharedPreferenceChangeListener
 import app.simple.felicity.preferences.AppearancePreferences
 import app.simple.felicity.theme.interfaces.ThemeChangedListener
 import app.simple.felicity.theme.managers.ThemeManager
@@ -35,6 +38,10 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+
+enum class KnobMode {
+    PROGRESS, FIXED
+}
 
 // Default idle color used for arc / tick paints before any theme is applied.
 private const val DEFAULT_ARC_IDLE_COLOR = 0x7A464646
@@ -94,15 +101,21 @@ class FelicityKnobView @JvmOverloads constructor(
     /** Pre-computed canvas-space angle (degrees) for each division line. Set in [recalcGeometry]. */
     private var divisionAngles = FloatArray(0)
 
-    /**
-     * Per-line [ValueAnimator] instances that drive [divisionScales].
-     * Each animator runs independently so lines animate in a natural trailing-wave order
-     * rather than all updating simultaneously on the same lerp tick.
-     */
-    private var divisionAnimators = arrayOfNulls<ValueAnimator>(0)
+    /** Start times (uptimeMillis) for each line's animation to avoid ValueAnimator overhead. */
+    private var divisionStartTimes = LongArray(0)
+
+    /** The scale value at the moment the animation started. */
+    private var divisionStartScales = FloatArray(0)
 
     /** Target scale for each line (0f or 1f). Tracked so redundant animator restarts are skipped. */
     private var divisionTargets = FloatArray(0)
+
+    /** Coordinate array used to batch drawLines calls for progressed division lines. */
+    private var progressedLinesCoordinates = FloatArray(0)
+
+    private var overshootInterpolator = OvershootInterpolator(2.0f)
+    private var decelerateInterpolator = DecelerateInterpolator(1.5f)
+    private var lineInterpolator: Interpolator = decelerateInterpolator
 
     /**
      * Pre-computed cosine of each division angle, populated in [recalcGeometry].
@@ -132,12 +145,6 @@ class FelicityKnobView @JvmOverloads constructor(
 
     /** Paint for the min/max end-stop tick marks. */
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-
-    /** Paint for idle (not-yet-progressed) division lines — drawn in remaining region if needed. */
-    private val divisionIdlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
@@ -178,15 +185,17 @@ class FelicityKnobView @JvmOverloads constructor(
      * The remaining fraction is shared between gap, arc ring, gap, and ticks.
      * Clamped to 0.1..0.95.
      */
-    var knobRadiusFraction: Float = 0.80f
+    var knobRadiusFraction: Float = 0.70f
         set(value) {
-            field = value.coerceIn(0.1f, 0.95f); recalcGeometry()
+            field = value.coerceIn(0.1f, 0.95f)
+            recalcGeometry()
         }
 
     /** Gap between the knob outer edge and the arc/division ring, as fraction of available radius. */
-    var arcGapFraction: Float = 0.06f
+    var arcGapFraction: Float = 0.15f
         set(value) {
-            field = value; recalcGeometry()
+            field = value
+            recalcGeometry()
         }
 
     /**
@@ -195,25 +204,29 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var arcStrokeWidthFraction: Float = 0.01f
         set(value) {
-            field = value; recalcGeometry()
+            field = value
+            recalcGeometry()
         }
 
     /** Gap between the far edge of the arc ring and the near end of the end-stop ticks. */
-    var tickGapFraction: Float = 0.06f
+    var tickGapFraction: Float = 0.08f
         set(value) {
-            field = value; recalcGeometry()
+            field = value
+            recalcGeometry()
         }
 
     /** Length of the end-stop tick marks at min and max, as fraction of available radius. */
     var tickLengthFraction: Float = 0.03f
         set(value) {
-            field = value; recalcGeometry()
+            field = value
+            recalcGeometry()
         }
 
     /** Stroke width of the end-stop ticks, as fraction of available radius. */
     var tickStrokeWidthFraction: Float = 0.01f
         set(value) {
-            field = value; invalidate()
+            field = value
+            invalidate()
         }
 
     /**
@@ -222,7 +235,9 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var divisionCount: Int = 200
         set(value) {
-            field = value.coerceAtLeast(2); resetDivisions(); recalcGeometry()
+            field = value.coerceAtLeast(2)
+            resetDivisions()
+            recalcGeometry()
         }
 
     /**
@@ -231,7 +246,8 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var divisionProgressLengthFraction: Float = 0.07f
         set(value) {
-            field = value; recalcGeometry()
+            field = value
+            recalcGeometry()
         }
 
     /**
@@ -241,40 +257,46 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var divisionIdleLengthFraction: Float = 0.03f
         set(value) {
-            field = value; recalcGeometry()
+            field = value
+            recalcGeometry()
         }
 
     /** Stroke width of every division line, as fraction of available radius. */
     var divisionStrokeWidthFraction: Float = 0.008f
         set(value) {
-            field = value; invalidate()
+            field = value
+            invalidate()
         }
 
     /** Color of accent (progressed) division lines. */
     @ColorInt
     var divisionAccentColor: Int = 0xFF2D85E6.toInt()
         set(value) {
-            field = value; invalidate()
+            field = value
+            invalidate()
         }
 
     /** Color of idle (remaining-region) arc segments. */
     @ColorInt
     var divisionIdleColor: Int = DEFAULT_ARC_IDLE_COLOR
         set(value) {
-            field = value; invalidate()
+            field = value
+            invalidate()
         }
 
     /** Label text size as fraction of available radius. */
     var labelTextSizeFraction: Float = 0.10f
         set(value) {
-            field = value; recalcGeometry()
+            field = value
+            recalcGeometry()
         }
 
     /** Color of the value label rendered between the end-stop ticks. */
     @ColorInt
     var labelColor: Int = DEFAULT_ARC_IDLE_COLOR
         set(value) {
-            field = value; invalidate()
+            field = value
+            invalidate()
         }
 
     /**
@@ -283,7 +305,8 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var tickStartText: String = ""
         set(value) {
-            field = value; invalidate()
+            field = value
+            invalidate()
         }
 
     /**
@@ -292,7 +315,8 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var tickEndText: String = ""
         set(value) {
-            field = value; invalidate()
+            field = value
+            invalidate()
         }
 
     /**
@@ -302,7 +326,8 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var tickLabelTextSizeFraction: Float = 0.05f
         set(value) {
-            field = value; recalcGeometry()
+            field = value
+            recalcGeometry()
         }
 
     /**
@@ -312,24 +337,12 @@ class FelicityKnobView @JvmOverloads constructor(
     @ColorInt
     var tickLabelColor: Int = DEFAULT_ARC_IDLE_COLOR
         set(value) {
-            field = value; invalidate()
-        }
-
-    /** Typeface used for the value label. Defaults to the app medium typeface. */
-    var labelTypeface: Typeface?
-        get() = labelPaint.typeface
-        set(value) {
-            labelPaint.typeface = value ?: Typeface.DEFAULT; invalidate()
+            field = value
+            invalidate()
         }
 
     /** Duration of the programmatic rotation animation in milliseconds. */
     var animationDuration: Long = 400L
-
-    /** Overshoot tension applied on the very first [setKnobPosition] call. */
-    var overshootTension: Float = 2.0f
-
-    /** Deceleration factor applied on all subsequent [setKnobPosition] calls. */
-    var decelerateFactor: Float = 1.5f
 
     /**
      * Duration in milliseconds for each individual division line grow/shrink animation.
@@ -344,7 +357,8 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var centerSnapEnabled: Boolean = false
         set(value) {
-            field = value; invalidate()
+            field = value
+            invalidate()
         }
 
     /**
@@ -353,30 +367,32 @@ class FelicityKnobView @JvmOverloads constructor(
      */
     var snapThreshold: Float = 16f
 
+    /** Mode for the knob: progress (animated division lines) or fixed (static major/minor ticks). */
+    var knobMode: KnobMode = KnobMode.PROGRESS
+        set(value) {
+            field = value
+            recalcGeometry()
+        }
+
+    /** Number of major ticks drawn when in FIXED mode. */
+    var majorTickCount: Int = 11
+        set(value) {
+            field = value
+            recalcGeometry()
+        }
+
+    /** Number of minor ticks between each major tick in FIXED mode. */
+    var minorTicksPerInterval: Int = 4
+        set(value) {
+            field = value
+            recalcGeometry()
+        }
+
     /** Paint for the center-snap tick mark. */
     private val centerTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-
-    /**
-     * Paint for the divider line drawn from the center-tick position toward the knob indicator
-     * tip when [centerSnapEnabled] is true. Shows which side the knob is leaning toward.
-     */
-    private val panLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-
-    /**
-     * Fraction of [knobRadiusPx] at which the indicator dot sits inside the knob circle.
-     * Must match [SimpleBaseKnobDrawable.INDICATOR_DISTANCE_FRACTION] (0.81).
-     * Used to compute the exact tip position for the pan-lean divider line.
-     */
-    var knobIndicatorDistanceFraction: Float = 0.81f
-        set(value) {
-            field = value; invalidate()
-        }
 
     private var cx = 0f
     private var cy = 0f
@@ -417,7 +433,7 @@ class FelicityKnobView @JvmOverloads constructor(
         applyLayerType()
         if (isInEditMode.not()) {
             ThemeManager.addListener(this)
-            app.simple.felicity.manager.SharedPreferences.registerListener(this)
+            registerSharedPreferenceChangeListener()
         }
     }
 
@@ -426,10 +442,9 @@ class FelicityKnobView @JvmOverloads constructor(
         knobDrawable.onDetachedFromKnobView()
         knobDrawable.callback = null
         rotationAnimator?.cancel()
-        divisionAnimators.forEach { it?.cancel() }
         if (isInEditMode.not()) {
             ThemeManager.removeListener(this)
-            app.simple.felicity.manager.SharedPreferences.unregisterListener(this)
+            unregisterSharedPreferenceChangeListener()
         }
     }
 
@@ -474,8 +489,8 @@ class FelicityKnobView @JvmOverloads constructor(
         labelColor = theme.textViewTheme.primaryTextColor
         tickLabelColor = theme.textViewTheme.secondaryTextColor
         tickLabelPaint.color = theme.textViewTheme.secondaryTextColor
-        arcColor = theme.viewGroupTheme.dividerColor
-        divisionIdleColor = theme.viewGroupTheme.dividerColor
+        arcColor = ColorUtils.setAlphaComponent(theme.textViewTheme.primaryTextColor, 20)
+        divisionIdleColor = ColorUtils.setAlphaComponent(theme.textViewTheme.primaryTextColor, 20)
     }
 
     /**
@@ -533,23 +548,27 @@ class FelicityKnobView @JvmOverloads constructor(
         )
 
         // Distribute division lines evenly across the full sweep, endpoints included.
-        // Guard against any array size mismatch across all co-allocated arrays, not just
-        // divisionAngles, so a stale partial resize never causes an ArrayIndexOutOfBoundsException
-        // during the loop below.
-        val n = divisionCount
+        // If in FIXED mode, we pre-calculate exactly the ticks we need instead of the progress segments.
+        val n = if (knobMode == KnobMode.FIXED) {
+            (majorTickCount - 1) * (minorTicksPerInterval + 1) + 1
+        } else {
+            divisionCount
+        }
+
         if (divisionAngles.size != n
                 || divisionScales.size != n
                 || divisionTargets.size != n
-                || divisionAnimators.size != n
+                || divisionStartTimes.size != n
                 || divisionCos.size != n
                 || divisionSin.size != n) {
-            divisionAnimators.forEach { it?.cancel() }
             divisionAngles = FloatArray(n)
             divisionScales = FloatArray(n)
             divisionTargets = FloatArray(n)
-            divisionAnimators = arrayOfNulls(n)
+            divisionStartTimes = LongArray(n)
+            divisionStartScales = FloatArray(n)
             divisionCos = FloatArray(n)
             divisionSin = FloatArray(n)
+            progressedLinesCoordinates = FloatArray(n * 4)
         }
         for (i in 0 until n) {
             val fraction = if (n > 1) i.toFloat() / (n - 1).toFloat() else 0f
@@ -582,15 +601,17 @@ class FelicityKnobView @JvmOverloads constructor(
         invalidate()
     }
 
-    /** Cancels all running per-line animators and resets scale/target/animator arrays to match [divisionCount]. */
+    /** Resets scale and target arrays to match [divisionCount]. */
     private fun resetDivisions() {
-        divisionAnimators.forEach { it?.cancel() }
-        divisionScales = FloatArray(divisionCount)
-        divisionAngles = FloatArray(divisionCount)
-        divisionTargets = FloatArray(divisionCount)
-        divisionAnimators = arrayOfNulls(divisionCount)
-        divisionCos = FloatArray(divisionCount)
-        divisionSin = FloatArray(divisionCount)
+        val n = divisionCount
+        divisionScales = FloatArray(n)
+        divisionAngles = FloatArray(n)
+        divisionTargets = FloatArray(n)
+        divisionStartTimes = LongArray(n)
+        divisionStartScales = FloatArray(n)
+        divisionCos = FloatArray(n)
+        divisionSin = FloatArray(n)
+        progressedLinesCoordinates = FloatArray(n * 4)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -599,7 +620,6 @@ class FelicityKnobView @JvmOverloads constructor(
 
         val idleColor = divisionIdleColor
         val accentColor = divisionAccentColor
-
 
         /**
          * Draw the arc/division ring as two non-overlapping gutter regions:
@@ -615,63 +635,107 @@ class FelicityKnobView @JvmOverloads constructor(
         divisionAccentPaint.strokeWidth = divStrokeWidthPx
 
         val n = divisionAngles.size
-        for (i in 0 until n) {
-            val lineAngle = divisionAngles[i]
-            val scale = divisionScales[i]
+        val now = android.os.SystemClock.uptimeMillis()
+        var needsInvalidate = false
+        val duration = divisionLineDuration.toFloat()
+        var progressedCount = 0
 
-            // Compute the angular half-width of this division line at current scale so the arc
-            // segment starts cleanly after the line's edge (gutter effect).
-            val lineLen = divIdleLengthPx + (divProgressLengthPx - divIdleLengthPx) * scale.coerceAtLeast(0.001f)
-            val halfLineAngleDeg = halfLineAngleDegCached
+        if (knobMode == KnobMode.FIXED) {
+            val knobCanvasAngle = ARC_START_ANGLE + ((knobRotation - START) / (END - START)) * ARC_SWEEP
+            val highlightThreshold = 30f // degrees
+            val baseFixedColor = ColorUtils.setAlphaComponent(labelColor, 80)
 
-            if (scale > 0.001f) {
-                // PROGRESSED — draw the accent division line, no arc.
-                val innerR = arcCentreRadiusPx - lineLen / 2f
-                val outerR = arcCentreRadiusPx + lineLen / 2f
+            for (i in 0 until n) {
+                val angleDeg = divisionAngles[i]
                 val cosA = divisionCos[i]
                 val sinA = divisionSin[i]
+
+                val isMajor = i % (minorTicksPerInterval + 1) == 0
+                val lineLen = if (isMajor) divProgressLengthPx else divIdleLengthPx
+
+                val innerR = arcCentreRadiusPx - lineLen / 2f
+                val outerR = arcCentreRadiusPx + lineLen / 2f
+
+                val distance = abs(angleDeg - knobCanvasAngle)
+                val highlightFraction = (1f - (distance / highlightThreshold)).coerceIn(0f, 1f)
+
+                divisionAccentPaint.color = ColorUtils.blendARGB(baseFixedColor, accentColor, highlightFraction)
+
                 canvas.drawLine(
                         cx + cosA * innerR, cy + sinA * innerR,
                         cx + cosA * outerR, cy + sinA * outerR,
                         divisionAccentPaint
                 )
-            } else {
-                // IDLE —> draw an arc segment in the gap leading up to this line position.
-                // The segment runs from the midpoint after the previous line to just before this one.
-                val prevMidAngle = if (i == 0) ARC_START_ANGLE
-                else (divisionAngles[i - 1] + lineAngle) / 2f
-                val segStart = prevMidAngle
-                val segEnd = lineAngle - halfLineAngleDeg
-                val sweep = segEnd - segStart
-                if (sweep > 0f) {
-                    canvas.drawArc(arcOval, segStart, sweep, false, arcPaint)
+            }
+        } else {
+            for (i in 0 until n) {
+                val target = divisionTargets[i]
+                var scale = divisionScales[i]
+
+                if (scale != target) {
+                    val elapsed = now - divisionStartTimes[i]
+                    if (elapsed >= duration) {
+                        scale = target
+                        divisionScales[i] = scale
+                    } else {
+                        val fraction = elapsed / duration
+                        val interpolated = lineInterpolator.getInterpolation(fraction)
+                        scale = divisionStartScales[i] + (target - divisionStartScales[i]) * interpolated
+                        divisionScales[i] = scale
+                        needsInvalidate = true
+                    }
                 }
 
-                // Also draw the segment from this line to the midpoint toward the next line,
-                // only if the next line is also idle, otherwise the next iteration handles it.
-                val nextMidAngle = if (i == n - 1) ARC_START_ANGLE + ARC_SWEEP
-                else (lineAngle + divisionAngles[i + 1]) / 2f
-                val seg2Start = lineAngle + halfLineAngleDeg
-                val seg2Sweep = nextMidAngle - seg2Start
-                if (seg2Sweep > 0f && (i == n - 1 || divisionScales[i + 1] <= 0.001f)) {
-                    canvas.drawArc(arcOval, seg2Start, seg2Sweep, false, arcPaint)
+                val lineAngle = divisionAngles[i]
+                val lineLen = divIdleLengthPx + (divProgressLengthPx - divIdleLengthPx) * scale.coerceAtLeast(0.001f)
+                val halfLineAngleDeg = halfLineAngleDegCached
+
+                if (scale > 0.001f) {
+                    // PROGRESSED — add to batched drawLines array.
+                    val innerR = arcCentreRadiusPx - lineLen / 2f
+                    val outerR = arcCentreRadiusPx + lineLen / 2f
+                    val cosA = divisionCos[i]
+                    val sinA = divisionSin[i]
+                    progressedLinesCoordinates[progressedCount++] = cx + cosA * innerR
+                    progressedLinesCoordinates[progressedCount++] = cy + sinA * innerR
+                    progressedLinesCoordinates[progressedCount++] = cx + cosA * outerR
+                    progressedLinesCoordinates[progressedCount++] = cy + sinA * outerR
+                } else {
+                    // IDLE —> draw an arc segment in the gap leading up to this line position.
+                    // The segment runs from the midpoint after the previous line to just before this one.
+                    val prevMidAngle = if (i == 0) ARC_START_ANGLE
+                    else (divisionAngles[i - 1] + lineAngle) / 2f
+                    val segEnd = lineAngle - halfLineAngleDeg
+                    val sweep = segEnd - prevMidAngle
+                    if (sweep > 0f) {
+                        canvas.drawArc(arcOval, prevMidAngle, sweep, false, arcPaint)
+                    }
+
+                    // Also draw the segment from this line to the midpoint toward the next line,
+                    // only if the next line is also idle, otherwise the next iteration handles it.
+                    val nextMidAngle = if (i == n - 1) ARC_START_ANGLE + ARC_SWEEP
+                    else (lineAngle + divisionAngles[i + 1]) / 2f
+                    val seg2Start = lineAngle + halfLineAngleDeg
+                    val seg2Sweep = nextMidAngle - seg2Start
+                    if (seg2Sweep > 0f && (i == n - 1 || divisionScales[i + 1] <= 0.001f)) {
+                        canvas.drawArc(arcOval, seg2Start, seg2Sweep, false, arcPaint)
+                    }
                 }
             }
+        }
+
+        if (progressedCount > 0) {
+            canvas.drawLines(progressedLinesCoordinates, 0, progressedCount, divisionAccentPaint)
         }
 
         // End-stop tick marks at the min (ARC_START_ANGLE) and max (ARC_START_ANGLE + ARC_SWEEP).
         tickPaint.strokeWidth = tickStrokeWidthPx
         tickPaint.color = currentArcColor()
-        drawTick(canvas, ARC_START_ANGLE, tickStartText)
-        drawTick(canvas, ARC_START_ANGLE + ARC_SWEEP, tickEndText)
+        drawTick(canvas, START_TICK_COS, START_TICK_SIN, tickStartText)
+        drawTick(canvas, END_TICK_COS, END_TICK_SIN, tickEndText)
 
         // Center-snap tick: a taller, accent-colored mark at the exact midpoint of the arc.
         if (centerSnapEnabled) {
-            val centreArcAngle = ARC_START_ANGLE + ARC_SWEEP / 2f  // 270° canvas = 12-o'clock
-
-            val centreRad = Math.toRadians(centreArcAngle.toDouble())
-            val cosCentre = cos(centreRad).toFloat()
-            val sinCentre = sin(centreRad).toFloat()
             val innerR = arcCentreRadiusPx - divProgressLengthPx
             val outerR = arcCentreRadiusPx + divProgressLengthPx
 
@@ -679,37 +743,11 @@ class FelicityKnobView @JvmOverloads constructor(
             centerTickPaint.strokeWidth = divStrokeWidthPx * 2f
             centerTickPaint.color = divisionAccentColor
             canvas.drawLine(
-                    cx + cosCentre * innerR, cy + sinCentre * innerR,
-                    cx + cosCentre * outerR, cy + sinCentre * outerR,
-                    centerTickPaint
-            )
-
-            // Pan-lean line: starts at the inner face of the center tick (on the arc, pointing
-            // toward the knob) and ends at the rotating indicator dot tip.
-            // As the knob leans left or right the line pivots away from 12-o'clock, giving an
-            // immediate visual cue of which side is weighted and by how much.
-            //
-            // knobRotation = 0  → indicator at top    → canvas direction = -90° (12 o'clock)
-            // knobRotation = -150 → full left          → canvas direction = -240° (= 120°, left)
-            // knobRotation = +150 → full right         → canvas direction = +60°  (right)
-            val lean = (knobRotation / END).coerceIn(-1f, 1f)
-            val leanAbs = abs(lean)
-            // Pan line fades in as the knob moves away from center (invisible at exact center).
-            val panAlpha = (0xFF * leanAbs).toInt().coerceIn(0, 0xFF)
-
-            val indicatorCanvasAngleDeg = knobRotation - 90f
-            val indicatorRad = Math.toRadians(indicatorCanvasAngleDeg.toDouble())
-            val cosInd = cos(indicatorRad).toFloat()
-            val sinInd = sin(indicatorRad).toFloat()
-            val tipR = knobRadiusPx * knobIndicatorDistanceFraction
-
-            panLinePaint.strokeWidth = divStrokeWidthPx * 1.5f
-            panLinePaint.color = (divisionAccentColor and 0x00FFFFFF) or (panAlpha shl 24)
-
-            canvas.drawLine(
-                    cx + cosCentre * innerR, cy + sinCentre * innerR,
-                    cx + cosInd * tipR, cy + sinInd * tipR,
-                    panLinePaint
+                    /* startX = */ cx + CENTRE_TICK_COS * innerR,
+                    /* startY = */ cy + CENTRE_TICK_SIN * innerR,
+                    /* stopX = */ cx + CENTRE_TICK_COS * outerR,
+                    /* stopY = */ cy + CENTRE_TICK_SIN * outerR,
+                    /* paint = */ centerTickPaint
             )
         }
 
@@ -722,6 +760,10 @@ class FelicityKnobView @JvmOverloads constructor(
         // Knob circle — rotated around the view center; visually clamped to START..END.
         canvas.withRotation(knobRotation.coerceIn(START, END), cx, cy) {
             knobDrawable.draw(this)
+        }
+
+        if (needsInvalidate) {
+            invalidate()
         }
     }
 
@@ -738,9 +780,12 @@ class FelicityKnobView @JvmOverloads constructor(
      * When [centreCanvasAngle] is [Float.NaN] the original left-to-knob sweep is used.
      */
     private fun updateDivisionAnimators(knobCanvasAngle: Float, centreCanvasAngle: Float = Float.NaN) {
-        val interpolator = DecelerateInterpolator(decelerateFactor).takeIf { !firstPositionSet }
-            ?: OvershootInterpolator(overshootTension)
+        if (knobMode == KnobMode.FIXED) return // No animators in fixed mode
+        lineInterpolator = if (firstPositionSet) overshootInterpolator else decelerateInterpolator
         val centreMode = centreCanvasAngle.isFinite()
+        val now = android.os.SystemClock.uptimeMillis()
+        var needsInvalidate = false
+
         for (i in divisionAngles.indices) {
             val lineAngle = divisionAngles[i]
             val newTarget = if (centreMode) {
@@ -758,33 +803,26 @@ class FelicityKnobView @JvmOverloads constructor(
             if (newTarget == divisionTargets[i]) continue  // target unchanged — nothing to do
 
             divisionTargets[i] = newTarget
-            val fromScale = divisionScales[i]  // pick up from wherever the scale currently sits
-            divisionAnimators[i]?.cancel()
-            divisionAnimators[i] = ValueAnimator.ofFloat(fromScale, newTarget).apply {
-                duration = divisionLineDuration
-                this.interpolator = interpolator
-                addUpdateListener { anim ->
-                    divisionScales[i] = anim.animatedValue as Float
-                    invalidate()
-                }
-                start()
-            }
+            divisionStartScales[i] = divisionScales[i]
+            divisionStartTimes[i] = now
+            needsInvalidate = true
+        }
+
+        if (needsInvalidate) {
+            invalidate()
         }
     }
 
     /**
      * Draws a single end-stop tick mark radiating outward from [tickStartRadiusPx] to
-     * [tickEndRadiusPx] at the given canvas-space angle, then renders [label] just beyond
-     * the tick end along the same radial direction when the string is non-empty.
+     * [tickEndRadiusPx] at the given precomputed canvas-space angle cosines/sines,
+     * then renders [label] just beyond the tick end along the same radial direction
+     * when the string is non-empty.
      *
      * The label text is sized by [tickLabelTextSizeFraction] — intentionally tiny so it
      * never competes visually with the arc ring or value label.
      */
-    private fun drawTick(canvas: Canvas, angleDeg: Float, label: String = "") {
-        val rad = Math.toRadians(angleDeg.toDouble())
-        val cosA = cos(rad).toFloat()
-        val sinA = sin(rad).toFloat()
-
+    private fun drawTick(canvas: Canvas, cosA: Float, sinA: Float, label: String = "") {
         // Tick line
         canvas.drawLine(
                 cx + cosA * tickStartRadiusPx, cy + sinA * tickStartRadiusPx,
@@ -810,6 +848,7 @@ class FelicityKnobView @JvmOverloads constructor(
     private fun handleTouch(event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
                 rotationAnimator?.cancel()
                 rotationAnimator = null
                 knobDrawable.onPressedStateChanged(true, 300)
@@ -868,19 +907,20 @@ class FelicityKnobView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 knobDrawable.onPressedStateChanged(false, 300)
+                var finalValue = getKnobPosition()
                 // Snap to center (50 %) if within the snap threshold
                 if (centerSnapEnabled) {
                     val centreAngle = valueToAngle(50f)
                     if (abs(knobRotation - centreAngle) <= snapThreshold) {
                         val wasAlreadyAtCentre = knobRotation == centreAngle
                         animateTo(centreAngle)
-                        val snappedValue = 50f
-                        labelText = listener?.onLabel(snappedValue) ?: ""
-                        listener?.onRotate(snappedValue)
+                        finalValue = 50f
+                        labelText = listener?.onLabel(finalValue) ?: ""
+                        listener?.onRotate(finalValue)
                         if (!wasAlreadyAtCentre) vibrateHeavyTick()
                     }
                 }
-                listener?.onUserInteractionEnd(getKnobPosition())
+                listener?.onUserInteractionEnd(finalValue)
                 return true
             }
         }
@@ -892,9 +932,9 @@ class FelicityKnobView @JvmOverloads constructor(
      * and positive values clockwise. Returns a value in -180..180.
      */
     private fun calculateAngle(x: Float, y: Float): Float {
-        val px = (x / width.toFloat()) - 0.5
-        val py = (1.0 - y / height.toFloat()) - 0.5
-        var angle = (-Math.toDegrees(atan2(py, px))).toFloat() + 90f
+        val dx = x - cx
+        val dy = cy - y // Y goes down on screen, so invert
+        var angle = (-Math.toDegrees(atan2(dy.toDouble(), dx.toDouble()))).toFloat() + 90f
         if (angle > 180f) angle -= 360f
         return angle
     }
@@ -917,10 +957,6 @@ class FelicityKnobView @JvmOverloads constructor(
             pendingVolume = volume
             debounceRunnable?.let { debounceHandler.removeCallbacks(it) }
             debounceRunnable = Runnable {
-                // Pulse indicator only when this is a genuine external update, not the initial setup.
-                if (!firstPositionSet) {
-                    knobDrawable.onProgrammaticPositionChanged()
-                }
                 animateTo(valueToAngle(pendingVolume))
             }
             debounceHandler.postDelayed(debounceRunnable!!, 100)
@@ -928,9 +964,6 @@ class FelicityKnobView @JvmOverloads constructor(
             rotationAnimator?.cancel()
             knobRotation = valueToAngle(volume)
             labelText = listener?.onLabel(volume) ?: ""
-            if (!firstPositionSet) {
-                knobDrawable.onProgrammaticPositionChanged()
-            }
             firstPositionSet = false
             onKnobRotationChanged(snapDivisions = true)
             invalidate()
@@ -942,8 +975,8 @@ class FelicityKnobView @JvmOverloads constructor(
     private fun animateTo(targetAngle: Float) {
         val clamped = targetAngle.coerceIn(START, END)
         rotationAnimator?.cancel()
-        val interpolator = if (firstPositionSet) OvershootInterpolator(overshootTension)
-        else DecelerateInterpolator(decelerateFactor)
+        val interpolator = if (firstPositionSet) overshootInterpolator
+        else decelerateInterpolator
         firstPositionSet = false
         val from = knobRotation
         rotationAnimator = ValueAnimator.ofFloat(from, clamped).apply {
@@ -983,27 +1016,6 @@ class FelicityKnobView @JvmOverloads constructor(
         tickStartText = startText
         tickEndText = endText
         // invalidate() is triggered by each property setter individually.
-    }
-
-    /**
-     * Replaces the knob visual with a custom [BaseKnobDrawable] implementation.
-     *
-     * The previous drawable's [BaseKnobDrawable.onDetachedFromKnobView] is called first so
-     * it can unregister any listeners. The new drawable's
-     * [BaseKnobDrawable.onAttachedToKnobView] is then called immediately if the view is
-     * already attached to a window, and [Drawable.Callback] is wired so that
-     * [android.graphics.drawable.Drawable.invalidateSelf] correctly triggers [invalidate].
-     */
-    fun setKnobDrawable(drawable: BaseKnobDrawable) {
-        knobDrawable.onDetachedFromKnobView()
-        knobDrawable.callback = null
-        knobDrawable = drawable
-        knobDrawable.callback = this
-        if (isAttachedToWindow) {
-            knobDrawable.onAttachedToKnobView()
-            applyLayerType()
-        }
-        recalcGeometry()
     }
 
     /**
@@ -1060,8 +1072,8 @@ class FelicityKnobView @JvmOverloads constructor(
      * cascading wave of per-line animators that choke the main thread.
      */
     private fun snapDivisionScales(knobCanvasAngle: Float, centreCanvasAngle: Float) {
+        if (knobMode == KnobMode.FIXED) return // No division scales in fixed mode
         val centreMode = centreCanvasAngle.isFinite()
-        divisionAnimators.forEach { it?.cancel() }
         for (i in divisionAngles.indices) {
             val lineAngle = divisionAngles[i]
             val target = if (centreMode) {
@@ -1076,7 +1088,7 @@ class FelicityKnobView @JvmOverloads constructor(
             }
             divisionScales[i] = target
             divisionTargets[i] = target
-            divisionAnimators[i] = null
+            divisionStartScales[i] = target
         }
     }
 
@@ -1113,6 +1125,15 @@ class FelicityKnobView @JvmOverloads constructor(
 
         /** Total angular sweep of the arc from min to max (END − START = 300°). */
         private const val ARC_SWEEP = 300f
+
+        private val START_TICK_COS = cos(Math.toRadians(ARC_START_ANGLE.toDouble())).toFloat()
+        private val START_TICK_SIN = sin(Math.toRadians(ARC_START_ANGLE.toDouble())).toFloat()
+        
+        private val END_TICK_COS = cos(Math.toRadians((ARC_START_ANGLE + ARC_SWEEP).toDouble())).toFloat()
+        private val END_TICK_SIN = sin(Math.toRadians((ARC_START_ANGLE + ARC_SWEEP).toDouble())).toFloat()
+        
+        private val CENTRE_TICK_COS = cos(Math.toRadians((ARC_START_ANGLE + ARC_SWEEP / 2f).toDouble())).toFloat()
+        private val CENTRE_TICK_SIN = sin(Math.toRadians((ARC_START_ANGLE + ARC_SWEEP / 2f).toDouble())).toFloat()
 
         /**
          * Minimum cumulative rotation in degrees between successive light-tick haptic pulses.

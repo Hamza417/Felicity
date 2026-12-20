@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.Interpolator
 import android.widget.TextView
 import androidx.annotation.AttrRes
 import androidx.annotation.ColorInt
@@ -18,6 +19,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.math.MathUtils
 import androidx.core.widget.TextViewCompat
 import com.google.android.material.animation.ArgbEvaluatorCompat
+import app.simple.felicity.shared.R
 
 object ColorUtils {
 
@@ -183,67 +185,97 @@ object ColorUtils {
     }
 
     fun ViewGroup.animateColorChange(endColor: Int) {
-        val colorAnim = ValueAnimator.ofObject(
-                ArgbEvaluatorCompat(),
-                this.backgroundTintList?.defaultColor,
-                endColor
-        )
-        colorAnim.duration = 500L
-        colorAnim.interpolator = DecelerateInterpolator()
-        colorAnim.addUpdateListener { animation ->
-            this.backgroundTintList = ColorStateList.valueOf(animation.animatedValue as Int)
-        }
-        colorAnim.start()
+        animateColorReusing(
+                tagKey = R.id.tag_tint_animator,
+                startColor = this.backgroundTintList?.defaultColor ?: endColor,
+                endColor = endColor,
+                duration = 500L,
+                interpolator = DecelerateInterpolator()
+        ) { color -> this.backgroundTintList = ColorStateList.valueOf(color) }
     }
 
     fun View.animateColorChange(endColor: Int) {
-        val colorAnim = ValueAnimator.ofObject(
-                ArgbEvaluatorCompat(),
-                this.backgroundTintList?.defaultColor,
-                endColor
-        )
-        colorAnim.duration = 500L
-        colorAnim.interpolator = DecelerateInterpolator()
-        colorAnim.addUpdateListener { animation ->
-            this.backgroundTintList = ColorStateList.valueOf(animation.animatedValue as Int)
-        }
-        colorAnim.start()
+        animateColorReusing(
+                tagKey = R.id.tag_tint_animator,
+                startColor = this.backgroundTintList?.defaultColor ?: endColor,
+                endColor = endColor,
+                duration = 500L,
+                interpolator = DecelerateInterpolator()
+        ) { color -> this.backgroundTintList = ColorStateList.valueOf(color) }
     }
 
     fun TextView.animateColorChange(endColor: Int) {
-        val colorAnim =
-            ValueAnimator.ofObject(ArgbEvaluatorCompat(), this.currentTextColor, endColor)
-        colorAnim.duration = 500L
-        colorAnim.interpolator = DecelerateInterpolator(1.5F)
-        colorAnim.addUpdateListener { animation -> this.setTextColor(animation.animatedValue as Int) }
-        colorAnim.start()
+        animateColorReusing(
+                tagKey = R.id.tag_text_color_animator,
+                startColor = this.currentTextColor,
+                endColor = endColor,
+                duration = 500L,
+                interpolator = DecelerateInterpolator(1.5F)
+        ) { color -> this.setTextColor(color) }
     }
 
     fun AppCompatButton.animateColorChange(endColor: Int) {
-        val colorAnim = ValueAnimator.ofObject(
-                ArgbEvaluatorCompat(),
-                this.backgroundTintList!!.defaultColor,
-                endColor
-        )
-        colorAnim.duration = 500L
-        colorAnim.interpolator = DecelerateInterpolator(1.5F)
-        colorAnim.addUpdateListener { animation ->
-            this.backgroundTintList = ColorStateList.valueOf(animation.animatedValue as Int)
-        }
-        colorAnim.start()
+        animateColorReusing(
+                tagKey = R.id.tag_tint_animator,
+                startColor = this.backgroundTintList?.defaultColor ?: endColor,
+                endColor = endColor,
+                duration = 500L,
+                interpolator = DecelerateInterpolator(1.5F)
+        ) { color -> this.backgroundTintList = ColorStateList.valueOf(color) }
     }
 
     fun AppCompatTextView.animateDrawableColorChange(startColor: Int, endColor: Int) {
-        val colorAnim = ValueAnimator.ofObject(ArgbEvaluatorCompat(), startColor, endColor)
-        colorAnim.duration = 500L
-        colorAnim.interpolator = DecelerateInterpolator(1.5F)
-        colorAnim.addUpdateListener { animation ->
-            TextViewCompat.setCompoundDrawableTintList(
-                    this,
-                    ColorStateList.valueOf(animation.animatedValue as Int)
-            )
+        animateColorReusing(
+                tagKey = R.id.tag_drawable_color_animator,
+                startColor = startColor,
+                endColor = endColor,
+                duration = 500L,
+                interpolator = DecelerateInterpolator(1.5F)
+        ) { color ->
+            TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(color))
         }
-        colorAnim.start()
+    }
+
+    /**
+     * Restarts the one colour animator owned by this view, creating it only the first time.
+     *
+     * <p>Every accent change used to allocate a new [ValueAnimator], its update listener and
+     * its internals for every themed view on screen. When the accent follows the album art
+     * that happens on every track, which is a steady drip of main-thread garbage for no
+     * visible gain — see issue #224 (R2). Restarting from the current colour keeps the
+     * animation honest when a second change arrives mid-flight.</p>
+     *
+     * <p>The listener is bound once and never replaced, so [tagKey] must identify the
+     * property being animated — never reuse one tag for two different properties on the
+     * same view. Sharing a tag makes the second caller's colours run through the first
+     * caller's listener (a drawable tint fade ends up repainting the text, and vice versa).</p>
+     */
+    private fun View.animateColorReusing(
+            tagKey: Int,
+            startColor: Int,
+            endColor: Int,
+            duration: Long,
+            interpolator: Interpolator,
+            onColor: (Int) -> Unit
+    ) {
+        var animator = getTag(tagKey) as? ValueAnimator
+
+        if (animator == null) {
+            animator = ValueAnimator.ofObject(ArgbEvaluatorCompat(), startColor, endColor)
+            animator.duration = duration
+            animator.interpolator = interpolator
+            // The listener is bound once and only reads the animation value, so the same
+            // instance can serve every later colour change on this view.
+            animator.addUpdateListener { animation -> onColor(animation.animatedValue as Int) }
+            setTag(tagKey, animator)
+        } else {
+            animator.cancel()
+            animator.setObjectValues(startColor, endColor)
+            animator.duration = duration
+            animator.interpolator = interpolator
+        }
+
+        animator.start()
     }
 
     /**

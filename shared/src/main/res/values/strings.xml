@@ -227,6 +227,15 @@
     <string name="skip_hidden_files_summary">Exclude dot-prefixed audio files (e.g. .song.mp3) from the library scan.</string>
     <string name="skip_hidden_folders">Skip Hidden Folders</string>
     <string name="skip_hidden_folders_summary">Exclude dot-prefixed directories (e.g. .music/) and their contents from the library scan.</string>
+    <string name="mixes_blacklist">Mixes Blacklist</string>
+    <string name="mixes_blacklist_desc">Folders excluded from Recommended, Discover and Random Picks.</string>
+    <string name="mixes_blacklist_screen_summary">Songs in the folders you select will never appear in the mixes.</string>
+    <string name="mixes_blacklist_count">%1$d folders excluded</string>
+    <string name="mixes_blacklist_none">No folders excluded</string>
+    <string name="mixes_blacklist_clear_all">Clear all</string>
+    <string name="mixes_blacklist_excluded_by_parent">Already excluded by a parent folder</string>
+    <string name="mixes_blacklist_no_folders">No music folders yet. Add one from Manage Music Folders.</string>
+    <string name="mixes_blacklist_cleared">Mixes blacklist cleared</string>
     <string name="paste_lyrics_here">Paste Lyrics Here</string>
     <string name="save">Save</string>
     <string name="volume">Volume</string>
@@ -545,8 +554,6 @@
     <string name="current_queue">Queue %1$d</string>
     <string name="rename">Rename</string>
     <string name="clear_queue">Clear</string>
-    <string name="volume_controls">Volume Controls</string>
-    <string name="volume_controls_summary">Show volume controls when volume buttons are pressed.</string>
     <string name="usb_dac_control_summary">Use app\'s internal DAC driver to create a direct audio output via DAC.</string>
     <string name="stack_media_controls">Stack Media Controls</string>
     <string name="stack_media_controls_summary">Stack media controls with waveform to create more vertical space.</string>
@@ -576,8 +583,6 @@
     <string name="final_action_summary">Final action taken after the countdown finishes.</string>
     <string name="finish_last_song">Finish Last Song</string>
     <string name="finish_last_song_summary">Wait till the last playing song is finished before executing the final action.</string>
-    <string name="volume_knob_position">Volume Knob Position</string>
-    <string name="volume_knob_position_summary">Change the position of the volume knob.</string>
     <string name="left">Left</string>
     <string name="right">Right</string>
     <string name="center">Center</string>
@@ -599,4 +604,5 @@
     <string name="felicity_inure_bundle">Felicity &amp; Inure Bundle</string>
     <string name="felicity_inure_bundle_summary">Get 20% discount on purchasing Felicity &amp; Inure together.</string>
     <string name="drag_lock">Drag Lock</string>
+    <string name="add_band">Add Band</string>
 </resources>

@@ -10,7 +10,7 @@ import app.simple.felicity.adapters.preference.AdapterPanelVisibility
 import app.simple.felicity.databinding.FragmentGenericRecyclerViewBinding
 import app.simple.felicity.decorations.toggles.FelicitySwitch
 import app.simple.felicity.enums.PreferenceType
-import app.simple.felicity.extensions.fragments.PreferenceFragment
+import app.simple.felicity.extensions.fragments.BasePreferenceFragment
 import app.simple.felicity.models.Preference
 import app.simple.felicity.preferences.UserInterfacePreferences
 import java.util.function.Supplier
@@ -25,7 +25,7 @@ import java.util.function.Supplier
  *
  * @author Hamza417
  */
-class PanelVisibility : PreferenceFragment() {
+class PanelVisibility : BasePreferenceFragment() {
 
     private lateinit var panelBinding: FragmentGenericRecyclerViewBinding
 

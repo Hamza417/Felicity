@@ -29,6 +29,16 @@ object LibraryPreferences {
      */
     const val CONFIRM_QUEUE_REPLACEMENT = "confirm_queue_replacement"
 
+    /**
+     * Set of SAF document URIs whose songs must never be used as candidates for the
+     * auto-generated mixes (Recommended, Discover and Random Picks).
+     *
+     * Each entry is a tree-scoped document URI, so it carries the provider authority,
+     * the tree document ID and the document ID of the excluded folder. That makes it
+     * possible to match a song to its source folder without touching the database.
+     */
+    const val MIXES_FOLDER_BLACKLIST = "mixes_folder_blacklist"
+
     private const val ARTIST_WHITELIST = "artist_whitelist"
 
     // ----------------------------------------------------------------------------------------------------- //
@@ -164,6 +174,32 @@ object LibraryPreferences {
 
     fun setConfirmQueueReplacementEnabled(enabled: Boolean) {
         SharedPreferences.getSharedPreferences().edit { putBoolean(CONFIRM_QUEUE_REPLACEMENT, enabled) }
+    }
+
+    // ------------------------------------------------------------------------------------------------------ //
+
+    /**
+     * Returns the folders that are currently excluded from the auto-generated mixes.
+     *
+     * The stored values are tree-scoped SAF document URIs, one per excluded folder.
+     * The returned set is a defensive copy, so callers can mutate it freely.
+     */
+    fun getMixesFolderBlacklist(): Set<String> {
+        return SharedPreferences.getSharedPreferences()
+            .getStringSet(MIXES_FOLDER_BLACKLIST, emptySet())
+            ?.toSet() ?: emptySet()
+    }
+
+    fun setMixesFolderBlacklist(uris: Set<String>) {
+        SharedPreferences.getSharedPreferences().edit {
+            putStringSet(MIXES_FOLDER_BLACKLIST, uris.toSet())
+        }
+    }
+
+    fun clearMixesFolderBlacklist() {
+        SharedPreferences.getSharedPreferences().edit {
+            putStringSet(MIXES_FOLDER_BLACKLIST, emptySet())
+        }
     }
 }
 

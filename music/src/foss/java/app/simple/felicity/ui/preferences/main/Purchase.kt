@@ -10,13 +10,13 @@ import app.simple.felicity.R
 import app.simple.felicity.dialogs.app.GumroadLicenseKey.Companion.showGumroadLicenseKey
 import app.simple.felicity.dialogs.app.Warning.Companion.showWarning
 import app.simple.felicity.enums.PreferenceType
-import app.simple.felicity.extensions.fragments.PreferenceFragment
+import app.simple.felicity.extensions.fragments.BasePreferenceFragment
 import app.simple.felicity.manager.SharedPreferences.registerEncryptedSharedPreferencesListener
 import app.simple.felicity.manager.SharedPreferences.unregisterEncryptedSharedPreferencesListener
 import app.simple.felicity.models.Preference
 import app.simple.felicity.preferences.TrialPreferences
 
-class Purchase : PreferenceFragment() {
+class Purchase : BasePreferenceFragment() {
 
     override val titleRes: Int
         get() = R.string.purchase
