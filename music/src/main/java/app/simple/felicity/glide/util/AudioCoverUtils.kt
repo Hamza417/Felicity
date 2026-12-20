@@ -11,10 +11,11 @@ import app.simple.felicity.glide.transformation.Darken
 import app.simple.felicity.glide.transformation.Greyscale
 import app.simple.felicity.glide.transformation.Padding
 import app.simple.felicity.glide.transformation.RoundedCorners
-
 import app.simple.felicity.glide.transformation.VignetteTransformation
+import app.simple.felicity.glide.transitions.AlwaysFadeInTransition
 import app.simple.felicity.preferences.AlbumArtPreferences
 import app.simple.felicity.preferences.AppearancePreferences
+import com.bumptech.glide.GenericTransitionOptions
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.Transformation
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -42,7 +43,8 @@ object AudioCoverUtils {
             darken: Boolean = false,
             crop: Boolean = true,
             vignette: Boolean = false,
-            bezierGradient: Boolean = false
+            bezierGradient: Boolean = false,
+            alwaysFade: Boolean = false
     ) {
         val transformations = mutableListOf<Transformation<Bitmap>>()
 
@@ -63,18 +65,23 @@ object AudioCoverUtils {
             )
         }
 
-        val glideRequest = Glide.with(this)
+        var glideRequest = Glide.with(this)
             .asBitmap()
             .dontTransform() // This way we can apply our own transformations and skip the module specific ones
             .transform(*transformations.toTypedArray())
             .load(item)
             .diskCacheStrategy(DiskCacheStrategy.ALL)
-            .error(R.drawable.ic_felicity)
+        
+        if (alwaysFade) {
+            glideRequest = glideRequest.transition(GenericTransitionOptions.with(AlwaysFadeInTransition()))
+        }
+            
+        glideRequest = glideRequest.error(R.drawable.ic_felicity)
 
         glideRequest.into(this)
     }
 
-    fun ImageView.loadArtCoverWithPayload(item: Any) {
+    fun ImageView.loadArtCoverWithPayload(item: Any, alwaysFade: Boolean = false) {
         loadArtCover(
                 item = item,
                 shadow = AlbumArtPreferences.isShadowEnabled(),
@@ -82,7 +89,8 @@ object AudioCoverUtils {
                 greyscale = AlbumArtPreferences.isGreyscaleEnabled(),
                 darken = false,
                 crop = AlbumArtPreferences.isCropEnabled(),
-                roundedCorners = AlbumArtPreferences.isRoundedCornersEnabled())
+                roundedCorners = AlbumArtPreferences.isRoundedCornersEnabled(),
+                alwaysFade = alwaysFade)
     }
 
     /**
@@ -111,7 +119,8 @@ object AudioCoverUtils {
             darken: Boolean = false,
             crop: Boolean = true,
             vignette: Boolean = false,
-            bezierGradient: Boolean = false
+            bezierGradient: Boolean = false,
+            alwaysFade: Boolean = false
     ) {
         scheduleArtCover(delayMs) {
             loadArtCover(
@@ -123,7 +132,8 @@ object AudioCoverUtils {
                     darken = darken,
                     crop = crop,
                     vignette = vignette,
-                    bezierGradient = bezierGradient
+                    bezierGradient = bezierGradient,
+                    alwaysFade = alwaysFade
             )
         }
     }
@@ -131,15 +141,16 @@ object AudioCoverUtils {
     /** Debounced variant of [loadArtCoverWithPayload]; see [loadArtCoverDebounced]. */
     fun ImageView.loadArtCoverWithPayloadDebounced(
             item: Any,
-            delayMs: Long = DEFAULT_ART_DEBOUNCE_MS
+            delayMs: Long = DEFAULT_ART_DEBOUNCE_MS,
+            alwaysFade: Boolean = false
     ) {
-        scheduleArtCover(delayMs) { loadArtCoverWithPayload(item) }
+        scheduleArtCover(delayMs) { loadArtCoverWithPayload(item, alwaysFade) }
     }
 
     /**
      * Drops a pending debounced request for this view and releases whatever Glide is
      * currently holding, so a recycled page cannot flash the previous track's cover and
-     * cancelled requests stop pinning pixel buffers.
+     * canceled requests stop pinning pixel buffers.
      */
     fun ImageView.cancelArtCover() {
         (getTag(R.id.tag_art_cover_request) as? Runnable)?.let { removeCallbacks(it) }
@@ -250,7 +261,7 @@ object AudioCoverUtils {
 
     /**
      * Loads album art for [item] into a plain [Bitmap] delivered via [onBitmap].
-     * Designed for canvas-drawn views such as [MiniPlayerView] that do not hold
+     * Designed for canvas-drawn views such as [app.simple.felicity.decorations.miniplayer.MiniPlayer] that do not hold
      * an [ImageView] reference.  Cancellation is caller-managed — call
      * [Glide.with(context).clear(target)] with the returned target if needed;
      * here we simply pass `null` on clear.

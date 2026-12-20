@@ -278,7 +278,7 @@ abstract class BasePlayerFragment : MediaFragment() {
                             // the first page after opening the player — loads as usual.
                             val delay = artCoverDebounceDelay()
                             if (UserInterfacePreferences.isCarouselInterface()) {
-                                iv.loadArtCoverWithPayloadDebounced(audio, delay)
+                                iv.loadArtCoverWithPayloadDebounced(audio, delay, alwaysFade = true)
                             } else {
                                 iv.loadArtCoverDebounced(
                                         item = audio,
@@ -288,7 +288,8 @@ abstract class BasePlayerFragment : MediaFragment() {
                                         roundedCorners = false,
                                         blur = false,
                                         greyscale = AlbumArtPreferences.isGreyscaleEnabled(),
-                                        darken = false
+                                        darken = false,
+                                        alwaysFade = true
                                 )
                             }
                         },

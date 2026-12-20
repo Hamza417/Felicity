@@ -1312,6 +1312,19 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
             if (reason == Player.DISCONTINUITY_REASON_SEEK && !isItemSwitch) {
                 debouncedSavePlaybackState()
+
+                if (currentItemDurationMs > 0
+                        && oldPosition.positionMs >= currentItemDurationMs * REPLAY_END_THRESHOLD
+                        && newPosition.positionMs <= currentItemDurationMs * REPLAY_START_THRESHOLD) {
+                    val audioId = player.currentMediaItem?.mediaId?.toLongOrNull()
+                    if (audioId != null) {
+                        serviceScope.launch(Dispatchers.IO) {
+                            val audio = audioRepository.getAudioById(audioId) ?: return@launch
+                            songStatRepository.recordReplay(audio.hash)
+                            Log.d(TAG, "Replay recorded for: ${audio.title} (seek to beginning)")
+                        }
+                    }
+                }
             }
 
             if (isItemRemoved || isItemSwitch) {
@@ -2485,6 +2498,18 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
          * the skip counter in the song statistics database.
          */
         private const val SKIP_THRESHOLD = 0.30
+
+        /**
+         * Fraction of a song's duration that must have elapsed to be considered "near the end"
+         * for the purpose of counting a replay when the user seeks back to the beginning.
+         */
+        private const val REPLAY_END_THRESHOLD = 0.85
+
+        /**
+         * Fraction of a song's duration that is considered the "beginning" for the purpose
+         * of counting a replay when the user seeks back from near the end.
+         */
+        private const val REPLAY_START_THRESHOLD = 0.15
 
         /**
          * Debounce duration for rapid-fire speed and pitch adjustments.
