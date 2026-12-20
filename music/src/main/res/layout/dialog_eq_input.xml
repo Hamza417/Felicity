@@ -13,13 +13,21 @@
         android:clipToPadding="false"
         android:padding="@dimen/dialog_padding">
 
+        <app.simple.felicity.decorations.typeface.TypeFaceTextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/gain_db"
+            android:textSize="@dimen/text_size_12"
+            app:appFontStyle="regular"
+            app:textColorStyle="secondary" />
+
         <app.simple.felicity.decorations.corners.DynamicCornerEditText
             android:id="@+id/input_gain"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@android:color/transparent"
             android:gravity="center_vertical"
-            android:hint="@string/gain_db"
+            android:layout_marginTop="@dimen/gap"
             android:imeOptions="actionNext"
             android:importantForAutofill="no"
             android:inputType="numberDecimal|numberSigned"
@@ -28,14 +36,22 @@
             app:appFontStyle="bold"
             app:textColorStyle="primary" />
 
+        <app.simple.felicity.decorations.typeface.TypeFaceTextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/frequency_hz"
+            android:textSize="@dimen/text_size_12"
+            android:layout_marginTop="@dimen/padding_8"
+            app:appFontStyle="regular"
+            app:textColorStyle="secondary" />
+
         <app.simple.felicity.decorations.corners.DynamicCornerEditText
             android:id="@+id/input_freq"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/padding_8"
+            android:layout_marginTop="@dimen/gap"
             android:background="@android:color/transparent"
             android:gravity="center_vertical"
-            android:hint="@string/frequency_hz"
             android:imeOptions="actionNext"
             android:importantForAutofill="no"
             android:inputType="numberDecimal"
@@ -45,14 +61,22 @@
             app:appFontStyle="bold"
             app:textColorStyle="primary" />
 
+        <app.simple.felicity.decorations.typeface.TypeFaceTextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/q_factor"
+            android:textSize="@dimen/text_size_12"
+            android:layout_marginTop="@dimen/padding_8"
+            app:appFontStyle="regular"
+            app:textColorStyle="secondary" />
+
         <app.simple.felicity.decorations.corners.DynamicCornerEditText
             android:id="@+id/input_q"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/padding_8"
+            android:layout_marginTop="@dimen/gap"
             android:background="@android:color/transparent"
             android:gravity="center_vertical"
-            android:hint="@string/q_factor"
             android:imeOptions="actionDone"
             android:importantForAutofill="no"
             android:inputType="numberDecimal"

@@ -12,6 +12,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.simple.felicity.R
 import app.simple.felicity.databinding.FragmentEqualizerBinding
 import app.simple.felicity.decorations.equalizer.FelicityEqualizer
+import app.simple.felicity.decorations.equalizer.SpeakersWaveView
 import app.simple.felicity.decorations.knobs.FelicityKnobListener
 import app.simple.felicity.decorations.toggles.FelicityButtonGroup.Companion.Button
 import app.simple.felicity.decorations.utils.TextViewUtils.setTextWithFade
@@ -28,9 +29,6 @@ import app.simple.felicity.viewmodels.panels.EqualizerViewModel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.ln
-import kotlin.math.log2
-import kotlin.math.pow
 
 /**
  * Fragment that presents all equalizer controls: the 10-band graphic EQ sliders, balance,
@@ -193,6 +191,7 @@ class Equalizer : MediaFragment() {
         setupEqKnobs(state)
         setupSpeakerKnobs(state)
         setupReverbKnobs(state)
+        updateRadar()
     }
 
     /**
@@ -303,12 +302,24 @@ class Equalizer : MediaFragment() {
             }
         }
 
-        // When any PEQ band property changes (gain, Q, or frequency), push the full
-        // band list to the DSP immediately so the sound updates in real-time.
+        val cachedParsedBands = ArrayList<ParsedBand>()
         binding.equalizerScreen.equalizerSliders.setOnPeqBandChangedListener { bands ->
-            val parsedBands = bands.map { ParsedBand(it.gain, it.q, it.frequencyHz, it.color, it.type) }
-            EqualizerManager.setPeqBands(parsedBands)
-            binding.equalizerScreen.equalizerWave.setPeqBands(parsedBands)
+            if (cachedParsedBands.size != bands.size) {
+                cachedParsedBands.clear()
+                cachedParsedBands.addAll(bands.map { ParsedBand(it.gain, it.q, it.frequencyHz, it.color, it.type) })
+            } else {
+                for (i in bands.indices) {
+                    val p = cachedParsedBands[i]
+                    val b = bands[i]
+                    p.gain = b.gain
+                    p.q = b.q
+                    p.frequencyHz = b.frequencyHz
+                    p.color = b.color
+                    p.type = b.type
+                }
+            }
+            EqualizerManager.setPeqBands(cachedParsedBands)
+            binding.equalizerScreen.equalizerWave.setPeqBands(cachedParsedBands)
         }
 
         binding.equalizerScreen.equalizerSliders.setOnBandLongClickListener { bandIndex, currentGain ->
@@ -509,6 +520,7 @@ class Equalizer : MediaFragment() {
                 val db = knobValueToBassDb(value)
                 EqualizerPreferences.setBassDb(db)
                 Log.d(TAG, "Bass gain updated: ${db}dB")
+                updateRadar()
             }
 
             override fun onLabel(value: Float): String {
@@ -518,6 +530,14 @@ class Equalizer : MediaFragment() {
                     db < -0.05f -> "${"%.1f".format(db)} dB"
                     else -> "0 dB"
                 }
+            }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.BASS)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
             }
         })
 
@@ -534,6 +554,7 @@ class Equalizer : MediaFragment() {
                 val db = knobValueToTrebleDb(value)
                 EqualizerPreferences.setTrebleDb(db)
                 Log.d(TAG, "Treble gain updated: ${db}dB")
+                updateRadar()
             }
 
             override fun onLabel(value: Float): String {
@@ -544,41 +565,37 @@ class Equalizer : MediaFragment() {
                     else -> "0 dB"
                 }
             }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.TREBLE)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
+            }
         })
     }
 
     // -------------------------------------------------------------------------
-    // Speaker screen knobs (balance, stereo widening, tape saturation)
+    // Speaker screen knobs (stereo widening, tape saturation)
     // -------------------------------------------------------------------------
 
     /**
-     * Wires up the three knobs on the speaker screen. Called lazily the first time
+     * Wires up the knobs on the speaker screen. Called lazily the first time
      * the user swipes to panel 1.
      */
     private fun setupSpeakerKnobs(state: EqualizerViewModel.EqualizerInitialState) {
-        // Balance knob (constant-power panning).
-        // Knob value 0-100 maps to pan -1 (full left) ... 0 (center) ... +1 (full right).
-        binding.speakerScreen.balanceKnob.centerSnapEnabled = true
-        binding.speakerScreen.balanceKnob.setTickTexts("L", "R")
-        binding.speakerScreen.balanceKnob.setKnobPosition(panToKnobValue(state.balance), animate = false)
-        binding.speakerScreen.balanceKnob.setListener(object : FelicityKnobListener {
-            override fun onIncrement(value: Float) {}
-
-            override fun onRotate(value: Float) {
-                val pan = knobValueToPan(value)
-                EqualizerPreferences.setBalance(pan)
-                Log.d(TAG, "Balance updated: pan=$pan")
+        binding.speakerScreen.speakersRadar.listener = object : SpeakersWaveView.Listener {
+            override fun onBassChanged(bassDb: Float) {
+                EqualizerPreferences.setBassDb(bassDb)
+                binding.speakerScreen.bassKnob.setKnobPosition(bassDbToKnobValue(bassDb), animate = false)
             }
 
-            override fun onLabel(value: Float): String {
-                val pan = knobValueToPan(value)
-                return when {
-                    pan < -0.02f -> "L ${"%.0f".format(-pan * 100)}%"
-                    pan > 0.02f -> "R ${"%.0f".format(pan * 100)}%"
-                    else -> "C"
-                }
+            override fun onTrebleChanged(trebleDb: Float) {
+                EqualizerPreferences.setTrebleDb(trebleDb)
+                binding.speakerScreen.trebleKnob.setKnobPosition(trebleDbToKnobValue(trebleDb), animate = false)
             }
-        })
+        }
 
         // Stereo widening knob (mid/side matrix).
         // Knob value 0-100 maps to width 0.0 (mono) ... 1.0 (normal) ... 2.0 (max wide).
@@ -593,6 +610,7 @@ class Equalizer : MediaFragment() {
                 val width = knobValueToWidth(value)
                 EqualizerPreferences.setStereoWidth(width)
                 Log.d(TAG, "Stereo width updated: width=$width")
+                updateRadar()
             }
 
             override fun onLabel(value: Float): String {
@@ -603,6 +621,14 @@ class Equalizer : MediaFragment() {
                     width > 1.0f -> "+${"%.0f".format((width - 1f) * 100)}%"
                     else -> "-${"%.0f".format((1f - width) * 100)}%"
                 }
+            }
+
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.STEREO)
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
             }
         })
 
@@ -618,110 +644,37 @@ class Equalizer : MediaFragment() {
                 val drive = knobValueToDrive(value)
                 EqualizerPreferences.setTapeSaturationDrive(drive)
                 Log.d(TAG, "Tape saturation drive updated: drive=$drive")
+                updateRadar()
             }
 
             override fun onLabel(value: Float): String {
                 val drive = knobValueToDrive(value)
                 return if (drive < 0.05f) "Off" else "%.1f".format(drive)
             }
-        })
 
-        // Pitch knob — shifts the perceived musical pitch up or down by up to one full octave.
-        // Knob 0 = -12 semitones (one octave down), center = 0 st (concert pitch), 100 = +12 st (one octave up).
-        // The center snap makes returning to concert pitch effortless — you will spend 99 % of your time there.
-        binding.speakerScreen.pitchKnob.centerSnapEnabled = true
-        binding.speakerScreen.pitchKnob.setTickTexts("-12", "+12")
-        binding.speakerScreen.pitchKnob.divisionCount = 24  // one division per semitone across the full range
-        binding.speakerScreen.pitchKnob.setKnobPosition(pitchSemitonesToKnobValue(state.pitch), animate = false)
-        binding.speakerScreen.pitchKnob.setListener(object : FelicityKnobListener {
-            override fun onIncrement(value: Float) {}
-
-            override fun onRotate(value: Float) {
-                // The player cannot handle rapid-fire PlaybackParameters updates without
-                // stuttering, so we wait for the user to finish dragging before committing.
+            override fun onUserInteractionStart(value: Float) {
+                binding.speakerScreen.speakersRadar.setActiveAxis(SpeakersWaveView.Axis.TAPE)
             }
 
             override fun onUserInteractionEnd(value: Float) {
-                val semitones = knobValueToPitchSemitones(value)
-                EqualizerPreferences.setPitch(semitones)
-                Log.d(TAG, "Pitch updated: $semitones st → ×${"%.3f".format(pitchSemitonesToMultiplier(semitones))}")
-
-                // When locked, mirror pitch to speed using the natural tape-speed relationship:
-                // going up an octave doubles the speed, going down halves it.
-                if (EqualizerPreferences.isPitchSpeedLocked()) {
-                    val linkedSpeed = pitchSemitonesToMultiplier(semitones)
-                    EqualizerPreferences.setPlaybackSpeed(linkedSpeed)
-                    binding.speakerScreen.speedKnob.setKnobPosition(speedToKnobValue(linkedSpeed), animate = true)
-                    Log.d(TAG, "Pitch lock → speed synced to ${linkedSpeed}x")
-                }
-            }
-
-            override fun onLabel(value: Float): String {
-                val st = knobValueToPitchSemitones(value)
-                return when {
-                    st > 0.05f -> "+${"%.1f".format(st)} st"
-                    st < -0.05f -> "${"%.1f".format(st)} st"
-                    else -> getString(R.string.normal)
-                }
+                binding.speakerScreen.speakersRadar.setActiveAxis(null)
             }
         })
 
-        // Speed knob — speeds up or slows down playback without altering pitch.
-        // Knob 0 = 0.5x (half speed), center = 1.0x (normal), 100 = 2.0x (double speed).
-        // Like the pitch knob, the value is committed only when the user lifts their finger.
-        binding.speakerScreen.speedKnob.centerSnapEnabled = true
-        binding.speakerScreen.speedKnob.setTickTexts("0.5x", "2x")
-        binding.speakerScreen.speedKnob.divisionCount = 100
-        binding.speakerScreen.speedKnob.setKnobPosition(speedToKnobValue(state.playbackSpeed), animate = false)
-        binding.speakerScreen.speedKnob.setListener(object : FelicityKnobListener {
-            override fun onIncrement(value: Float) {}
-
-            override fun onRotate(value: Float) {
-                // Same reason as the pitch knob — we let the user finish before flushing.
-            }
-
-            override fun onUserInteractionEnd(value: Float) {
-                val speed = knobValueToSpeed(value)
-                EqualizerPreferences.setPlaybackSpeed(speed)
-                Log.d(TAG, "Playback speed updated: ${speed}x")
-
-                // When locked, derive the matching pitch from the speed so they always
-                // stay in the tape-speed relationship (pitch = log2(speed) * 12 semitones).
-                if (EqualizerPreferences.isPitchSpeedLocked()) {
-                    val linkedSemitones = log2(speed.toDouble()).toFloat() * 12f
-                    EqualizerPreferences.setPitch(linkedSemitones)
-                    binding.speakerScreen.pitchKnob.setKnobPosition(pitchSemitonesToKnobValue(linkedSemitones), animate = true)
-                    Log.d(TAG, "Speed lock → pitch synced to $linkedSemitones st")
-                }
-            }
-
-            override fun onLabel(value: Float): String {
-                val speed = knobValueToSpeed(value)
-                return when {
-                    speed in 0.99f..1.01f -> getString(R.string.normal)
-                    else -> "${"%.2f".format(speed)}x"
-                }
-            }
-        })
-
-        // Lock button — sits between the speed and pitch knobs. Tapping it toggles whether
-        // both knobs move together following the tape-speed relationship (faster = higher pitch).
-        val lockButton = binding.speakerScreen.lockPitchSpeedButton
-        lockButton.setImageResource(
-                if (state.pitchSpeedLocked) R.drawable.ic_locked_16dp else R.drawable.ic_unlocked_16dp
-        )
-
-        lockButton.setOnClickListener {
-            val nowLocked = !EqualizerPreferences.isPitchSpeedLocked()
-            EqualizerPreferences.setPitchSpeedLocked(nowLocked)
-            lockButton.setImageResource(if (nowLocked) R.drawable.ic_locked_16dp else R.drawable.ic_unlocked_16dp)
-            Log.d(TAG, "Pitch/speed lock toggled: $nowLocked")
-        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(SCREEN_STATE_KEY, binding.viewFlipper.displayedChild)
+    }
+
+    private fun updateRadar() {
+        binding.speakerScreen.speakersRadar.setState(
+                bass = EqualizerPreferences.getBassDb(),
+                treble = EqualizerPreferences.getTrebleDb(),
+                stereoWidth = EqualizerPreferences.getStereoWidth(),
+                tapeSaturation = EqualizerPreferences.getTapeSaturationDrive()
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -735,7 +688,31 @@ class Equalizer : MediaFragment() {
      * Each knob writes to [EqualizerPreferences], which is observed by the player service
      * and forwarded to the native DSP engine in real-time.
      */
+    private fun updateReverbRadar() {
+        binding.reverbScreen.reverbRadar.setState(
+                mix = EqualizerPreferences.getReverbMix(),
+                fade = EqualizerPreferences.getReverbDecay(),
+                size = EqualizerPreferences.getReverbSize(),
+                damp = EqualizerPreferences.getReverbDamp()
+        )
+    }
+
     private fun setupReverbKnobs(state: EqualizerViewModel.EqualizerInitialState) {
+        // Init radar state
+        binding.reverbScreen.reverbRadar.setState(state.reverbMix, state.reverbDecay, state.reverbSize, state.reverbDamp)
+
+        binding.reverbScreen.reverbRadar.listener = object : app.simple.felicity.decorations.equalizer.ReverbWaveView.Listener {
+            override fun onMixChanged(mix: Float) {
+                EqualizerPreferences.setReverbMix(mix)
+                binding.reverbScreen.reverbMixKnob.setKnobPosition(reverbMixToKnob(mix), animate = false)
+            }
+
+            override fun onFadeChanged(fade: Float) {
+                EqualizerPreferences.setReverbDecay(fade)
+                binding.reverbScreen.reverbFadeKnob.setKnobPosition(reverbDecayToKnob(fade), animate = false)
+            }
+        }
+
         // Mix knob — wet/dry ratio.
         // Knob value 0-100 maps to mix 0.0 (dry) ... 1.0 (fully wet).
         binding.reverbScreen.reverbMixKnob.setTickTexts("0%", "100%")
@@ -748,12 +725,18 @@ class Equalizer : MediaFragment() {
             override fun onRotate(value: Float) {
                 val mix = knobToReverbMix(value)
                 EqualizerPreferences.setReverbMix(mix)
+                binding.reverbScreen.reverbRadar.setActiveAxis(app.simple.felicity.decorations.equalizer.ReverbWaveView.Axis.MIX)
+                updateReverbRadar()
                 Log.d(TAG, "Reverb mix updated: ${(mix * 100).toInt()}%")
             }
 
             override fun onLabel(value: Float): String {
                 val mix = knobToReverbMix(value)
                 return if (mix < 0.005f) "Off" else "${"%.0f".format(mix * 100)}%"
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
         })
 
@@ -769,6 +752,8 @@ class Equalizer : MediaFragment() {
             override fun onRotate(value: Float) {
                 val decay = knobToReverbDecay(value)
                 EqualizerPreferences.setReverbDecay(decay)
+                binding.reverbScreen.reverbRadar.setActiveAxis(app.simple.felicity.decorations.equalizer.ReverbWaveView.Axis.FADE)
+                updateReverbRadar()
                 Log.d(TAG, "Reverb decay updated: ${"%.2f".format(decay)}")
             }
 
@@ -779,6 +764,10 @@ class Equalizer : MediaFragment() {
                     decay > 0.95f -> "Long"
                     else -> "${"%.0f".format(decay * 100)}%"
                 }
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
         })
 
@@ -794,6 +783,8 @@ class Equalizer : MediaFragment() {
             override fun onRotate(value: Float) {
                 val size = knobToReverbSize(value)
                 EqualizerPreferences.setReverbSize(size)
+                binding.reverbScreen.reverbRadar.setActiveAxis(app.simple.felicity.decorations.equalizer.ReverbWaveView.Axis.SIZE)
+                updateReverbRadar()
                 Log.d(TAG, "Reverb size updated: ${"%.2f".format(size)}")
             }
 
@@ -804,6 +795,10 @@ class Equalizer : MediaFragment() {
                     size > 0.95f -> "L"
                     else -> "${"%.0f".format(size * 100)}%"
                 }
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
         })
 
@@ -820,6 +815,8 @@ class Equalizer : MediaFragment() {
             override fun onRotate(value: Float) {
                 val damp = knobToReverbDamp(value)
                 EqualizerPreferences.setReverbDamp(damp)
+                binding.reverbScreen.reverbRadar.setActiveAxis(app.simple.felicity.decorations.equalizer.ReverbWaveView.Axis.DAMP)
+                updateReverbRadar()
                 Log.d(TAG, "Reverb damp updated: ${"%.2f".format(damp)}")
             }
 
@@ -830,6 +827,10 @@ class Equalizer : MediaFragment() {
                     damp > 0.95f -> "Dark"
                     else -> "${"%.0f".format(damp * 100)}%"
                 }
+            }
+
+            override fun onUserInteractionEnd(value: Float) {
+                binding.reverbScreen.reverbRadar.setActiveAxis(null)
             }
         })
     }
@@ -857,12 +858,6 @@ class Equalizer : MediaFragment() {
         }
 
         const val TAG = "Equalizer"
-
-        /** Maps knob position [0..100] to pan [-1..1]. */
-        fun knobValueToPan(knobValue: Float): Float = ((knobValue - 50f) / 50f).coerceIn(-1f, 1f)
-
-        /** Maps pan [-1..1] to knob position [0..100]. */
-        fun panToKnobValue(pan: Float): Float = ((pan * 50f) + 50f).coerceIn(0f, 100f)
 
         /** Maps knob position [0..100] to stereo width [0..2]. */
         fun knobValueToWidth(knobValue: Float): Float = (knobValue / 50f).coerceIn(0f, 2f)
@@ -911,44 +906,6 @@ class Equalizer : MediaFragment() {
 
         /** Maps reverb high-frequency damping [0..1] to knob position [0..100]. */
         fun reverbDampToKnob(damp: Float): Float = (damp * 100f).coerceIn(0f, 100f)
-
-        /**
-         * Maps knob position [0..100] to a pitch offset in semitones [-12..+12].
-         *
-         * The mapping is intentionally linear so each physical degree of rotation
-         * corresponds to the same number of semitones — musicians think in semitones,
-         * so a linear feel here is actually the most intuitive choice.
-         */
-        fun knobValueToPitchSemitones(knobValue: Float): Float =
-            ((knobValue - 50f) / 50f * 12f).coerceIn(-12f, 12f)
-
-        /** Maps a pitch offset in semitones [-12..+12] to knob position [0..100]. */
-        fun pitchSemitonesToKnobValue(semitones: Float): Float =
-            ((semitones / 12f) * 50f + 50f).coerceIn(0f, 100f)
-
-        /**
-         * Converts a semitone offset to a raw pitch multiplier using the standard formula
-         * multiplier = 2^(n/12). This is what ExoPlayer's PlaybackParameters actually wants.
-         *
-         * Examples: -12 st → 0.5x (one octave down), 0 st → 1.0x, +12 st → 2.0x.
-         */
-        fun pitchSemitonesToMultiplier(semitones: Float): Float =
-            2f.pow(semitones / 12f).coerceIn(0.5f, 2.0f)
-
-        /**
-         * Maps knob position [0..100] to a playback speed multiplier [0.5..2.0].
-         *
-         * A logarithmic curve is used so the knob feels balanced — the center (50)
-         * lands precisely at 1.0x, the left half covers 0.5x–1.0x, and the right half
-         * covers 1.0x–2.0x, giving equal perceived "distance" on each side.
-         * Formula: speed = 2^((knob - 50) / 50)
-         */
-        fun knobValueToSpeed(knobValue: Float): Float =
-            2f.pow((knobValue - 50f) / 50f).coerceIn(0.5f, 2.0f)
-
-        /** Maps a speed multiplier [0.5..2.0] to knob position [0..100]. */
-        fun speedToKnobValue(speed: Float): Float =
-            (ln(speed.toDouble()) / ln(2.0) * 50.0 + 50.0).toFloat().coerceIn(0f, 100f)
 
         private const val SCREEN_STATE_KEY = "screen_state"
     }

@@ -472,14 +472,21 @@
     <string name="show_lyrics_summary">在播放器屏幕上显示单行歌词。</string>
     <string name="carousel">旋转木马</string>
     <string name="carousel_ui_desc">简单的播放器风格和旋转相册艺术。</string>
-    <string name="bars">状态栏</string>
+    <string name="bars">柱状</string>
     <string name="current_queue">队列 %1$d</string>
     <string name="rename">重命名</string>
-    <string name="volume_controls">音量控制</string>
-    <string name="volume_controls_summary">按下音量键时显示音量控制。</string>
     <string name="usb_dac_control_summary">使用应用的内置 DAC 驱动程序通过 DAC 创建直接音频输出。</string>
     <string name="stack_media_controls">堆叠媒体控件</string>
     <string name="stack_media_controls_summary">将媒体控件与波形堆叠以创建更多垂直空间。</string>
     <string name="timer_position">计时器位置</string>
     <string name="waveform_menu">波形菜单</string>
+    <string name="mixes_blacklist">Mixes 黑名单</string>
+    <string name="mixes_blacklist_desc">从“推荐”、“发现”和“随机精选”中排除的文件夹。</string>
+    <string name="mixes_blacklist_screen_summary">所选文件夹中的歌曲不会出现在 Mixes 中。</string>
+    <string name="mixes_blacklist_count">已排除 %1$d 个文件夹</string>
+    <string name="mixes_blacklist_none">未排除任何文件夹</string>
+    <string name="mixes_blacklist_clear_all">全部清除</string>
+    <string name="mixes_blacklist_excluded_by_parent">已被父文件夹排除</string>
+    <string name="mixes_blacklist_no_folders">尚无音乐文件夹，请从“管理音乐文件夹”添加。</string>
+    <string name="mixes_blacklist_cleared">已清除 Mixes 黑名单</string>
 </resources>

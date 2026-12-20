@@ -7,6 +7,7 @@ import android.os.Build;
 
 import java.io.File;
 
+import app.simple.felicity.core.utils.StringUtils;
 import app.simple.felicity.repository.models.Audio;
 
 /**
@@ -128,6 +129,9 @@ public class MediaMetadataLoader {
         }
 
         audio.setTitle(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE));
+        if (audio.getTitle() != null) {
+            audio.setTitleNormalized(StringUtils.INSTANCE.normalizeForSearch(audio.getTitle()));
+        }
         
         if (file != null) {
             audio.setName(file.getName());
@@ -151,8 +155,17 @@ public class MediaMetadataLoader {
         }
         
         audio.setAlbum(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM));
+        if (audio.getAlbum() != null) {
+            audio.setAlbumNormalized(StringUtils.INSTANCE.normalizeForSearch(audio.getAlbum()));
+        }
         audio.setArtist(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST));
+        if (audio.getArtist() != null) {
+            audio.setArtistNormalized(StringUtils.INSTANCE.normalizeForSearch(audio.getArtist()));
+        }
         audio.setGenre(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE));
+        if (audio.getGenre() != null) {
+            audio.setGenreNormalized(StringUtils.INSTANCE.normalizeForSearch(audio.getGenre()));
+        }
         audio.setYear(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR));
         
         // Duration and bitrate can occasionally be absent — guard against null to
@@ -163,6 +176,9 @@ public class MediaMetadataLoader {
         audio.setTrackNumber(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER));
         audio.setNumTracks(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_NUM_TRACKS));
         audio.setComposer(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER));
+        if (audio.getComposer() != null) {
+            audio.setComposerNormalized(StringUtils.INSTANCE.normalizeForSearch(audio.getComposer()));
+        }
         audio.setMimeType(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE));
         
         String rawBitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE);

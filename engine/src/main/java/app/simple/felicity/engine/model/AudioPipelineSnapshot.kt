@@ -50,7 +50,7 @@ data class AudioPipelineSnapshot(
         /**
          * Active audio output API mode.
          * "AudioTrack" for the standard Android pipeline; "AAudio (Low Latency)" when the
-         * direct-to-HAL [app.simple.felicity.engine.processors.AaudioOutputProcessor] path is active.
+         * direct-to-HAL [app.simple.felicity.engine.processors.AAudioOutputProcessor] path is active.
          */
         val audioOutputMode: String,
 

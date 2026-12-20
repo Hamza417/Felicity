@@ -25,6 +25,9 @@ object VisualizerPreferences {
     const val TYPE_BARS = 0
     const val TYPE_WAVE = 1
     const val TYPE_BLOCKS = 2
+    const val TYPE_MIRROR = 3
+    const val TYPE_DOTS = 4
+    const val TYPE_TRACERS = 5
 
     /** Bars / wave emerge from the bottom and grow upward (default). */
     const val DIRECTION_BOTTOM_TO_TOP = 0
@@ -97,6 +100,6 @@ object VisualizerPreferences {
     /** Returns whether intensity-driven spectrum coloring is enabled; off by default. */
     fun isSpectrumColorsEnabled(): Boolean {
         return SharedPreferences.getSharedPreferences()
-            .getBoolean(SPECTRUM_COLORS_ENABLED, false)
+            .getBoolean(SPECTRUM_COLORS_ENABLED, true)
     }
 }

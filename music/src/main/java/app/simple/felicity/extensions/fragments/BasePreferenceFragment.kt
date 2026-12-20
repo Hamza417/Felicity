@@ -40,6 +40,7 @@ import app.simple.felicity.theme.accents.AlbumArt
 import app.simple.felicity.ui.preferences.sub.AccentColors
 import app.simple.felicity.ui.preferences.sub.ArtistWhitelist
 import app.simple.felicity.ui.preferences.sub.Language
+import app.simple.felicity.ui.preferences.sub.MixesBlacklist
 import app.simple.felicity.ui.preferences.sub.MusicFolders
 import app.simple.felicity.ui.preferences.sub.PanelVisibility
 import app.simple.felicity.ui.preferences.sub.Themes
@@ -52,7 +53,7 @@ import java.util.Locale
 import java.util.function.Supplier
 
 @Suppress("unused")
-abstract class PreferenceFragment : MediaFragment() {
+abstract class BasePreferenceFragment : MediaFragment() {
 
     private var _binding: FragmentPreferenceAppearanceBinding? = null
     protected val binding: FragmentPreferenceAppearanceBinding
@@ -442,7 +443,7 @@ abstract class PreferenceFragment : MediaFragment() {
                 valueProvider = {
                     when (UserInterfacePreferences.getPlayerInterface()) {
                         UserInterfacePreferences.PLAYER_INTERFACE_FADED -> getString(R.string.faded)
-                        UserInterfacePreferences.PLAYER_INTERFACE_DEFAULT -> getString(R.string.simple)
+                        UserInterfacePreferences.PLAYER_INTERFACE_SIMPLE -> getString(R.string.simple)
                         UserInterfacePreferences.PLAYER_INTERFACE_CAROUSEL -> getString(R.string.carousel)
                         else -> getString(R.string.simple)
                     }
@@ -459,7 +460,7 @@ abstract class PreferenceFragment : MediaFragment() {
                             onMenuItemClick = {
                                 when (it) {
                                     R.string.simple -> {
-                                        UserInterfacePreferences.setPlayerInterface(UserInterfacePreferences.PLAYER_INTERFACE_DEFAULT)
+                                        UserInterfacePreferences.setPlayerInterface(UserInterfacePreferences.PLAYER_INTERFACE_SIMPLE)
                                         (view as TextView).text = getString(R.string.simple)
                                     }
                                     R.string.faded -> {
@@ -559,65 +560,6 @@ abstract class PreferenceFragment : MediaFragment() {
                 }
         )
 
-        val volumeControls = Preference(
-                title = R.string.volume_controls,
-                summary = R.string.volume_controls_summary,
-                icon = R.drawable.ic_volume_up,
-                type = PreferenceType.SWITCH,
-                onPreferenceAction = { view, callback ->
-                    UserInterfacePreferences.setVolumeControls((view as FelicitySwitch).isChecked)
-                },
-                valueProvider = Supplier {
-                    UserInterfacePreferences.isVolumeControls()
-                }
-        )
-
-        val volumeKnobPosition = Preference(
-                title = R.string.volume_knob_position,
-                summary = R.string.volume_knob_position_summary,
-                icon = R.drawable.ic_align_center,
-                type = PreferenceType.POPUP,
-                valueProvider = {
-                    when (UserInterfacePreferences.getVolumeKnobPosition()) {
-                        UserInterfacePreferences.VOLUME_KNOB_POSITION_LEFT -> getString(R.string.left)
-                        UserInterfacePreferences.VOLUME_KNOB_POSITION_CENTER -> getString(R.string.center)
-                        UserInterfacePreferences.VOLUME_KNOB_POSITION_RIGHT -> getString(R.string.right)
-                        else -> getString(R.string.center)
-                    }
-                },
-                onPreferenceAction = { view, _ ->
-                    SharedScrollViewPopup(
-                            container = requireContainerView(),
-                            anchorView = view,
-                            menuItems = listOf(
-                                    PopupMenuItem(title = R.string.left),
-                                    PopupMenuItem(title = R.string.center),
-                                    PopupMenuItem(title = R.string.right)
-                            ),
-                            onMenuItemClick = {
-                                when (it) {
-                                    R.string.left -> {
-                                        UserInterfacePreferences.setVolumeKnobPosition(
-                                                UserInterfacePreferences.VOLUME_KNOB_POSITION_LEFT)
-                                        (view as TextView).text = getString(R.string.left)
-                                    }
-                                    R.string.center -> {
-                                        UserInterfacePreferences.setVolumeKnobPosition(
-                                                UserInterfacePreferences.VOLUME_KNOB_POSITION_CENTER)
-                                        (view as TextView).text = getString(R.string.center)
-                                    }
-                                    R.string.right -> {
-                                        UserInterfacePreferences.setVolumeKnobPosition(
-                                                UserInterfacePreferences.VOLUME_KNOB_POSITION_RIGHT)
-                                        (view as TextView).text = getString(R.string.right)
-                                    }
-                                }
-                            },
-                            onDismiss = {}
-                    ).show()
-                }
-        )
-
         val weatherEffect = Preference(
                 title = R.string.weather_effect,
                 summary = R.string.weather_effect_summary,
@@ -689,8 +631,6 @@ abstract class PreferenceFragment : MediaFragment() {
         preferences.add(marginAroundMiniplayerToggle)
         preferences.add(applicationHeader)
         preferences.add(likeButton)
-        preferences.add(volumeControls)
-        preferences.add(volumeKnobPosition)
         preferences.add(weatherEffect)
 
         return preferences
@@ -1523,6 +1463,22 @@ abstract class PreferenceFragment : MediaFragment() {
                 }
         )
 
+        val excludedFolderCount = LibraryPreferences.getMixesFolderBlacklist().size
+
+        val mixesBlacklist = Preference(
+                title = R.string.mixes_blacklist,
+                summary = if (excludedFolderCount == 0) {
+                    getString(R.string.mixes_blacklist_none)
+                } else {
+                    getString(R.string.mixes_blacklist_count, excludedFolderCount)
+                },
+                icon = R.drawable.ic_filter,
+                type = PreferenceType.PANEL,
+                onPreferenceAction = { view, callback ->
+                    openFragment(MixesBlacklist.newInstance(), MixesBlacklist.TAG)
+                }
+        )
+
         val cacheHeader = Preference(type = PreferenceType.SUB_HEADER, title = R.string.cache)
 
         val clearImageCache = Preference(
@@ -1567,6 +1523,7 @@ abstract class PreferenceFragment : MediaFragment() {
         preferences.add(filtersHeader)
         preferences.add(skipHiddenFilesToggle)
         preferences.add(skipHiddenFoldersToggle)
+        preferences.add(mixesBlacklist)
         preferences.add(cacheHeader)
         preferences.add(clearImageCache)
 
@@ -1713,6 +1670,6 @@ abstract class PreferenceFragment : MediaFragment() {
     }
 
     companion object {
-        private const val TAG = "PreferenceFragment"
+        private const val TAG = "BasePreferenceFragment"
     }
 }

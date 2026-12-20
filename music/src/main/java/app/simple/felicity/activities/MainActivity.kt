@@ -20,6 +20,7 @@ import androidx.core.app.ShareCompat
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
+import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import app.simple.felicity.R
@@ -35,7 +36,6 @@ import app.simple.felicity.decorations.popups.SimpleDialog
 import app.simple.felicity.decorations.utils.PermissionUtils.isPostNotificationsPermissionGranted
 import app.simple.felicity.decorations.utils.PermissionUtils.isReadMediaAudioPermissionGranted
 import app.simple.felicity.decorations.utils.PermissionUtils.isSAFAccessGranted
-import app.simple.felicity.dialogs.app.VolumeKnob
 import app.simple.felicity.dialogs.app.VolumeKnob.Companion.showVolumeKnob
 import app.simple.felicity.dialogs.playlists.AddMultipleToPlaylistDialog.Companion.showAddMultipleToPlaylistDialog
 import app.simple.felicity.engine.managers.MediaPlaybackManager
@@ -72,11 +72,10 @@ import app.simple.felicity.ui.home.SimpleHome
 import app.simple.felicity.ui.home.TiledHome
 import app.simple.felicity.ui.launcher.Setup
 import app.simple.felicity.ui.launcher.TrialExpired
-import app.simple.felicity.ui.panels.Equalizer
 import app.simple.felicity.ui.panels.Selections
 import app.simple.felicity.ui.player.CarouselPlayer
-import app.simple.felicity.ui.player.DefaultPlayer
 import app.simple.felicity.ui.player.PlayerFaded
+import app.simple.felicity.ui.player.SimplePlayer
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -146,6 +145,20 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
             override fun onItemClick(position: Int) {
                 val topFragment = supportFragmentManager.fragments.lastOrNull() as? ScopedFragment
                 if (topFragment.isNotNull()) {
+                    // Already looking at a player — there is nothing to navigate to.
+                    if (topFragment is BasePlayerFragment) return
+
+                    // A player is very often already sitting in the back stack: the user
+                    // opened the lyrics panel, the queue, the equalizer… from it. Walking
+                    // back to that instance restores the exact player they came from.
+                    // Pushing a fresh player instead would stack a second one on top, and
+                    // then Back would keep bouncing between the same two screens forever.
+                    val playerEntry = findPlayerBackStackEntry()
+                    if (playerEntry != null) {
+                        supportFragmentManager.popBackStack(playerEntry.id, 0)
+                        return
+                    }
+
                     val player = openPlayerForCurrentPreference()
                     topFragment?.openFragment(player, BasePlayerFragment.TAG)
                 }
@@ -398,8 +411,29 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
         return when (UserInterfacePreferences.getPlayerInterface()) {
             UserInterfacePreferences.PLAYER_INTERFACE_FADED -> PlayerFaded.newInstance()
             UserInterfacePreferences.PLAYER_INTERFACE_CAROUSEL -> CarouselPlayer.newInstance()
-            else -> DefaultPlayer.newInstance()
+            else -> SimplePlayer.newInstance()
         }
+    }
+
+    /**
+     * Returns the newest back-stack entry created by a player screen, or null when the
+     * current screen was reached without passing through the player (for example when
+     * the lyrics panel was opened straight from the home screen).
+     *
+     * Every player variant is committed with [BasePlayerFragment.TAG] as both the
+     * fragment tag and the back-stack name, so a single name check identifies them.
+     * When an entry exists we pop back to it — reusing the player instance the user
+     * came from instead of piling a second player on top of the back stack.
+     */
+    private fun findPlayerBackStackEntry(): FragmentManager.BackStackEntry? {
+        val fragmentManager = supportFragmentManager
+        for (index in fragmentManager.backStackEntryCount - 1 downTo 0) {
+            val entry = fragmentManager.getBackStackEntryAt(index)
+            if (entry.name == BasePlayerFragment.TAG) {
+                return entry
+            }
+        }
+        return null
     }
 
     fun showHome() {
@@ -611,45 +645,19 @@ class MainActivity : BaseActivity(), MiniPlayerCallbacks {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         return when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> {
-                if (UserInterfacePreferences.isVolumeControls()) {
-                    openVolumeKnobDialog()
-                    true
-                } else {
-                    val handled = super.onKeyDown(keyCode, event)
-                    // When Android handles the volume key natively, the system
-                    // volume changes but the USB DAC does not know about it.
-                    // Sync the DAC so its hardware volume tracks the system.
-                    UsbDacDriver.getInstance(this).syncSystemVolumeToDac()
-                    handled
-                }
+                showVolumeKnob()
+                true
             }
 
             KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (UserInterfacePreferences.isVolumeControls()) {
-                    openVolumeKnobDialog()
-                    true
-                } else {
-                    val handled = super.onKeyDown(keyCode, event)
-                    UsbDacDriver.getInstance(this).syncSystemVolumeToDac()
-                    handled
-                }
+                showVolumeKnob()
+                true
             }
 
             else -> {
                 super.onKeyDown(keyCode, event)
             }
         }
-    }
-
-    private fun openVolumeKnobDialog() {
-        showVolumeKnob().setVolumeListener(object : VolumeKnob.Companion.VolumeListener {
-            override fun onEqualizerClicked() {
-                supportFragmentManager.beginTransaction()
-                    .replace(R.id.fragment_container, Equalizer.newInstance(), Equalizer.TAG)
-                    .addToBackStack(Equalizer.TAG)
-                    .commit()
-            }
-        })
     }
 
     override fun onHideMiniPlayer() {

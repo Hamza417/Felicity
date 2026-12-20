@@ -16,7 +16,7 @@ import app.simple.felicity.databinding.FragmentPreferenceSearchBinding
 import app.simple.felicity.databinding.HeaderPreferenceSearchBinding
 import app.simple.felicity.decorations.views.AppHeader
 import app.simple.felicity.enums.PreferenceType
-import app.simple.felicity.extensions.fragments.PreferenceFragment
+import app.simple.felicity.extensions.fragments.BasePreferenceFragment
 import app.simple.felicity.models.Preference
 import app.simple.felicity.viewmodels.panels.PreferenceSearchViewModel
 import kotlinx.coroutines.launch
@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
  *
  * @author Hamza417
  */
-class PreferenceSearch : PreferenceFragment() {
+class PreferenceSearch : BasePreferenceFragment() {
 
     private lateinit var searchBinding: FragmentPreferenceSearchBinding
     private lateinit var searchHeaderBinding: HeaderPreferenceSearchBinding

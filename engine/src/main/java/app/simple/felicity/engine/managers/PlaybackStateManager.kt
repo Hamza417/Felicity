@@ -2,6 +2,7 @@ package app.simple.felicity.engine.managers
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
 import app.simple.felicity.preferences.ShufflePreferences
 import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.models.Audio
@@ -160,14 +161,16 @@ object PlaybackStateManager {
             PlaybackQueueEntry(queuePos = pos, audioHash = hash)
         }
 
-        db.playbackQueueDao().clear()
-        db.playbackQueueDao().insertAll(entries)
-        db.playbackStateDao().save(state)
-
-        // Mirror the queue into the saved_queue archive so queue-switching always
-        // has an up-to-date copy of the active slot, including the current playback
-        // position so we can resume at the right song later.
-        saveQueueToSlot(db, activeQueueId, queueHash, index, position)
+        db.withTransaction {
+            db.playbackQueueDao().clear()
+            db.playbackQueueDao().insertAll(entries)
+            db.playbackStateDao().save(state)
+            
+            // Mirror the queue into the saved_queue archive so queue-switching always
+            // has an up-to-date copy of the active slot, including the current playback
+            // position so we can resume at the right song later.
+            saveQueueToSlot(db, activeQueueId, queueHash, index, position)
+        }
     }
 
     /**
@@ -208,8 +211,10 @@ object PlaybackStateManager {
             )
         }
 
-        db.savedQueueDao().clear(queueId)
-        db.savedQueueDao().insertAll(entries)
+        db.withTransaction {
+            db.savedQueueDao().clear(queueId)
+            db.savedQueueDao().insertAll(entries)
+        }
     }
 
     /**
@@ -315,8 +320,10 @@ object PlaybackStateManager {
         val entries = targetSongs.mapIndexed { pos, audio ->
             PlaybackQueueEntry(queuePos = pos, audioHash = audio.hash)
         }
-        db.playbackQueueDao().clear()
-        db.playbackQueueDao().insertAll(entries)
+        db.withTransaction {
+            db.playbackQueueDao().clear()
+            db.playbackQueueDao().insertAll(entries)
+        }
 
         Log.d(
                 TAG, "switchToQueue: switched from queue $currentQueueId to $targetQueueId " +
@@ -331,7 +338,7 @@ object PlaybackStateManager {
      * If all queues are full, it returns the oldest (least recently used) queue slot.
      *
      * <p>Used by the "Move to Empty Queue" flow: when the user starts playback from a
-     * browsing screen (e.g. a Music Folder) while a different queue is already active and
+     * browsing screen (e.g. a Music Folder) while a different queue is already active, and
      * they don't want to overwrite it, the newly-selected songs are placed into the first
      * free slot instead of destroying the currently loaded queue.</p>
      *

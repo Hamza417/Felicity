@@ -8,7 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
-import app.simple.felicity.databinding.FragmentDefaultPlayerBinding
+import app.simple.felicity.databinding.FragmentSimplePlayerBinding
 import app.simple.felicity.decorations.highlight.HighlightTextView
 import app.simple.felicity.decorations.lrc.view.LrcLineView
 import app.simple.felicity.decorations.pager.FelicityPager
@@ -30,9 +30,9 @@ import dagger.hilt.android.AndroidEntryPoint
  * @author Hamza417
  */
 @AndroidEntryPoint
-class DefaultPlayer : BasePlayerFragment() {
+class SimplePlayer : BasePlayerFragment() {
 
-    private lateinit var binding: FragmentDefaultPlayerBinding
+    private lateinit var binding: FragmentSimplePlayerBinding
 
     override val pager: FelicityPager
         get() = binding.pager
@@ -95,7 +95,7 @@ class DefaultPlayer : BasePlayerFragment() {
         get() = binding.seekbarContainer
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        binding = FragmentDefaultPlayerBinding.inflate(inflater, container, false)
+        binding = FragmentSimplePlayerBinding.inflate(inflater, container, false)
         return binding.root
     }
 
@@ -111,6 +111,7 @@ class DefaultPlayer : BasePlayerFragment() {
         if (animate) {
             val transition = AutoTransition()
             transition.duration = 500L
+            transition.excludeChildren(binding.pager, true)
             TransitionManager.beginDelayedTransition(binding.root, transition)
         }
 
@@ -119,17 +120,17 @@ class DefaultPlayer : BasePlayerFragment() {
 
     companion object {
         /**
-         * Creates a new instance of [DefaultPlayer] with an empty argument bundle.
+         * Creates a new instance of [SimplePlayer] with an empty argument bundle.
          *
-         * @return a fresh [DefaultPlayer] fragment instance
+         * @return a fresh [SimplePlayer] fragment instance
          */
-        fun newInstance(): DefaultPlayer {
+        fun newInstance(): SimplePlayer {
             val args = Bundle()
-            val fragment = DefaultPlayer()
+            val fragment = SimplePlayer()
             fragment.arguments = args
             return fragment
         }
 
-        const val TAG = "DefaultPlayer"
+        const val TAG = "SimplePlayer"
     }
 }

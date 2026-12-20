@@ -13,6 +13,7 @@
       <w>Musepack</w>
       <w>Polski</w>
       <w>Rizwan</w>
+      <w>Ssnd</w>
       <w>Türkçe</w>
       <w>aaudio</w>
       <w>adlibs</w>
@@ -53,6 +54,7 @@
       <w>scrollY</w>
       <w>scrollability</w>
       <w>snapshotted</w>
+      <w>sowt</w>
       <w>startY</w>
       <w>stopY</w>
       <w>totaltracks</w>
@@ -60,6 +62,7 @@
       <w>tracktotal</w>
       <w>truncatable</w>
       <w>unsynchronized</w>
+      <w>ushr</w>
       <w>viewmodels</w>
     </words>
   </dictionary>

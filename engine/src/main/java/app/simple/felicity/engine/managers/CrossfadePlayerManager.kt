@@ -11,6 +11,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -21,8 +22,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.simple.felicity.engine.audio.SharedAudioMixer
 import app.simple.felicity.engine.audio.VirtualAudioSink
+import app.simple.felicity.engine.factories.AppExtractorsFactory
 import app.simple.felicity.preferences.AudioPreferences
 
 /**
@@ -40,7 +43,7 @@ import app.simple.felicity.preferences.AudioPreferences
 @UnstableApi
 class CrossfadePlayerManager(
         private val context: Context,
-        private val sharedMixer: SharedAudioMixer,
+        val sharedMixer: SharedAudioMixer,
         private val audioProcessorManager: AudioProcessorManager,
         private val extensionRendererMode: Int,
         private val loadControl: LoadControl
@@ -94,6 +97,7 @@ class CrossfadePlayerManager(
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val extractorsFactory = AppExtractorsFactory()
     private val audioAttributes = AudioAttributes.Builder()
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
         .setUsage(C.USAGE_MEDIA)
@@ -117,6 +121,9 @@ class CrossfadePlayerManager(
     private var released = false
 
     private var sessionPlayer: ForwardingPlayer? = null
+
+    /** Uptime of the last manual skip request; drives the rapid-skip guard in #requestCrossfadeTo. */
+    private var lastManualSkipAtMs: Long = 0L
 
     /** Length of the overlap. Set to 0 to turn crossfading off. */
     @Volatile
@@ -162,7 +169,13 @@ class CrossfadePlayerManager(
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Crossfade monitor failed", e)
             }
-            mainHandler.postDelayed(this, TICK_MS)
+            // release() may have run while tick() was in flight (e.g. a decoder error on the
+            // playback thread triggers an engine rebuild from inside tick()). Its
+            // removeCallbacksAndMessages cannot cancel a runnable that is already executing,
+            // so without this second check we re-enqueue ourselves against a manager whose
+            // playback looper has already been quit, producing "message to a dead thread"
+            // warnings and keeping the stale manager reachable.
+            if (!released) mainHandler.postDelayed(this, TICK_MS)
         }
     }
 
@@ -182,8 +195,6 @@ class CrossfadePlayerManager(
 
     private fun buildSlot(handleAudioFocus: Boolean): Slot {
         val sink = VirtualAudioSink(sharedMixer)
-        // Every call builds new processor instances. Sharing one between the slots would let the
-        // pre-rolling idle player flush the state of the one that is playing.
         sink.setAudioProcessors(audioProcessorManager.getPreMixProcessors())
 
         val renderersFactory = object : DefaultRenderersFactory(context) {
@@ -197,6 +208,7 @@ class CrossfadePlayerManager(
         renderersFactory.setEnableDecoderFallback(true)
 
         val player = ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context, extractorsFactory))
             .setAudioAttributes(audioAttributes, handleAudioFocus)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -298,6 +310,9 @@ class CrossfadePlayerManager(
                 decoderReuseEvaluation: DecoderReuseEvaluation?
         ) {
             slot.formatEvent = FormatEvent(eventTime, format, decoderReuseEvaluation)
+            if (format.sampleMimeType == MimeTypes.AUDIO_RAW) {
+                slot.decoderEvent = null
+            }
             if (!released && slot === active) {
                 analyticsListener?.onAudioInputFormatChanged(eventTime, format, decoderReuseEvaluation)
             }
@@ -412,6 +427,8 @@ class CrossfadePlayerManager(
             val inn = idle.player
             inn.stop()
             inn.clearMediaItems()
+            idle.decoderEvent = null
+            idle.formatEvent = null
         }
     }
 
@@ -555,6 +572,8 @@ class CrossfadePlayerManager(
         if (slot !== active) {
             slot.player.stop()
             slot.player.clearMediaItems()
+            slot.decoderEvent = null
+            slot.formatEvent = null
         }
     }
 
@@ -659,6 +678,19 @@ class CrossfadePlayerManager(
         if (!cur.playWhenReady) return false
         if (targetIndex == C.INDEX_UNSET || targetIndex < 0 || targetIndex >= cur.mediaItemCount) return false
 
+        // Rapid skipping: a 2 s fade is inaudible when the user is hammering the next button,
+        // and every press otherwise re-prepares the idle player just to abort it 200 ms later.
+        // Measured on #224: ~35 MB of RSS per press with barely one track change per burst.
+        // Falling through to a plain seek keeps crossfade for deliberate skips and for
+        // automatic transitions, which is where it is actually heard.
+        val now = SystemClock.elapsedRealtime()
+        val isRapidSkip = now - lastManualSkipAtMs < RAPID_MANUAL_SKIP_WINDOW_MS
+        lastManualSkipAtMs = now
+        if (isRapidSkip) {
+            invalidatePreroll()
+            return false
+        }
+
         val st = state
         if (st is State.Transitioning) {
             if (targetIndex == cur.currentMediaItemIndex) return false
@@ -716,6 +748,17 @@ class CrossfadePlayerManager(
         slotB.player.release()
         sharedMixer.stop()
         playbackThread.quitSafely()
+        // ExoPlayer.release() posts its teardown onto the playback looper. quitSafely() only
+        // marks the queue as draining; without join() the thread can still be alive when this
+        // manager is dropped, and with every decoder fallback/restore building a brand new
+        // manager + HandlerThread, the un-joined threads and the native sinks/decoders they
+        // own pile up until the heap hits its limit (OOM after sustained sequential playback
+        // of a library whose tracks all need the FFmpeg fallback).
+        try {
+            playbackThread.join(THREAD_JOIN_MS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
     }
 
     private companion object {
@@ -726,5 +769,13 @@ class CrossfadePlayerManager(
         const val FADE_TIMEOUT_SLACK_MS = 5000L
         const val ABORT_FADE_MS = 50L
         const val ABORT_GRACE_MS = 1000L
+        const val THREAD_JOIN_MS = 2000L
+
+        /**
+         * A manual skip that arrives this soon after the previous one counts as part of a
+         * skip burst: no crossfade, no idle-player pre-roll (see [requestCrossfadeTo]).
+         * Issue #224.
+         */
+        const val RAPID_MANUAL_SKIP_WINDOW_MS = 600L
     }
 }

@@ -59,6 +59,16 @@ class WeatherEffectView @JvmOverloads constructor(
     private var activeSeason: Season = Season.NONE
     private var isStopping = false
 
+    private var blendSeason: Season = Season.NONE
+    private var blendRatio: Float = 0f
+
+    private val transitions = listOf(
+            SeasonTransition(Season.WINTER, Season.NONE, Calendar.MARCH, 1),
+            SeasonTransition(Season.NONE, Season.SUMMER, Calendar.MAY, 1),
+            SeasonTransition(Season.SUMMER, Season.AUTUMN, Calendar.SEPTEMBER, 1),
+            SeasonTransition(Season.AUTUMN, Season.WINTER, Calendar.DECEMBER, 1)
+    )
+
     private val particles = Array(40) {
         Particle()
     }
@@ -124,42 +134,63 @@ class WeatherEffectView @JvmOverloads constructor(
             return
         }
 
-        val pref = UserInterfacePreferences.getWeatherEffect()
-        season = when (pref) {
-            UserInterfacePreferences.WEATHER_EFFECT_OFF -> Season.NONE
-            UserInterfacePreferences.WEATHER_EFFECT_WINTER -> Season.WINTER
-            UserInterfacePreferences.WEATHER_EFFECT_AUTUMN -> Season.AUTUMN
-            UserInterfacePreferences.WEATHER_EFFECT_SUMMER -> Season.SUMMER
-            else -> {
-                // Auto
-                val month = Calendar.getInstance().get(Calendar.MONTH)
-                when (month) {
-                    Calendar.DECEMBER, Calendar.JANUARY, Calendar.FEBRUARY -> {
-                        Season.WINTER
-                    }
-                    Calendar.SEPTEMBER, Calendar.OCTOBER, Calendar.NOVEMBER -> {
-                        Season.AUTUMN
-                    }
-                    Calendar.MAY, Calendar.JUNE, Calendar.JULY, Calendar.AUGUST -> {
-                        Season.SUMMER
-                    }
-                    else -> {
-                        Season.NONE
-                    }
+        val blend = when (UserInterfacePreferences.getWeatherEffect()) {
+            UserInterfacePreferences.WEATHER_EFFECT_OFF -> SeasonBlend(Season.NONE)
+            UserInterfacePreferences.WEATHER_EFFECT_WINTER -> SeasonBlend(Season.WINTER)
+            UserInterfacePreferences.WEATHER_EFFECT_AUTUMN -> SeasonBlend(Season.AUTUMN)
+            UserInterfacePreferences.WEATHER_EFFECT_SUMMER -> SeasonBlend(Season.SUMMER)
+            else -> resolveAutoSeason()
+        }
+
+        // Must be set before season so freshly initialized particles already respect the mix.
+        blendSeason = blend.secondary
+        blendRatio = blend.ratio
+        season = blend.primary
+    }
+
+    /**
+     * Resolves the season for the current date in auto mode. Around each season boundary there is a
+     * transition window where both seasons are active. The outgoing season ([SeasonBlend.primary])
+     * gradually gives way to the incoming one ([SeasonBlend.secondary]) as the date progresses.
+     * A secondary of [Season.NONE] means the effect gradually fades out or in.
+     */
+    private fun resolveAutoSeason(): SeasonBlend {
+        val now = Calendar.getInstance()
+        val year = now.get(Calendar.YEAR)
+
+        for (transition in transitions) {
+            val boundary = Calendar.getInstance().apply {
+                clear()
+                set(year, transition.month, transition.day)
+            }
+
+            val daysFromBoundary = (now.timeInMillis - boundary.timeInMillis) / DAY_MILLIS.toFloat()
+            if (abs(daysFromBoundary) <= TRANSITION_HALF_DAYS) {
+                val progress = ((daysFromBoundary + TRANSITION_HALF_DAYS) / (TRANSITION_HALF_DAYS * 2f)).coerceIn(0f, 1f)
+                return if (transition.from == Season.NONE) {
+                    SeasonBlend(transition.to, Season.NONE, 1f - progress)
+                } else {
+                    SeasonBlend(transition.from, transition.to, progress)
                 }
             }
+        }
+
+        return when (now.get(Calendar.MONTH)) {
+            Calendar.DECEMBER, Calendar.JANUARY, Calendar.FEBRUARY -> SeasonBlend(Season.WINTER)
+            Calendar.SEPTEMBER, Calendar.OCTOBER, Calendar.NOVEMBER -> SeasonBlend(Season.AUTUMN)
+            Calendar.MAY, Calendar.JUNE, Calendar.JULY, Calendar.AUGUST -> SeasonBlend(Season.SUMMER)
+            else -> SeasonBlend(Season.NONE)
         }
     }
 
     private fun initParticles() {
         for (particle in particles) {
-            particle.type = activeSeason
             resetParticle(particle)
             // Distribute initially across the screen for a gradual start
             val spreadY = 2.5f
             val spreadX = 1.2f
 
-            if (activeSeason == Season.SUMMER) {
+            if (particle.type == Season.SUMMER) {
                 // Summer dandelion seeds start distributed across the screen
                 particle.y = Random.nextFloat() * 1.2f - 0.1f
                 particle.x = Random.nextFloat() * spreadX - 0.1f
@@ -170,7 +201,11 @@ class WeatherEffectView @JvmOverloads constructor(
     }
 
     private fun resetParticle(particle: Particle) {
-        particle.type = activeSeason
+        // During a transition, each respawned particle belongs to the incoming season with a
+        // probability of blendRatio. If the incoming "season" is NONE, the particle stays hidden.
+        val useBlend = blendRatio > 0f && Random.nextFloat() < blendRatio
+        particle.type = if (useBlend && blendSeason != Season.NONE) blendSeason else activeSeason
+        particle.hidden = useBlend && blendSeason == Season.NONE
         particle.x = Random.nextFloat()
 
         if (particle.type == Season.SUMMER) {
@@ -389,7 +424,7 @@ class WeatherEffectView @JvmOverloads constructor(
                 particle.y > 1.1f
             }
 
-            if (isOffScreen) continue // don't draw particles off-screen
+            if (isOffScreen || particle.hidden) continue // don't draw particles off-screen
 
             val drawX = (particle.x + sin(particle.wobblePhase.toDouble()).toFloat() * particle.wobbleAmount) * w
             val drawY = particle.y * h
@@ -476,8 +511,22 @@ class WeatherEffectView @JvmOverloads constructor(
         }
     }
 
+    private class SeasonBlend(
+            val primary: Season,
+            val secondary: Season = Season.NONE,
+            val ratio: Float = 0f
+    )
+
+    private class SeasonTransition(val from: Season, val to: Season, val month: Int, val day: Int)
+
+    companion object {
+        private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
+        private const val TRANSITION_HALF_DAYS = 14f
+    }
+
     private class Particle {
         var type: Season = Season.NONE
+        var hidden: Boolean = false
 
         var x: Float = 0f
         var y: Float = 0f

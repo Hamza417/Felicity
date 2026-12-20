@@ -59,6 +59,10 @@ class SharedAudioMixer(
     @Volatile
     var onCrossfadeComplete: ((VirtualAudioSink, Int) -> Unit)? = null
 
+    @Volatile
+    var targetSampleRate: Int = 0
+        private set
+
     private val running = AtomicBoolean(false)
     private var thread: HandlerThread? = null
 
@@ -184,6 +188,7 @@ class SharedAudioMixer(
         thread = null
         h?.removeCallbacksAndMessages(null)
         h?.post {
+            for (s in sources) s.release()
             try {
                 hardwareSink.release()
             } catch (e: Exception) {
@@ -269,6 +274,32 @@ class SharedAudioMixer(
 
     fun wake() {
         schedule(0)
+    }
+
+    fun setTargetSampleRate(rate: Int) {
+        post {
+            if (targetSampleRate != rate) {
+                targetSampleRate = rate
+                if (hwConfigured) {
+                    if (rate > 0) {
+                        if (cfgRate != rate) hardwareFlush()
+                    } else {
+                        val primary = sources.firstOrNull {
+                            it.envelope.active && it.envelope.muteOnComplete && it.sink.isActive && it.sink.hasQueuedData()
+                        } ?: sources.firstOrNull { it.sink.isActive && it.sink.hasQueuedData() }
+
+                        if (primary != null) {
+                            val format = primary.sink.peekFormat()
+                            if (format >= 0 && cfgRate != (format shr 8).toInt()) {
+                                hardwareFlush()
+                            }
+                        } else {
+                            hardwareFlush()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -359,7 +390,10 @@ class SharedAudioMixer(
             } ?: sources.firstOrNull { it.sink.isActive && it.sink.hasQueuedData() }
             ?: return STARVED_MS
             val format = primary.sink.peekFormat()
-            if (format < 0 || !configureHardware((format shr 8).toInt(), (format and 0xFF).toInt())) {
+            val formatRate = (format shr 8).toInt()
+            val formatChannels = (format and 0xFF).toInt()
+            val desiredRate = if (targetSampleRate > 0) targetSampleRate else formatRate
+            if (format < 0 || !configureHardware(desiredRate, formatChannels)) {
                 return STARVED_MS
             }
         }
@@ -605,7 +639,7 @@ class SharedAudioMixer(
 
     /**
      * Holds a source's audio after conversion to the output format. Conversion is a channel
-     * matrix followed by a streaming Catmull-Rom resampler whose history survives between reads.
+     * matrix followed by a streaming Kaiser-windowed sinc resampler whose history survives between reads.
      */
     private class Source(val sink: VirtualAudioSink) {
         val block = VirtualAudioSink.SourceBlock()
@@ -623,16 +657,17 @@ class SharedAudioMixer(
         private var dstRate = 0
         private var dstChannels = 0
         private var matrix: FloatArray? = null
-        private var step = 1.0
-        private var frac = 0.0
-        private var primed = false
-        private var history = FloatArray(0)
         private var mapped = FloatArray(0)
+        private var resampler: NativeResampler? = null
 
         fun reset() {
             readyFrames = 0
-            primed = false
-            frac = 0.0
+            resampler?.reset()
+        }
+
+        fun release() {
+            resampler?.release()
+            resampler = null
         }
 
         fun consume(frames: Int, channels: Int) {
@@ -649,10 +684,14 @@ class SharedAudioMixer(
             dstRate = outRate
             dstChannels = outChannels
             matrix = buildMatrix(srcChannels, dstChannels)
-            step = srcRate.toDouble() / dstRate
-            history = FloatArray(4 * dstChannels)
-            primed = false
-            frac = 0.0
+
+            if (srcRate != dstRate) {
+                resampler?.release()
+                resampler = NativeResampler(srcRate, dstRate, dstChannels, 32)
+            } else {
+                resampler?.release()
+                resampler = null
+            }
         }
 
         fun append(outRate: Int, outChannels: Int, volume: Float) {
@@ -689,39 +728,16 @@ class SharedAudioMixer(
                 return
             }
 
-            ensureCapacity((readyFrames + (frames / step).toInt() + 8) * outChannels)
+            val res = resampler ?: return
+            val maxOut = res.maxOutputFrames(frames)
+            ensureCapacity((readyFrames + maxOut) * outChannels)
 
-            for (f in 0 until frames) {
-                val base = f * outChannels
-                if (!primed) {
-                    for (k in 0 until 4) for (c in 0 until outChannels) history[k * outChannels + c] = src[base + c]
-                    primed = true
-                    frac = 0.0
-                } else {
-                    for (c in 0 until outChannels) {
-                        history[c] = history[outChannels + c]
-                        history[outChannels + c] = history[2 * outChannels + c]
-                        history[2 * outChannels + c] = history[3 * outChannels + c]
-                        history[3 * outChannels + c] = src[base + c]
-                    }
-                }
-                while (frac < 1.0) {
-                    val t = frac.toFloat()
-                    val out = readyFrames * outChannels
-                    for (c in 0 until outChannels) {
-                        val p0 = history[c]
-                        val p1 = history[outChannels + c]
-                        val p2 = history[2 * outChannels + c]
-                        val p3 = history[3 * outChannels + c]
-                        val v = p1 + 0.5f * t * (p2 - p0 + t * (2f * p0 - 5f * p1 + 4f * p2 - p3 +
-                                t * (3f * (p1 - p2) + p3 - p0)))
-                        ready[out + c] = v * volume
-                    }
-                    readyFrames++
-                    frac += step
-                }
-                frac -= 1.0
-            }
+            val written = res.process(
+                    src, frames,
+                    ready, readyFrames * outChannels, maxOut,
+                    volume
+            )
+            readyFrames += written
         }
 
         private fun ensureCapacity(samples: Int) {

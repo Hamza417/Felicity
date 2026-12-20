@@ -6,8 +6,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
+
 import app.simple.felicity.extensions.viewmodels.WrappedViewModel
-import app.simple.felicity.repository.constants.FileConstants.isAudiobook
 import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.WaveformData
@@ -54,13 +54,14 @@ class WaveformViewModel @Inject constructor(
      */
     fun getWaveformData(): LiveData<FloatArray> = waveformData
 
-    fun loadWaveform(audio: Audio) {
-        // Prevent redundant loading
-        if (audio.uri == currentUri && waveformData.value?.isNotEmpty() == true) return
+    fun loadWaveform(audio: Audio, isBurst: Boolean = false) {
+        // Prevent redundant loading if we already have the real waveform
+        if (audio.uri == currentUri && waveformData.value?.isNotEmpty() == true && !isGhostData) return
 
         // Track the current request; the `currentUri` check below only guards
         // requests within this ViewModel instance (a new player screen = a new instance).
         currentUri = audio.uri
+        loadJob?.cancel()
 
         // Cancel a decode started earlier in this same ViewModel. Rapid navigation
         // across screens cannot be cancelled this way; the process-wide [decodeMutex]
@@ -70,8 +71,8 @@ class WaveformViewModel @Inject constructor(
         // Audiobooks run for 20+ hours. Decoding the whole file just to draw a waveform
         // would keep the CPU busy for minutes and produce a hundred thousand bars that
         // are a pixel wide — so they get a lightweight placeholder instead.
-        if (audio.uri.isAudiobook()) {
-            postAudiobookData(audio)
+        if (audio.duration > MAX_WAVEFORM_DURATION) {
+            postLongAudioData()
             return
         }
 
@@ -93,6 +94,7 @@ class WaveformViewModel @Inject constructor(
                 if (cached != null) {
                     val samples = cached.toFloatArray()
                     if (samples.isNotEmpty() && currentUri == audio.uri) {
+                        isGhostData = false
                         waveformData.postValue(samples)
                         return@runCatching
                     }
@@ -161,6 +163,7 @@ class WaveformViewModel @Inject constructor(
                     dao.insertWaveform(WaveformData.fromFloatArray(audio.hash, sampled))
 
                     // Push the perfectly scaled array safely to the UI thread
+                    isGhostData = false
                     waveformData.postValue(sampled)
 
                 } catch (e: Exception) {
@@ -196,25 +199,31 @@ class WaveformViewModel @Inject constructor(
     }
 
     private fun postFlatData(audio: Audio) {
+        isGhostData = true
         waveformData.postValue(getGhostData(audio.duration))
     }
 
     /**
-     * Posts a fixed-density placeholder for audiobooks.
-     *
-     * A regular track produces one bar per second, which is fine for a five-minute
-     * song but turns a twenty-hour book into tens of thousands of sub-pixel bars.
-     * Capping the bar count keeps the seekbar responsive without changing the
-     * position → bar mapping, since that mapping is purely proportional.
+     * Posts a fixed-density varying height placeholder for long audio files.
      */
-    private fun postAudiobookData(audio: Audio) {
-        waveformData.postValue(getGhostData(audio.duration, AUDIOBOOK_WAVEFORM_BARS))
+    private fun postLongAudioData() {
+        isGhostData = true
+        waveformData.postValue(getFixedLengthRandomGhostData())
     }
 
-    private fun getGhostData(durationMs: Long, maxBars: Int = 0): FloatArray {
+    private fun getFixedLengthRandomGhostData(): FloatArray {
+        val expectedBars = LONG_AUDIO_WAVEFORM_BARS
+        return FloatArray(expectedBars) { i ->
+            val progress = i.toFloat() / expectedBars
+            val envelope = sin(progress * PI).toFloat()
+            val noise = (nextFloat() * 0.8f) + 0.2f
+            (envelope * noise) * 0.4f
+        }
+    }
+
+    private fun getGhostData(durationMs: Long): FloatArray {
         val seconds = (durationMs / 1000).toInt().coerceAtLeast(1)
-        val bars = if (maxBars > 0) seconds.coerceAtMost(maxBars) else seconds
-        return FloatArray(bars) { 0.05f }
+        return FloatArray(seconds) { 0.05f }
     }
 
     private fun getRandomGhostData(durationMs: Long): FloatArray {
@@ -252,9 +261,13 @@ class WaveformViewModel @Inject constructor(
         private const val BARS_PER_SECOND = 1
 
         /**
-         * Bar count used for the placeholder waveform of an audiobook. Roughly one
-         * bar per 30 seconds of a ten-hour book, which reads well on screen and
-         * keeps the drawing loop cheap.
+         * Maximum duration of a file to extract a real waveform.
+         * Files longer than this (e.g. audiobooks, podcasts) will get a random placeholder.
+         */
+        private const val MAX_WAVEFORM_DURATION = 15 * 60 * 1000L // 15 minutes
+
+        /**
+         * Bar count used for the placeholder waveform of a long audio file.
          */
         private const val AUDIOBOOK_WAVEFORM_BARS = 1200
 
@@ -291,5 +304,7 @@ class WaveformViewModel @Inject constructor(
         private fun ensureContext(app: Application) {
             if (!::appContext.isInitialized) appContext = app
         }
+        
+        private const val LONG_AUDIO_WAVEFORM_BARS = 1200
     }
 }

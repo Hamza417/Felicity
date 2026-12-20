@@ -20,7 +20,6 @@ object UserInterfacePreferences {
     const val PLAYER_INTERFACE = "player_interface_"
     const val IMMERSIVE_MODE = "immersive_mode"
 
-    private const val VOLUME_CONTROLS = "volume_controls"
     const val STACK_MEDIA_CONTROLS = "stack_media_controls"
     const val SHOW_FORWARD_REWIND_BUTTONS = "show_forward_rewind_buttons"
     const val TIMER_POSITION = "timer_position"
@@ -44,19 +43,13 @@ object UserInterfacePreferences {
     const val HOME_INTERFACE_ARTFLOW = 3
     const val HOME_INTERFACE_SIMPLE = 0
 
-    const val PLAYER_INTERFACE_DEFAULT = 0
+    const val PLAYER_INTERFACE_SIMPLE = 0
     const val PLAYER_INTERFACE_FADED = 1
     const val PLAYER_INTERFACE_CAROUSEL = 2
 
     const val TIMER_POSITION_TOP = 0
     const val TIMER_POSITION_CENTER = 1
     const val TIMER_POSITION_BOTTOM = 2
-
-    const val VOLUME_KNOB_POSITION = "volume_knob_position"
-
-    const val VOLUME_KNOB_POSITION_LEFT = 0
-    const val VOLUME_KNOB_POSITION_CENTER = 1
-    const val VOLUME_KNOB_POSITION_RIGHT = 2
 
     const val WEATHER_EFFECT = "weather_effect"
     const val WEATHER_EFFECT_OFF = 0
@@ -107,11 +100,11 @@ object UserInterfacePreferences {
 
     /**
      * Returns the currently selected full-screen player interface identifier.
-     * Defaults to [PLAYER_INTERFACE_DEFAULT] if the preference has not been set yet.
+     * Defaults to [PLAYER_INTERFACE_SIMPLE] if the preference has not been set yet.
      */
     fun getPlayerInterface(): Int {
         return getSharedPreferences()
-            .getInt(PLAYER_INTERFACE, PLAYER_INTERFACE_DEFAULT)
+            .getInt(PLAYER_INTERFACE, PLAYER_INTERFACE_CAROUSEL)
     }
 
     fun isCarouselInterface(): Boolean {
@@ -121,7 +114,8 @@ object UserInterfacePreferences {
     /**
      * Persists the selected full-screen player interface identifier.
      *
-     * @param value one of [PLAYER_INTERFACE_DEFAULT] or [PLAYER_INTERFACE_FADED]
+     * @param value one of [PLAYER_INTERFACE_SIMPLE] or
+     * [PLAYER_INTERFACE_CAROUSEL] (default) or [PLAYER_INTERFACE_FADED]
      */
     fun setPlayerInterface(value: Int) {
         getSharedPreferences()
@@ -139,18 +133,6 @@ object UserInterfacePreferences {
         getSharedPreferences()
             .edit {
                 putBoolean(IMMERSIVE_MODE, enabled)
-            }
-    }
-
-    fun isVolumeControls(): Boolean {
-        return getSharedPreferences()
-            .getBoolean(VOLUME_CONTROLS, true)
-    }
-
-    fun setVolumeControls(enabled: Boolean) {
-        getSharedPreferences()
-            .edit {
-                putBoolean(VOLUME_CONTROLS, enabled)
             }
     }
 
@@ -187,18 +169,6 @@ object UserInterfacePreferences {
         getSharedPreferences()
             .edit {
                 putInt(TIMER_POSITION, position)
-            }
-    }
-
-    fun getVolumeKnobPosition(): Int {
-        return getSharedPreferences()
-            .getInt(VOLUME_KNOB_POSITION, VOLUME_KNOB_POSITION_CENTER)
-    }
-
-    fun setVolumeKnobPosition(position: Int) {
-        getSharedPreferences()
-            .edit {
-                putInt(VOLUME_KNOB_POSITION, position)
             }
     }
 

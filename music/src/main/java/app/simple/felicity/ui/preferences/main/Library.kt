@@ -3,13 +3,13 @@ package app.simple.felicity.ui.preferences.main
 import android.content.SharedPreferences
 import android.os.Bundle
 import app.simple.felicity.R
-import app.simple.felicity.extensions.fragments.PreferenceFragment
+import app.simple.felicity.extensions.fragments.BasePreferenceFragment
 import app.simple.felicity.models.Preference
 import app.simple.felicity.preferences.LibraryPreferences
 import app.simple.felicity.repository.services.AudioDatabaseService
 import app.simple.felicity.repository.utils.AudioUtils
 
-class Library : PreferenceFragment() {
+class Library : BasePreferenceFragment() {
 
     override val titleRes: Int
         get() = R.string.library

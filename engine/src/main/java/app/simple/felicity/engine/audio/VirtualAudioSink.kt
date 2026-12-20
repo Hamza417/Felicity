@@ -62,6 +62,9 @@ class VirtualAudioSink(
     private var cfgChannels = 0
     private var cfgEncoding = C.ENCODING_INVALID
 
+    // Bytes per sample when the renderer delivers big-endian PCM that must be swapped, otherwise 0.
+    private var swapBytesBytesPerSample = 0
+
     // Position bookkeeping, identical in spirit to DefaultAudioSink.
     private var started = false
     private var startMediaTimeUs = 0L
@@ -183,7 +186,8 @@ class VirtualAudioSink(
     }
 
     /**
-     * Only linear little-endian PCM is accepted. Compressed formats must be refused, otherwise
+     * Only linear PCM is accepted (big-endian input, e.g. AIFF, is byte-swapped in
+     * [handleBuffer]). Compressed formats must be refused, otherwise
      * ExoPlayer picks the passthrough decoder and feeds encoded bytes to this sink as if they
      * were PCM.
      */
@@ -198,7 +202,10 @@ class VirtualAudioSink(
                 else AudioSink.SINK_FORMAT_SUPPORTED_WITH_TRANSCODING
             C.ENCODING_PCM_8BIT,
             C.ENCODING_PCM_24BIT,
-            C.ENCODING_PCM_32BIT -> AudioSink.SINK_FORMAT_SUPPORTED_WITH_TRANSCODING
+            C.ENCODING_PCM_32BIT,
+            C.ENCODING_PCM_16BIT_BIG_ENDIAN,
+            C.ENCODING_PCM_24BIT_BIG_ENDIAN,
+            C.ENCODING_PCM_32BIT_BIG_ENDIAN -> AudioSink.SINK_FORMAT_SUPPORTED_WITH_TRANSCODING
             else -> AudioSink.SINK_FORMAT_UNSUPPORTED
         }
     }
@@ -221,10 +228,21 @@ class VirtualAudioSink(
             throw AudioSink.ConfigurationException("Unsupported sink format", inputFormat)
         }
         synchronized(lock) {
+            val littleEndianEncoding = toLittleEndian(inputFormat.pcmEncoding)
+            swapBytesBytesPerSample = if (littleEndianEncoding != inputFormat.pcmEncoding) {
+                when (littleEndianEncoding) {
+                    C.ENCODING_PCM_24BIT -> 3
+                    C.ENCODING_PCM_32BIT -> 4
+                    else -> 2
+                }
+            } else {
+                0
+            }
+
             var format = AudioProcessor.AudioFormat(
                     inputFormat.sampleRate,
                     inputFormat.channelCount,
-                    inputFormat.pcmEncoding
+                    littleEndianEncoding
             )
 
             val activeList = ArrayList<AudioProcessor>()
@@ -287,7 +305,7 @@ class VirtualAudioSink(
             // buffer size the decoder happens to use.
             if (queuedUs >= MAX_QUEUED_US) return false
 
-            var currentBuffer = buffer
+            var currentBuffer = if (swapBytesBytesPerSample > 0) swapToLittleEndian(buffer) else buffer
             for (p in activeProcessors) {
                 p.queueInput(currentBuffer)
                 currentBuffer = p.output
@@ -321,6 +339,30 @@ class VirtualAudioSink(
             listener?.onPositionDiscontinuity()
         }
         return true
+    }
+
+    private fun toLittleEndian(encoding: Int): Int = when (encoding) {
+        C.ENCODING_PCM_16BIT_BIG_ENDIAN -> C.ENCODING_PCM_16BIT
+        C.ENCODING_PCM_24BIT_BIG_ENDIAN -> C.ENCODING_PCM_24BIT
+        C.ENCODING_PCM_32BIT_BIG_ENDIAN -> C.ENCODING_PCM_32BIT
+        else -> encoding
+    }
+
+    /** Must be called with [lock] held. Consumes the whole of [buffer] and returns a copy with reversed sample bytes. */
+    private fun swapToLittleEndian(buffer: ByteBuffer): ByteBuffer {
+        val size = swapBytesBytesPerSample
+        val samples = buffer.remaining() / size
+        val out = ByteBuffer.allocate(samples * size).order(ByteOrder.LITTLE_ENDIAN)
+        var p = buffer.position()
+        for (i in 0 until samples) {
+            for (b in size - 1 downTo 0) {
+                out.put(buffer.get(p + b))
+            }
+            p += size
+        }
+        buffer.position(buffer.limit())
+        out.flip()
+        return out
     }
 
     /** Must be called with [lock] held. Consumes the whole of [buffer]. */

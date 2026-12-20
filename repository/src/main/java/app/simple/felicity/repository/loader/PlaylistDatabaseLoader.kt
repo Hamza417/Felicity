@@ -13,7 +13,6 @@ import app.simple.felicity.repository.models.PlaylistSongCrossRef
 import app.simple.felicity.repository.scanners.AudioScanner
 import app.simple.felicity.repository.scanners.SAFFile
 import app.simple.felicity.shared.utils.ProcessUtils.checkNotMainThread
-import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import javax.inject.Inject
@@ -190,17 +189,33 @@ class PlaylistDatabaseLoader @Inject constructor(private val context: Context) {
                     Log.d(TAG, "  ✓ '${entry.path}' → '${docIdOf(resolved.uri)}'")
                     resolved.hash
                 } else {
-                    Log.w(TAG, "  ✗ No match for '${entry.path}' — creating ghost.")
-                    val ghost = buildGhostAudio(entryPath, entry.title)
-                    audioDao.insertOrIgnore(ghost)
-                    ghost.hash
+                    Log.w(TAG, "  ✗ No match for '${entry.path}' — skipping.")
+                    continue
                 }
 
                 crossRefs.add(PlaylistSongCrossRef(playlistId, hash, index))
             }
 
-            playlistDao.addSongsToPlaylist(crossRefs)
-            Log.d(TAG, "Linked ${crossRefs.size} track(s) to '$playlistName'")
+            if (crossRefs.isEmpty()) {
+                Log.d(TAG, "Skipping empty playlist '$playlistName' (no songs found)")
+                // If it was already inserted/updated, we should probably remove it
+                if (existing != null) {
+                    playlistDao.deletePlaylist(existing)
+                } else {
+                    // For new playlist that was just inserted
+                    playlistDao.deletePlaylist(Playlist(
+                        id = playlistId,
+                        name = playlistName,
+                        isM3UPlaylist = true,
+                        m3uFilePath = uriKey,
+                        dateCreated = System.currentTimeMillis(),
+                        dateModified = lastModified
+                    ))
+                }
+            } else {
+                playlistDao.addSongsToPlaylist(crossRefs)
+                Log.d(TAG, "Linked ${crossRefs.size} track(s) to '$playlistName'")
+            }
         }
 
         // Remove playlist rows whose M3U source file no longer exists anywhere on storage.
@@ -276,52 +291,7 @@ class PlaylistDatabaseLoader @Inject constructor(private val context: Context) {
         return runCatching { DocumentsContract.getDocumentId(uri.toUri()) }.getOrNull()
     }
 
-    /**
-     * Builds a minimal [Audio] placeholder for a track referenced in an M3U file
-     * that could not be matched to any existing database row.
-     *
-     * The placeholder is flagged as unavailable so it stays invisible in normal library
-     * views. It acts purely as a position-holder inside the playlist until the real file
-     * is scanned (or until the M3U is rescanned and the entry resolves properly).
-     *
-     * @param rawPath      Normalized path string from the M3U entry.
-     * @param displayTitle Title from the M3U's EXTINF line, or null if absent.
-     * @return A ready-to-insert placeholder [Audio].
-     */
-    private fun buildGhostAudio(rawPath: String, displayTitle: String?): Audio {
-        val file = File(rawPath)
-        return Audio().apply {
-            name = file.name
-            setTitle(displayTitle ?: file.nameWithoutExtension)
-            uri = rawPath
-            mimeType = file.extension.lowercase()
-            hash = hashPath(rawPath)
-            size = 0L
-            duration = 0L
-            bitrate = 0L
-            sampleRate = 0L
-            bitPerSample = 0L
-            dateAdded = System.currentTimeMillis()
-            dateModified = 0L
-            dateTaken = 0L
-            numTracks = "0"
-            isAvailable = false
-        }
-    }
 
-    /**
-     * Produces a stable 64-bit hash for a raw path string used as a ghost entry's key.
-     *
-     * The "ghost:" prefix keeps these values in a completely separate space from the
-     * XXHash64 fingerprints that the audio scanner generates for real tracks, so a
-     * ghost entry can never accidentally collide with a legitimate library entry.
-     *
-     * @param path The path string to hash.
-     * @return A 64-bit value suitable for [Audio.hash].
-     */
-    private fun hashPath(path: String): Long {
-        val digest = MessageDigest.getInstance("MD5")
-            .digest("ghost:$path".toByteArray(Charsets.UTF_8))
-        return ByteBuffer.wrap(digest).long
-    }
+
+
 }

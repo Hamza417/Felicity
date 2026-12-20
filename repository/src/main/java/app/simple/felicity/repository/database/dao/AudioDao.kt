@@ -190,13 +190,13 @@ interface AudioDao {
     fun getFilteredAudioByArtist(artist: String, minDuration: Long, minSize: Long): Flow<MutableList<Audio>>
 
     // Reactive search – Room will re-emit whenever the 'audio' table changes
-    @Query("SELECT * FROM audio WHERE is_available = 1 AND title LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM audio WHERE is_available = 1 AND title_normalized LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
     fun searchByTitle(query: String): Flow<MutableList<Audio>>
 
-    @Query("SELECT * FROM audio WHERE is_available = 1 AND artist LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM audio WHERE is_available = 1 AND artist_normalized LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
     fun searchByArtist(query: String): Flow<MutableList<Audio>>
 
-    @Query("SELECT * FROM audio WHERE is_available = 1 AND album LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM audio WHERE is_available = 1 AND album_normalized LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
     fun searchByAlbum(query: String): Flow<MutableList<Audio>>
 
     // Reactive search with filtering.
@@ -207,7 +207,7 @@ interface AudioDao {
         SELECT * FROM audio
         WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize
         AND (
-            title LIKE '%' || :query || '%'
+            title_normalized LIKE '%' || :query || '%'
             OR name LIKE '%' || :query || '%'
             OR path LIKE '%' || :query || '%'
         )
@@ -215,16 +215,16 @@ interface AudioDao {
     """)
     fun searchByTitleFiltered(query: String, minDuration: Long, minSize: Long): Flow<MutableList<Audio>>
 
-    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND artist LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND artist_normalized LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
     fun searchByArtistFiltered(query: String, minDuration: Long, minSize: Long): Flow<MutableList<Audio>>
 
-    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND album LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND album_normalized LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
     fun searchByAlbumFiltered(query: String, minDuration: Long, minSize: Long): Flow<MutableList<Audio>>
 
-    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND genre LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND genre_normalized LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
     fun searchByGenreFiltered(query: String, minDuration: Long, minSize: Long): Flow<MutableList<Audio>>
 
-    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND composer LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM audio WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize AND composer_normalized LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
     fun searchByComposerFiltered(query: String, minDuration: Long, minSize: Long): Flow<MutableList<Audio>>
 
     // Reactive search by year – matches any year string containing the query (e.g. "19" matches "1998").

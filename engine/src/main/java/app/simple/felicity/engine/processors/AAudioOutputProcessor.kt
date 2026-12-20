@@ -37,7 +37,7 @@ import android.util.Log
  *
  * @author Hamza417
  */
-class AaudioOutputProcessor(
+class AAudioOutputProcessor(
         sampleRate: Int,
         channelCount: Int,
         useSafeBuffers: Boolean = false
@@ -186,7 +186,7 @@ class AaudioOutputProcessor(
         if (nativeHandle == 0L) return
         nativeAaudioDestroy(nativeHandle)
         nativeHandle = 0L
-        Log.i(TAG, "AaudioOutputProcessor released")
+        Log.i(TAG, "AAudioOutputProcessor released")
     }
 
     // JNI declarations
@@ -232,7 +232,7 @@ class AaudioOutputProcessor(
     private external fun nativeAaudioDestroy(handle: Long)
 
     companion object {
-        private const val TAG = "AaudioOutputProcessor"
+        private const val TAG = "AAudioOutputProcessor"
 
         /** Matches [AAUDIO_FORMAT_PCM_I16] in [aaudio/AAudio.h]. */
         const val AAUDIO_FORMAT_PCM_I16 = 1

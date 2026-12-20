@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.webkit.MimeTypeMap
+import app.simple.felicity.core.utils.StringUtils.normalizeForSearch
 import app.simple.felicity.repository.constants.FileConstants.getAudioMimeType
 import app.simple.felicity.repository.models.Audio
 
@@ -210,11 +211,16 @@ object TagLibLoader {
         audio.name = name
         audio.uri = path
         audio.title = title
+        audio.titleNormalized = title?.normalizeForSearch()
         audio.artist = artist
+        audio.artistNormalized = artist?.normalizeForSearch()
         audio.album = album
+        audio.albumNormalized = album?.normalizeForSearch()
         audio.genre = genre
+        audio.genreNormalized = genre?.normalizeForSearch()
         audio.year = year
         audio.composer = composer
+        audio.composerNormalized = composer?.normalizeForSearch()
         audio.albumArtist = albumArtist
         audio.writer = lyricist
         audio.compilation = compilation

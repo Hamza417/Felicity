@@ -144,7 +144,9 @@ public class DynamicRippleTextView extends TypeFaceTextView {
         if (AccessibilityPreferences.INSTANCE.isHighlightMode()) {
             setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
         } else {
-            setBackgroundTintList(ColorStateList.valueOf(ThemeManager.INSTANCE.getTheme().getViewGroupTheme().getSelectedBackgroundColor()));
+            setBackgroundTintList(
+                    ColorStateList.valueOf(
+                            ThemeManager.INSTANCE.getTheme().getViewGroupTheme().getSelectedBackgroundColor()));
         }
     }
     

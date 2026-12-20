@@ -72,9 +72,16 @@ import app.simple.felicity.repository.models.WaveformData
  *   instead of decoding the file again.
  *   22 → 23: Added {@code last_used} timestamp to {@code saved_queue} so that we can
  *   find the least recently used or oldest queue slot.
+ *   23 → 24: Added normalized columns ({@code title_normalized}, {@code artist_normalized},
+ *   {@code album_normalized}, {@code genre_normalized}, {@code composer_normalized}) to the
+ *   {@code audio} table for fast, diacritic-insensitive search.
  *
  * @author Hamza417
  */
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
 @Database(
         entities = [
             Audio::class,
@@ -90,7 +97,7 @@ import app.simple.felicity.repository.models.WaveformData
             AlbumArtColors::class,
             WaveformData::class
         ],
-        version = 23,
+        version = 24,
         exportSchema = true
 )
 abstract class AudioDatabase : RoomDatabase() {
@@ -288,8 +295,9 @@ abstract class AudioDatabase : RoomDatabase() {
          * </ol>
          *
          * <p>Both values are stored on every row belonging to the same queue so
-         * the restore position survives even when individual songs are cascade-
-         * deleted — the first surviving row still carries the correct values.</p>
+         * the restore position survives even when individual songs are
+         * cascade-deleted — the first surviving row still carries the correct values.
+         * </p>
          */
         private val MIGRATION_19_20 = object : Migration(19, 20) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -387,6 +395,13 @@ abstract class AudioDatabase : RoomDatabase() {
         }
 
         fun getInstance(): AudioDatabase? = instance
+        
+        private val _deletedAudioFlow = MutableSharedFlow<List<Long>>(extraBufferCapacity = 1)
+        val deletedAudioFlow: SharedFlow<List<Long>> = _deletedAudioFlow.asSharedFlow()
+
+        suspend fun emitDeletedAudio(deletedIds: List<Long>) {
+            _deletedAudioFlow.emit(deletedIds)
+        }
 
         /**
          * Bumps Android's default [android.database.CursorWindow] size from the factory default
@@ -415,6 +430,26 @@ abstract class AudioDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Add normalized columns for fast, diacritic-insensitive search.
+                db.execSQL("ALTER TABLE audio ADD COLUMN title_normalized TEXT")
+                db.execSQL("ALTER TABLE audio ADD COLUMN artist_normalized TEXT")
+                db.execSQL("ALTER TABLE audio ADD COLUMN album_normalized TEXT")
+                db.execSQL("ALTER TABLE audio ADD COLUMN genre_normalized TEXT")
+                db.execSQL("ALTER TABLE audio ADD COLUMN composer_normalized TEXT")
+
+                // Backfill the columns using SQLite's built-in LOWER (this will not strip accents,
+                // but at least populates the column so existing songs are still searchable.
+                // True diacritic removal will happen on the next media scan).
+                db.execSQL("UPDATE audio SET title_normalized = LOWER(title)")
+                db.execSQL("UPDATE audio SET artist_normalized = LOWER(artist)")
+                db.execSQL("UPDATE audio SET album_normalized = LOWER(album)")
+                db.execSQL("UPDATE audio SET genre_normalized = LOWER(genre)")
+                db.execSQL("UPDATE audio SET composer_normalized = LOWER(composer)")
+            }
+        }
+
         private fun buildDatabase(context: Context): AudioDatabase {
             expandCursorWindowSize()
             return Room.databaseBuilder(context, AudioDatabase::class.java, DB_NAME)
@@ -430,7 +465,8 @@ abstract class AudioDatabase : RoomDatabase() {
                         MIGRATION_19_20,
                         MIGRATION_20_21,
                         MIGRATION_21_22,
-                        MIGRATION_22_23)
+                        MIGRATION_22_23,
+                        MIGRATION_23_24)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

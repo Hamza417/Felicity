@@ -287,7 +287,7 @@ extern "C" {
  * @return Opaque pointer to [AaudioContext] cast to jlong, or 0 on failure.
  */
 JNIEXPORT jlong JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioCreate(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioCreate(
         JNIEnv * /*env*/, jobject /*thiz*/,
         jint sampleRate, jint channelCount, jboolean useSafeBuffers) {
 
@@ -326,7 +326,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioCre
  * @return [JNI_TRUE] when started successfully; [JNI_FALSE] otherwise.
  */
 JNIEXPORT jboolean JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioStart(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioStart(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
 
     auto *ctx = reinterpret_cast<AaudioContext *>(handle);
@@ -362,7 +362,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioSta
  * in flight, [streamMutex] simply fails to lock within [kLockTimeout] and this
  * returns 0 immediately rather than touching the dead/being-replaced handle —
  * ExoPlayer will retry the same buffer on the next cycle, and once recovery
- * finishes [AaudioOutputProcessor.isRunning] reflects the new stream so
+ * finishes [AAudioOutputProcessor.isRunning] reflects the new stream so
  * [FelicityAudioSink] auto-restarts it.
  *
  * @param env       JNI environment pointer.
@@ -374,7 +374,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioSta
  *         the stream is mid-recovery), or -1 if the stream reported an error.
  */
 JNIEXPORT jint JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioWrite(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioWrite(
         JNIEnv *env, jobject /*thiz*/,
         jlong handle, jfloatArray pcmBuffer) {
 
@@ -464,7 +464,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioWri
  * @return The [aaudio_format_t] constant, cast to jint; -1 if the handle is invalid.
  */
 JNIEXPORT jint JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioGetActualFormat(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioGetActualFormat(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
 
     auto *ctx = reinterpret_cast<AaudioContext *>(handle);
@@ -479,7 +479,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioGet
  * Returns whether the stream is currently started and running, straight from the
  * native [AaudioContext::running] flag.
  *
- * This is the single source of truth [AaudioOutputProcessor.isRunning] delegates
+ * This is the single source of truth [AAudioOutputProcessor.isRunning] delegates
  * to on the Kotlin side. Tying it to live native state (instead of a Kotlin-side
  * cached boolean) is what lets [FelicityAudioSink]'s existing
  * `if (!isPaused && !stream.isRunning) stream.start()` auto-restart check in
@@ -492,7 +492,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioGet
  * @param handle Opaque pointer from [nativeAaudioCreate].
  */
 JNIEXPORT jboolean JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioIsRunning(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioIsRunning(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
 
     auto *ctx = reinterpret_cast<AaudioContext *>(handle);
@@ -509,7 +509,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioIsR
  * @return Estimated latency in ms, or -1 if unavailable.
  */
 JNIEXPORT jint JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioGetLatencyMs(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioGetLatencyMs(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
 
     auto *ctx = reinterpret_cast<AaudioContext *>(handle);
@@ -556,7 +556,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioGet
  * @return Playback position in microseconds, or -1 if the stream is not ready.
  */
 JNIEXPORT jlong JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioGetPlaybackPositionUs(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioGetPlaybackPositionUs(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle, jboolean sourceEnded) {
 
     auto *ctx = reinterpret_cast<AaudioContext *>(handle);
@@ -610,7 +610,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioGet
  * @param handle Opaque pointer from [nativeAaudioCreate].
  */
 JNIEXPORT void JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioPause(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioPause(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
 
     auto *ctx = reinterpret_cast<AaudioContext *>(handle);
@@ -637,7 +637,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioPau
  * @param handle Opaque pointer from [nativeAaudioCreate].
  */
 JNIEXPORT void JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioStop(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioStop(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
 
     auto *ctx = reinterpret_cast<AaudioContext *>(handle);
@@ -668,7 +668,7 @@ Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioSto
  * @param handle Opaque pointer from [nativeAaudioCreate].
  */
 JNIEXPORT void JNICALL
-Java_app_simple_felicity_engine_processors_AaudioOutputProcessor_nativeAaudioDestroy(
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioDestroy(
         JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
 
     auto *ctx = reinterpret_cast<AaudioContext *>(handle);
