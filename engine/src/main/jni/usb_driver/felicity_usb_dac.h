@@ -89,7 +89,7 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativePushPcm(
  *
  * @param volumeDb256 Signed 16-bit value in 1/256 dB steps.
  */
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeSetVolume(
         JNIEnv *env, jobject thiz,
         jshort volumeDb256);
@@ -103,11 +103,27 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeFlushStream(
         JNIEnv *env, jobject thiz);
 
 /**
+ * Mutes or unmutes the isochronous output in place, without cancelling URBs or
+ * touching the AS interface's alt-setting. Mirrors nativeFlushStream's no-op guard
+ * when no stream is running.
+ *
+ * Used for an ordinary playback pause/resume instead of nativeStopStream() /
+ * nativeStartStream(): re-activating the alt-setting on every pause is what causes
+ * an audible click/pop on many DAC chips, and this sidesteps it entirely.
+ *
+ * @param muted true to silence the output in place, false to resume normal playback.
+ */
+JNIEXPORT void JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeSetMuted(
+        JNIEnv *env, jobject thiz,
+        jboolean muted);
+
+/**
  * Returns the estimated playback position in microseconds by computing how many
  * samples have left the ring buffer relative to the total written so far.
  *
  * @param channelCount Number of interleaved output channels.
- * @param sampleRate   Negotiated sample rate in Hz.
+ * @param sampleRate   Fallback rate; the stream's negotiated rate takes precedence.
  * @return Position in microseconds, or -1 if the stream is not active.
  */
 JNIEXPORT jlong JNICALL
@@ -115,7 +131,25 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetPlaybackPositionUs(
         JNIEnv *env, jobject thiz,
         jint channelCount, jint sampleRate);
 
+/** Free ring-buffer space in samples, or -1 when the stream is not running or the DAC is gone. */
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetFreeSamples(
+        JNIEnv *env, jobject thiz);
+
+/** True once the stream reported that the DAC was unplugged (sticky until release/init). */
+JNIEXPORT jboolean JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeIsDeviceLost(
+        JNIEnv *env, jobject thiz);
+
+/** The rate the DAC was actually programmed to; differs from the track rate when promoted. */
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetNegotiatedSampleRate(
+        JNIEnv *env, jobject thiz);
+
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetBufferedSamples(
+        JNIEnv *env, jobject thiz);
+
 #ifdef __cplusplus
 }
 #endif
-

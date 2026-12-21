@@ -123,6 +123,8 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
         applyPredictiveBackGesture()
         observeSongChangesForPalette()
 
+
+
         if (TrialPreferences.isFirstLaunchDateSet().not()) { // Only set once, on the very first launch
             val firstInstallTime = packageManager.getPackageInfo(packageName, 0).firstInstallTime
             TrialPreferences.setFirstLaunchDate(firstInstallTime)
@@ -140,6 +142,8 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
         if (ConfigurationPreferences.isKeepScreenOn()) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+
+
     }
 
     /**
@@ -715,6 +719,8 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
         }
     }
 
+
+
     override fun onDestroy() {
         super.onDestroy()
         unregisterSharedPreferenceChangeListener()
@@ -736,6 +742,8 @@ open class BaseActivity : AppCompatActivity(), SharedPreferences.OnSharedPrefere
                 Log.w(TAG, "Failed to release MediaController future", e)
             }
         }
+
+
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

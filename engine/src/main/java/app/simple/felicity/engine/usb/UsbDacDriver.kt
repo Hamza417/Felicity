@@ -104,9 +104,7 @@ class UsbDacDriver private constructor(private val context: Context) {
     fun detach() {
         isAttached = false
         runCatching { context.unregisterReceiver(permissionReceiver) }
-        UsbDacManager.notifyDetached()
-        nativeStopStream()
-        releaseConnection()
+        activeDevice?.let { onDeviceDetached(it) }
         Log.d(TAG, "UsbDacDriver detached")
     }
 
@@ -143,6 +141,10 @@ class UsbDacDriver private constructor(private val context: Context) {
         for ((_, device) in devices) {
             if (isAudioDevice(device)) {
                 foundAudioDevice = true
+                if (activeDevice?.deviceId == device.deviceId) {
+                    Log.i(TAG, "DAC pulse: USB audio device ${device.deviceName} is already open and active — skipping re-init")
+                    break
+                }
                 Log.i(TAG, "DAC pulse: found pre-connected audio device — " +
                         "VID=0x${device.vendorId.toString(16).uppercase()} " +
                         "PID=0x${device.productId.toString(16).uppercase()} " +
@@ -183,6 +185,11 @@ class UsbDacDriver private constructor(private val context: Context) {
             return
         }
 
+        if (activeDevice?.deviceId == device.deviceId) {
+            Log.d(TAG, "USB DAC ${device.deviceName} is already active, ignoring attachment")
+            return
+        }
+
         val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
 
         if (usbManager.hasPermission(device)) {
@@ -213,6 +220,17 @@ class UsbDacDriver private constructor(private val context: Context) {
             nativeReleaseUsb()
             releaseConnection()
         }
+    }
+
+    /**
+     * Same cleanup as [onDeviceDetached], triggered when the native stream notices the DAC is
+     * gone (URBs failing with NO_DEVICE) before, or without, the system detach broadcast.
+     * Idempotent: does nothing once the connection has been released.
+     */
+    fun onDeviceLost() {
+        val device = activeDevice ?: return
+        Log.w(TAG, "USB DAC disconnected (stream reported no device) — releasing resources")
+        onDeviceDetached(device)
     }
 
     /**
@@ -258,6 +276,11 @@ class UsbDacDriver private constructor(private val context: Context) {
         // negotiateFormat() also syncs the DAC hardware volume to the current system
         // volume so the user does not get blasted at 100% when plugging in a DAC.
         negotiateFormat(sampleRate = 96_000, bitDepth = 24, channels = 2)
+
+        // That probe leaves the AS interface on a streaming alt-setting with nothing feeding it.
+        // Park it back on Alt 0 so the sink's real negotiation (and the first stream start)
+        // always goes Alt 0 → clock → alt-setting instead of re-selecting an active alt.
+        nativeStopStream()
 
         // Notify the audio sink and service that the DAC is live. They will
         // re-negotiate the format to match whatever ExoPlayer is currently playing.
@@ -317,9 +340,15 @@ class UsbDacDriver private constructor(private val context: Context) {
     }
 
     /**
-     * Stops the isochronous USB stream. Idempotent — safe to call even if the
-     * stream was never started or the DAC has already been detached.
-     * The audio sink calls this when playback is paused or flushed.
+     * Stops the isochronous USB stream entirely: cancels every URB and parks the AS
+     * interface back on Alt 0. Idempotent — safe to call even if the stream was never
+     * started or the DAC has already been detached.
+     *
+     * This is a heavier operation than it looks: re-activating the alt-setting on the
+     * next [startStream] is what causes an audible click/pop on many DAC chips, so the
+     * audio sink no longer calls this for an ordinary transport pause — use [setMuted]
+     * for that instead. Reserve this for actual teardown: format renegotiation, device
+     * detach, or releasing the sink.
      */
     fun stopStream() {
         nativeStopStream()
@@ -340,6 +369,24 @@ class UsbDacDriver private constructor(private val context: Context) {
     }
 
     /**
+     * Mutes or unmutes the isochronous output in place, without cancelling URBs or
+     * touching the DAC's active alt-setting. Use this instead of [stopStream] +
+     * [startStream] for an ordinary playback pause/resume — switching the alt-setting on
+     * every pause is what makes many DAC chips emit an audible click/pop, and this avoids
+     * it entirely by leaving the pipeline (and the negotiated format) exactly as it was.
+     *
+     * While muted, the playback position reported by [getPlaybackPositionUs] holds steady
+     * rather than advancing, since no real audio is being drained from the ring buffer.
+     *
+     * Safe to call at any time; no-ops if no isochronous stream is currently running.
+     */
+    fun setMuted(muted: Boolean) {
+        if (connection != null) {
+            nativeSetMuted(muted)
+        }
+    }
+
+    /**
      * Returns the estimated playback position in microseconds for the currently
      * active USB audio stream, based on how many samples have left the ring buffer.
      * Returns -1 when no stream is running or no device is connected.
@@ -350,6 +397,39 @@ class UsbDacDriver private constructor(private val context: Context) {
     fun getPlaybackPositionUs(channelCount: Int, sampleRate: Int): Long {
         if (connection == null) return -1L
         return nativeGetPlaybackPositionUs(channelCount, sampleRate)
+    }
+
+    /**
+     * Number of interleaved float samples the ring buffer can accept right now,
+     * or -1 when the isochronous stream is not running.
+     */
+    fun getFreeSamples(): Int {
+        if (connection == null) return -1
+        return nativeGetFreeSamples()
+    }
+
+    /** True once the native stream has reported that the DAC was unplugged. */
+    fun isDeviceLost(): Boolean {
+        return connection != null && nativeIsDeviceLost()
+    }
+
+    /**
+     * The sample rate the DAC was actually programmed to by the last negotiation, or 0 when
+     * unknown. It differs from the track rate only when an adaptive endpoint was promoted to
+     * an integer-packet rate (e.g. 44100 → 48000); the caller must then resample.
+     */
+    fun getNegotiatedSampleRate(): Int {
+        if (connection == null) return 0
+        return nativeGetNegotiatedSampleRate()
+    }
+
+    /**
+     * Number of interleaved float samples queued for USB transmission that have
+     * not yet left the ring buffer. 0 when the stream is not running.
+     */
+    fun getBufferedSamples(): Int {
+        if (connection == null) return 0
+        return nativeGetBufferedSamples()
     }
 
     // JNI declarations — implemented in felicity_usb_dac.cpp
@@ -397,6 +477,14 @@ class UsbDacDriver private constructor(private val context: Context) {
     private external fun nativeFlushStream()
 
     /**
+     * Mutes or unmutes the isochronous output in place, without cancelling URBs or
+     * touching the AS interface's alt-setting.
+     *
+     * @param muted true to silence the output in place, false to resume normal playback.
+     */
+    private external fun nativeSetMuted(muted: Boolean)
+
+    /**
      * Pushes interleaved float PCM into the ring buffer that feeds the isochronous
      * USB pipeline. Call this from the DSP output thread.
      *
@@ -416,18 +504,17 @@ class UsbDacDriver private constructor(private val context: Context) {
      *
      * @param volumeDb256 Signed 16-bit value in Q8.8 fixed-point (1/256 dB steps).
      */
-    private external fun nativeSetVolume(volumeDb256: Short)
+    private external fun nativeSetVolume(volumeDb256: Short): Boolean
 
     /**
      * Public wrapper around [nativeSetVolume] that guards against calls when no
      * DAC is connected. Safe to call from any thread at any time.
      *
      * @param volumeDb256 Signed 16-bit value in 1/256 dB steps (Q8.8).
+     * @return true if the DAC accepted the hardware volume change.
      */
-    fun setHardwareVolume(volumeDb256: Short) {
-        if (connection != null) {
-            nativeSetVolume(volumeDb256)
-        }
+    fun setHardwareVolume(volumeDb256: Short): Boolean {
+        return connection != null && nativeSetVolume(volumeDb256)
     }
 
     /**
@@ -445,12 +532,12 @@ class UsbDacDriver private constructor(private val context: Context) {
         val volumeDb256 = mapSystemVolumeToDacVolume(currentVolume, maxVolume)
         val approxDb = volumeDb256.toFloat() / 256f
         Log.d(TAG, "Syncing system volume ($currentVolume/$maxVolume) → DAC ${volumeDb256}/256 dB (≈ ${"%.1f".format(approxDb)} dB)")
-        setHardwareVolume(volumeDb256)
+        val hardwareApplied = setHardwareVolume(volumeDb256)
 
-        // Always update the software gain as well. For DACs that support hardware
-        // volume this is harmless (gain stays at 1.0). For DACs without hardware
-        // volume control, this is the fallback that actually makes volume work.
-        softwareVolumeGain = mapSystemVolumeToLinearGain(currentVolume, maxVolume)
+        // Software gain is the fallback for DACs without playback volume control. When the
+        // hardware accepted the change, keep unity so the attenuation isn't applied twice.
+        softwareVolumeGain = if (hardwareApplied) 1f
+        else mapSystemVolumeToLinearGain(currentVolume, maxVolume)
     }
 
     /**
@@ -466,6 +553,14 @@ class UsbDacDriver private constructor(private val context: Context) {
 
     /** Returns the estimated playback position in microseconds from the ring buffer state. */
     private external fun nativeGetPlaybackPositionUs(channelCount: Int, sampleRate: Int): Long
+
+    private external fun nativeGetFreeSamples(): Int
+
+    private external fun nativeIsDeviceLost(): Boolean
+
+    private external fun nativeGetNegotiatedSampleRate(): Int
+
+    private external fun nativeGetBufferedSamples(): Int
 
     /** Tells the native layer to stop the stream, release libusb, and exit. */
     private external fun nativeReleaseUsb()
@@ -549,4 +644,3 @@ class UsbDacDriver private constructor(private val context: Context) {
         }
     }
 }
-

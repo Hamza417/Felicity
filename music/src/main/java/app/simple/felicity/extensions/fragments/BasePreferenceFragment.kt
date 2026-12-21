@@ -21,6 +21,7 @@ import app.simple.felicity.decorations.popups.SharedScrollViewPopup
 import app.simple.felicity.decorations.seekbars.FelicitySeekbar
 import app.simple.felicity.decorations.toggles.FelicitySwitch
 import app.simple.felicity.decorations.views.AppHeader
+import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.enums.PreferenceType
 import app.simple.felicity.models.Preference
 import app.simple.felicity.models.SeekbarState
@@ -1014,13 +1015,26 @@ abstract class BasePreferenceFragment : MediaFragment() {
                 }
         )
 
+        val dacWarning = Preference(
+                type = PreferenceType.WARN,
+                title = R.string.dac_warning_summary
+        )
+
         val usbDacControl = Preference(
                 title = R.string.usb_dac,
                 summary = R.string.usb_dac_control_summary,
                 icon = R.drawable.ic_usb,
                 type = PreferenceType.SWITCH,
                 onPreferenceAction = { view, callback ->
-                    AudioPreferences.setUsbDac((view as FelicitySwitch).isChecked)
+                    val isChecked = (view as FelicitySwitch).isChecked
+                    AudioPreferences.setUsbDac(isChecked)
+                    val driver = UsbDacDriver.getInstance(requireContext())
+                    if (isChecked) {
+                        driver.attach()
+                        driver.checkForExistingDac()
+                    } else {
+                        driver.detach()
+                    }
                 },
                 valueProvider = Supplier {
                     AudioPreferences.isUsbDacEnabled()
@@ -1258,9 +1272,8 @@ abstract class BasePreferenceFragment : MediaFragment() {
         preferences.add(fallbackToSWToggle)
         preferences.add(outputHeader)
         preferences.add(sinkPopup)
-        if (BuildConfig.DEBUG) {
-            preferences.add(usbDacControl)
-        }
+        preferences.add(usbDacControl)
+        preferences.add(dacWarning)
         preferences.add(hiresToggle)
         preferences.add(crossfadeHeader)
         preferences.add(crossfadeToggle)

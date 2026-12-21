@@ -245,6 +245,8 @@ struct DspContext {
      */
     float satCompensation;
 
+    /** Previous drive-scaled input per channel, used by the anti-aliased saturator. */
+    float satPrevInput[kDspMaxChannels];
     /** Left-channel reverb filter state (4 combs + 2 allpasses). */
     ReverbChannel reverbL;
 

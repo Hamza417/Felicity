@@ -133,8 +133,11 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
         b.valueDecoderName.text = snapshot.decoderName.ifBlank { "—" }
 
         // Resampler — Build a detailed chain if multiple resampling stages exist
-        val swResampling = snapshot.inputSampleRate > 0 && snapshot.inputSampleRate != snapshot.outputSampleRate
-        val hwResampling = snapshot.outputSampleRate > 0 && snapshot.outputSampleRate != snapshot.deviceSampleRate
+        val isDirectUsb = snapshot.audioOutputMode == "USB DAC (Direct)"
+        val usbAdaptiveResampling = isDirectUsb && snapshot.outputSampleRate > 0 && snapshot.outputSampleRate != snapshot.deviceSampleRate
+
+        val swResampling = (snapshot.inputSampleRate > 0 && snapshot.inputSampleRate != snapshot.outputSampleRate) || usbAdaptiveResampling
+        val hwResampling = !isDirectUsb && snapshot.deviceSampleRate > 0 && snapshot.outputSampleRate > 0 && snapshot.outputSampleRate != snapshot.deviceSampleRate
 
         val ioRateValue = when {
             swResampling && hwResampling -> {
@@ -144,9 +147,16 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                 "$inStr ➔ $midStr (Felicity) ➔ $outStr (HAL)"
             }
             swResampling -> {
-                val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
-                val outStr = getString(R.string.format_hz, snapshot.outputSampleRate)
-                "$inStr ➔ $outStr (Felicity Resampler)"
+                if (snapshot.inputSampleRate != snapshot.outputSampleRate && usbAdaptiveResampling) {
+                    val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
+                    val midStr = getString(R.string.format_hz, snapshot.outputSampleRate)
+                    val outStr = getString(R.string.format_hz, snapshot.deviceSampleRate)
+                    "$inStr ➔ $midStr ➔ $outStr (Felicity Resampler)"
+                } else {
+                    val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
+                    val outStr = if (usbAdaptiveResampling) getString(R.string.format_hz, snapshot.deviceSampleRate) else getString(R.string.format_hz, snapshot.outputSampleRate)
+                    "$inStr ➔ $outStr (Felicity Resampler)"
+                }
             }
             hwResampling -> {
                 val inStr = getString(R.string.format_hz, snapshot.outputSampleRate)
@@ -155,7 +165,12 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
             }
             else -> {
                 if (snapshot.inputSampleRate > 0) {
-                    getString(R.string.format_hz, snapshot.inputSampleRate) + " (Bit-Perfect)"
+                    if (isDirectUsb) {
+                        getString(R.string.format_hz, snapshot.inputSampleRate)
+                    } else {
+                        val inStr = getString(R.string.format_hz, snapshot.inputSampleRate)
+                        "$inStr ➔ Android Mixer"
+                    }
                 } else "—"
             }
         }

@@ -15,6 +15,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -56,6 +59,7 @@ import app.simple.felicity.engine.managers.PlaybackStateManager
 import app.simple.felicity.engine.managers.VisualizerManager
 import app.simple.felicity.engine.model.AudioPipelineSnapshot
 import app.simple.felicity.engine.notifications.PlaybackErrorNotifier
+import app.simple.felicity.engine.observers.VolumeObserver
 import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.engine.usb.UsbDacManager
 import app.simple.felicity.manager.SharedPreferences.initRegisterSharedPreferenceChangeListener
@@ -100,7 +104,10 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 @AndroidEntryPoint
 @OptIn(UnstableApi::class)
-class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedPreferenceChangeListener {
+class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedPreferenceChangeListener, LifecycleOwner {
+
+    override val lifecycle: Lifecycle
+        field = LifecycleRegistry(this)
 
     @Inject
     lateinit var audioRepository: AudioRepository
@@ -251,8 +258,20 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      */
     private var seekStateSaveJob: Job? = null
 
+    private lateinit var volumeObserver: VolumeObserver
+
     override fun onCreate() {
         super.onCreate()
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+
+        volumeObserver = VolumeObserver(context = applicationContext, ownerTag = TAG) {
+            if (AudioPreferences.isUsbDacEnabled()) {
+                UsbDacDriver.getInstance(applicationContext).syncSystemVolumeToDac()
+            }
+        }
+
+        lifecycle.addObserver(volumeObserver)
+
         initRegisterSharedPreferenceChangeListener(applicationContext)
         playbackErrorNotifier = PlaybackErrorNotifier(applicationContext)
 
@@ -1450,6 +1469,14 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             }
             AudioPreferences.OUTPUT_SINK -> {
                 val sink = AudioPreferences.getOutputSink()
+                if (UsbDacManager.isActive) {
+                    // The USB DAC bypasses every other sink, so the preference has no effect on
+                    // the live route. Rebuilding the player here would only interrupt playback;
+                    // targetSinkType() re-reads the preference when the DAC is detached.
+                    Log.d(TAG, "Output sink preference changed to: $sink — USB DAC active, keeping stream")
+                    return
+                }
+
                 Log.d(TAG, "Output sink preference changed to: $sink — rebuilding audio pipeline...")
                 // Rebuilding the player creates a fresh FelicityAudioSink, which will open the
                 // correct stream immediately. Without this, the change only takes effect the
@@ -1574,10 +1601,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         savePlaybackStateToDatabaseBlocking()
-        
+
         val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
         val shouldStop = currentPlayer == null || !(currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0 || MediaPlaybackManager.isPlaybackActive())
-        
+
         if (shouldStop) {
             stopSelf()
         }
@@ -1585,6 +1612,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     }
 
     override fun onDestroy() {
+        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+
         savePlaybackStateToDatabaseBlocking()
         unregisterSharedPreferenceChangeListener()
 
@@ -1853,12 +1882,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 dspInputFormat.encoding.takeIf { it != Format.NO_VALUE } ?: C.ENCODING_PCM_16BIT
         )
 
-        // The hardware HAL mixer rate is what AudioFlinger actually runs at, which may differ
-        // from the source or DSP rate. Reading it directly from AudioManager avoids the guess
-        // work of picking from a device's supported-rates list.
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        val halNativeSampleRate = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
-
         // Hardware output device info
         val deviceName = outputDevice?.productName?.toString() ?: "Unknown"
         val deviceBitDepthOut = getDeviceBitDepth(outputDevice, deviceBitDepthIn)
@@ -1870,9 +1893,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // 3. Otherwise, fall back to probing the audio device's supported rates list.
         val isDirectUsbPath = UsbDacManager.isActive
         val deviceSampleRate = if (isDirectUsbPath) {
-            outputSampleRate
-        } else if (halNativeSampleRate > 0) {
-            halNativeSampleRate
+            UsbDacDriver.getInstance(this).getNegotiatedSampleRate().takeIf { it > 0 } ?: outputSampleRate
         } else {
             getDeviceSampleRate(outputDevice, outputSampleRate)
         }
@@ -1880,8 +1901,9 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // Full resampler characterisation — requires deviceSampleRate to detect HAL-level resampling.
         // SW resampling: the native Kaiser Sinc resampler in SharedAudioMixer changes rate before AudioTrack.
         // HW resampling: the AudioTrack/HAL resamples because its native rate ≠ what we write.
-        val swResampling = inputSampleRate > 0 && inputSampleRate != outputSampleRate
-        val hwResampling = outputSampleRate > 0 && outputSampleRate != deviceSampleRate
+        val usbAdaptiveResampling = isDirectUsbPath && outputSampleRate != deviceSampleRate
+        val swResampling = (inputSampleRate > 0 && inputSampleRate != outputSampleRate) || usbAdaptiveResampling
+        val hwResampling = !isDirectUsbPath && deviceSampleRate > 0 && outputSampleRate > 0 && outputSampleRate != deviceSampleRate
         val resamplerType = when {
             swResampling && hwResampling -> "SW + HW"
             swResampling -> "Software (Native)"
@@ -2126,12 +2148,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * @return The best-matching hardware sample rate in Hz.
      */
     private fun getDeviceSampleRate(device: AudioDeviceInfo?, sourceSampleRate: Int): Int {
-        device ?: return sourceSampleRate
+        device ?: return 0
         val rates = device.sampleRates
-        if (rates.isEmpty()) return sourceSampleRate
+        if (rates.isEmpty()) return 0
         return rates.filter { it <= sourceSampleRate }.maxOrNull()
             ?: rates.minOrNull()
-            ?: sourceSampleRate
+            ?: 0
     }
 
     private fun startPeriodicStateSaving() {

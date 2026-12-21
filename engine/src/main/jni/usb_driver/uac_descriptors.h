@@ -122,6 +122,9 @@ static constexpr uint8_t UAC2_CS_SAM_FREQ_CONTROL = 0x01;
 /** CS that tells us whether the clock has locked onto its source (UAC2). */
 static constexpr uint8_t UAC2_CS_CLOCK_VALID_CONTROL = 0x02;
 
+/** CS that reads/selects the active input pin (1-based) of a Clock Selector entity (UAC2). */
+static constexpr uint8_t UAC2_CX_CLOCK_SELECTOR_CONTROL = 0x01;
+
 // ------------------------------------------------------------------ //
 //  Parsed data structures (filled in by the parser, consumed by the negotiator)
 // ------------------------------------------------------------------ //
@@ -130,6 +133,7 @@ static constexpr uint8_t UAC2_CS_CLOCK_VALID_CONTROL = 0x02;
 static constexpr int UAC_MAX_TERMINALS = 8;
 static constexpr int UAC_MAX_FEATURE_UNITS = 8;
 static constexpr int UAC_MAX_CLOCK_SOURCES = 4;
+static constexpr int UAC_MAX_CLOCK_SELECTOR_PINS = 8;
 static constexpr int UAC_MAX_ALT_SETTINGS = 16;
 static constexpr int UAC_MAX_SAMPLE_RATES = 12;
 
@@ -185,6 +189,20 @@ struct UacClockSource {
 };
 
 /**
+ * Represents a UAC 2.0 Clock Selector entity, which chooses one of several clock sources
+ * (e.g. internal oscillator vs. S/PDIF recovered clock) as the clock a terminal runs on.
+ */
+struct UacClockSelector {
+    uint8_t bClockID;
+    /** Number of valid entries in [baCSourceID] (clamped to UAC_MAX_CLOCK_SELECTOR_PINS). */
+    uint8_t bNrInPins;
+    /** Entity ID feeding each input pin; pin numbers on the wire are 1-based. */
+    uint8_t baCSourceID[UAC_MAX_CLOCK_SELECTOR_PINS];
+    /** Bits 0-1: 00 = no selector control, 01 = read-only, 11 = host-programmable. */
+    uint8_t bmControls;
+};
+
+/**
  * Everything we know about one alternate setting on an Audio Streaming interface.
  * Alt-setting 0 is always zero-bandwidth (no audio data); 1 and above carry real
  * PCM streams, each potentially at a different bit depth and sample rate.
@@ -225,6 +243,16 @@ struct UacAltSetting {
     uint16_t wMaxPacketSize;
     uint8_t bInterval;
 
+    /**
+     * Optional explicit-feedback endpoint (isochronous IN) that belongs to this alt-setting.
+     * Asynchronous DACs run on their own clock and use it to tell the host how many samples
+     * per (micro)frame they actually consume. 0 when the DAC is adaptive/synchronous and
+     * has no feedback endpoint.
+     */
+    uint8_t feedbackEndpointAddress;
+    uint16_t feedbackMaxPacketSize;
+    uint8_t feedbackInterval;
+
     /** For UAC2: the entity ID of the Clock Source linked to this stream. */
     uint8_t bClockId;
 };
@@ -237,6 +265,9 @@ struct UacDeviceInfo {
     /** bcdADC from the AC Header descriptor: 0x0100 = UAC1, 0x0200 = UAC2. */
     uint16_t bcdADC;
     int uacVersion; // 1 or 2 for readability
+
+    /** bcdUSB from the device descriptor: 0x0200 and above means a High Speed capable device. */
+    uint16_t bcdUSB;
 
     /** Interface numbers on the device. */
     uint8_t acInterfaceNumber;
@@ -253,6 +284,9 @@ struct UacDeviceInfo {
 
     UacClockSource clockSources[UAC_MAX_CLOCK_SOURCES];
     int clockSourceCount;
+
+    UacClockSelector clockSelectors[UAC_MAX_CLOCK_SOURCES];
+    int clockSelectorCount;
 
     UacAltSetting altSettings[UAC_MAX_ALT_SETTINGS];
     int altSettingCount;

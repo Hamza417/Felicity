@@ -61,7 +61,7 @@ public:
      * @return Number of samples read from live ring-buffer data (zeros not counted).
      */
     uint32_t read(float *dst, uint32_t count) {
-        const uint32_t r = readIdx_.load(std::memory_order_relaxed);
+        uint32_t r = readIdx_.load(std::memory_order_acquire);
         const uint32_t w = writeIdx_.load(std::memory_order_acquire);
         const uint32_t avail = w - r; // wraps correctly for uint32
         const uint32_t n = (count < avail) ? count : avail;
@@ -70,12 +70,19 @@ public:
             dst[i] = data_[(r + i) & MASK];
         }
 
+        // flush() runs on another thread and also moves readIdx_. If it did so while we were
+        // copying, the data we just read is stale — discard it instead of overwriting the flush.
+        if (n > 0 && !readIdx_.compare_exchange_strong(r, r + n, std::memory_order_acq_rel)) {
+            memset(dst, 0, count * sizeof(float));
+            return 0;
+        }
+
         // Pad the remainder with silence so the caller always gets [count] samples.
         if (n < count) {
             memset(dst + n, 0, (count - n) * sizeof(float));
         }
 
-        readIdx_.store(r + n, std::memory_order_release);
+        totalRead_.fetch_add(n, std::memory_order_relaxed);
         return n;
     }
 
@@ -97,20 +104,29 @@ public:
 
     /**
      * How many interleaved float samples have ever been written to this buffer
-     * since construction (or since the last [flush] that resets totalWritten_).
-     * The USB position estimator uses this together with [available()] to
-     * calculate how far ahead of the hardware speaker the DSP has written.
+     * since construction (or since the last [resetWriteCounter]).
      */
     uint64_t totalWritten() const {
         return totalWritten_.load(std::memory_order_relaxed);
     }
 
     /**
-     * Resets the lifetime write counter. Call this alongside [flush] when
+     * How many real (non-padding) samples the consumer has taken out since
+     * construction or the last [resetWriteCounter]. Unlike [totalWritten], this is
+     * unaffected by [flush] discarding queued audio or by prefilled silence, so it is
+     * the correct basis for a playback position estimate.
+     */
+    uint64_t totalRead() const {
+        return totalRead_.load(std::memory_order_relaxed);
+    }
+
+    /**
+     * Resets the lifetime counters. Call this alongside [flush] when
      * starting a new track so the position estimate starts from zero.
      */
     void resetWriteCounter() {
         totalWritten_.store(0, std::memory_order_relaxed);
+        totalRead_.store(0, std::memory_order_relaxed);
     }
 
     /**
@@ -141,6 +157,7 @@ private:
 
     /** Lifetime sample write counter, used by the position estimator. */
     alignas(64) std::atomic<uint64_t> totalWritten_;
+    alignas(64) std::atomic<uint64_t> totalRead_{0};
 
     alignas(64) float data_[CAPACITY];
 };
