@@ -529,20 +529,31 @@ class UsbDacDriver private constructor(private val context: Context) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val muted = currentVolume <= 0
         val volumeDb256 = mapSystemVolumeToDacVolume(currentVolume, maxVolume)
         val approxDb = volumeDb256.toFloat() / 256f
         Log.d(TAG, "Syncing system volume ($currentVolume/$maxVolume) → DAC ${volumeDb256}/256 dB (≈ ${"%.1f".format(approxDb)} dB)")
         val hardwareApplied = setHardwareVolume(volumeDb256)
 
-        // Software gain is the fallback for DACs without playback volume control. When the
-        // hardware accepted the change, keep unity so the attenuation isn't applied twice.
-        softwareVolumeGain = if (hardwareApplied) 1f
-        else mapSystemVolumeToLinearGain(currentVolume, maxVolume)
+        // Many DACs reject UAC hardware volume entirely, and even those that accept it
+        // only attenuate so far before the output is still audible on sensitive IEMs / high-gain
+        // amps. When the system stream is at index 0, force true digital silence by zeroing the
+        // software gain regardless of whether the DAC accepted the hardware volume step. Above
+        // zero, software gain is only the fallback for DACs without hardware volume control so
+        // the attenuation isn't applied twice.
+        softwareVolumeGain = when {
+            muted -> 0f
+            hardwareApplied -> 1f
+            else -> mapSystemVolumeToLinearGain(currentVolume, maxVolume)
+        }
+        Log.d(TAG, "USB DAC gain: system=$currentVolume/$maxVolume muted=$muted " +
+                "hardwareApplied=$hardwareApplied softwareGain=$softwareVolumeGain")
     }
 
     /**
      * Linear gain factor applied to PCM samples in the DSP thread before they are
-     * pushed to the USB DAC. Ranges from ~0.001 (−60 dB, near-silent) to 1.0 (unity).
+     * pushed to the USB DAC. Ranges from 0.0 (true digital silence at system volume 0)
+     * through ~3.2e-5 (−90 dB at the lowest non-zero step) up to 1.0 (unity).
      *
      * Updated by [syncSystemVolumeToDac] and read by the audio sink's [handleBuffer]
      * on the ExoPlayer render thread. Marked [Volatile] so a write on the main thread
@@ -571,10 +582,14 @@ class UsbDacDriver private constructor(private val context: Context) {
 
         /**
          * Maximum attenuation in dB to apply at the lowest system volume step.
-         * -60 dB is effectively silent for most practical listening scenarios while
-         * still leaving enough headroom for the DAC's internal amp to operate.
+         * -90 dB spans essentially the full useful dynamic range of 16-bit audio
+         * (whose noise floor is ~96 dB) and keeps the bottom of the slider genuinely
+         * quiet on high-sensitivity IEMs driven by a full-scale USB DAC. The previous
+         * -60 dB floor left the lowest non-zero steps clearly audible (~60 dB SPL on
+         * sensitive IEMs) and squeezed all comfortable listening into the first few
+         * percent of the slider.
          */
-        private const val MAX_ATTENUATION_DB = -60f
+        private const val MAX_ATTENUATION_DB = -90f
 
         /**
          * Maps an Android system volume index to a UAC hardware volume value in
@@ -606,21 +621,26 @@ class UsbDacDriver private constructor(private val context: Context) {
         /**
          * Maps an Android system volume index to a linear gain multiplier for
          * software volume control. Used as a fallback when the DAC does not support
-         * hardware (UAC Feature Unit) volume control.
+         * hardware (UAC Feature Unit) volume control, and as the true-mute path at
+         * index 0 for every DAC.
          *
          * The mapping converts the linear volume fraction to dB attenuation, then
-         * to a linear gain using gain = 10^(dB/20). This produces a logarithmic
-         * taper that matches human loudness perception:
+         * to a linear gain using gain = 10^(dB/20). This produces an equal-dB-per-step
+         * taper that matches human loudness perception and spreads the comfortable
+         * listening range across the whole slider:
          *   - max system volume → 0 dB → gain = 1.0 (no change)
-         *   - 50% system volume → −30 dB → gain ≈ 0.032
-         *   - min system volume → −60 dB → gain ≈ 0.001 (near-silent)
+         *   - 75% system volume → −22.5 dB → gain ≈ 0.075
+         *   - 50% system volume → −45 dB → gain ≈ 0.0056
+         *   - 25% system volume → −67.5 dB → gain ≈ 0.00042
+         *   - lowest non-zero step → ≈ −90 dB → gain ≈ 3.2e-5
+         *   - index 0 → true silence (gain = 0.0)
          *
          * @param current Current stream volume index (0..max).
          * @param max     Maximum stream volume index.
-         * @return Linear gain multiplier in the range (0.0, 1.0].
+         * @return Linear gain multiplier in the range [0.0, 1.0].
          */
         fun mapSystemVolumeToLinearGain(current: Int, max: Int): Float {
-            if (max <= 0 || current <= 0) return Math.pow(10.0, MAX_ATTENUATION_DB / 20.0).toFloat()
+            if (max <= 0 || current <= 0) return 0f
             if (current >= max) return 1f
 
             val fraction = current.toFloat() / max.toFloat()
