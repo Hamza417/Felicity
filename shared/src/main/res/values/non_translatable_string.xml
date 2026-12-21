@@ -81,4 +81,5 @@
     <string name="fft_resolution_high" translatable="false">High (2048)</string>
     <string name="fft_resolution_ultra" translatable="false">Ultra (4096)</string>
     <string name="q_factor">Q Factor</string>
+    <string name="dac_warning_summary">USB DAC driver is still experimental and not all DACs are supported yet. Current coverage sits around 70–80% and if any issue arise please open an issue on GitHub mentioning your DAC model.</string>
 </resources>

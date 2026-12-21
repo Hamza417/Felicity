@@ -1015,6 +1015,11 @@ abstract class BasePreferenceFragment : MediaFragment() {
                 }
         )
 
+        val dacWarning = Preference(
+                type = PreferenceType.WARN,
+                title = R.string.dac_warning_summary
+        )
+
         val usbDacControl = Preference(
                 title = R.string.usb_dac,
                 summary = R.string.usb_dac_control_summary,
@@ -1268,6 +1273,7 @@ abstract class BasePreferenceFragment : MediaFragment() {
         preferences.add(outputHeader)
         preferences.add(sinkPopup)
         preferences.add(usbDacControl)
+        preferences.add(dacWarning)
         preferences.add(hiresToggle)
         preferences.add(crossfadeHeader)
         preferences.add(crossfadeToggle)
