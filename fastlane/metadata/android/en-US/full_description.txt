@@ -1,8 +1,10 @@
-<b>Felicity Music Player</b> is a fast, offline music player, MP3 player, and hi-res audio player built around a custom DSP engine, delivering lossless FLAC and DSD playback, a full Parametric Equalizer, and a custom-crafted interface with minimal battery drain.
+<b>Felicity Music Player</b> is a fast, offline music player, MP3 player, and hi-res audio player built around a custom DSP engine, delivering bit-perfect USB DAC output, lossless FLAC and DSD playback, a full Parametric Equalizer, and a custom-crafted interface with minimal battery drain.
 
-Hear your local music library the way it was meant to sound. Whether you are fine-tuning your favorite headphones, exploring audiophile Hi-Fi albums in a dedicated FLAC player, or vibing to real-time Milkdrop visuals, Felicity brings pro-grade sound control to an effortless everyday MP3 player.
+Hear your local music library the way it was meant to sound. Whether you are fine-tuning your favorite headphones, driving an external USB DAC in bit-perfect passthrough mode, exploring audiophile Hi-Fi albums in a dedicated FLAC player, or vibing to real-time Milkdrop visuals, Felicity brings pro-grade sound control to an effortless everyday MP3 player.
 
 <b>PRO-GRADE DSP AUDIO ENGINE & EQUALIZER</b>
+• <b>USB DAC & Bit-Perfect Passthrough Mode:</b> Bypass Android's audio mixer to send untouched, bit-perfect hi-res audio straight to your external USB DAC.
+• <b>Native Resampler:</b> Perform clean, high-precision sample rate conversion with a built-in native resampler engineered for transparent, distortion-free playback.
 • <b>Parametric EQ & 10-Band Graphic Equalizer:</b> Dial in exact frequencies with full Parametric EQ or a 10-band graphic EQ (±15 dB) and dedicated PreAmp.
 • <b>Built-In Headphone Profiles:</b> Instantly tune your audio for your headphones without needing a separate equalizer app.
 • <b>Reverb, Bass & Analog Effects:</b> Shape your soundstage with bass boost, treble, reverb, stereo widening, and warm tape saturation.
@@ -24,7 +26,7 @@ Hear your local music library the way it was meant to sound. Whether you are fin
 • <b>Optional Ambient Weather Effects:</b> Subtle, opt-in visual overlays that match the atmosphere outside.
 
 <b>EFFORTLESS OFFLINE LIBRARY & PLAYLISTS</b>
-• <b>True Shuffle, Zero Repeats:</b> Pick between Miller and Fisher-Yates shuffle modes for genuinely unpredictable playlists.
+• <b>True Shuffle, Zero Repeats:</b> For unpredictable playlists.
 • <b>Real-Time Auto Scanning:</b> Newly added or removed songs appear automatically—no manual library refreshes needed.
 • <b>All Storage Supported:</b> Play your local audio collection directly from internal storage, SD cards, and external USB drives.
 

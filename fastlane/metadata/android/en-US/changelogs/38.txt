@@ -1,0 +1,5 @@
+• Re-enabled full USB DAC driver with major sync and buffer fixes
+• Added Mixer Playlist folder blacklisting and Carousel Player animation options
+• Updated PEQ band layout and reduced excessive knob redraws
+• Improved waveform decoding, navigation, queue sync, and replay tracking
+• Fixed FFmpeg ANRs, Crossfade sample rate bugs, large cover memory spikes, stacked player screens, and Speed/Pitch or init crashes.
