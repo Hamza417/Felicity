@@ -37,6 +37,7 @@
             app:textColorStyle="primary" />
 
         <app.simple.felicity.decorations.typeface.TypeFaceTextView
+            android:id="@+id/label_freq"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/frequency_hz"
@@ -62,6 +63,7 @@
             app:textColorStyle="primary" />
 
         <app.simple.felicity.decorations.typeface.TypeFaceTextView
+            android:id="@+id/label_q"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/q_factor"

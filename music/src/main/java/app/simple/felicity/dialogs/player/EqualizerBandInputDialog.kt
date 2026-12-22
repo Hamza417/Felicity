@@ -38,11 +38,15 @@ class EqualizerBandInputDialog : ScopedDialogFragment() {
         }
 
         if (isPeqMode) {
+            binding.labelFreq.visibility = View.VISIBLE
+            binding.labelQ.visibility = View.VISIBLE
             binding.inputFreq.visibility = View.VISIBLE
             binding.inputQ.visibility = View.VISIBLE
             binding.inputFreq.setText(currentFreq.toString())
             binding.inputQ.setText(currentQ.toString())
         } else {
+            binding.labelFreq.visibility = View.GONE
+            binding.labelQ.visibility = View.GONE
             binding.inputFreq.visibility = View.GONE
             binding.inputQ.visibility = View.GONE
         }
