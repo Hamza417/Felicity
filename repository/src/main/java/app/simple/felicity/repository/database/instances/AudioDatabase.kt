@@ -1,37 +1,5 @@
 package app.simple.felicity.repository.database.instances
 
-import android.annotation.SuppressLint
-import android.content.Context
-import android.util.Log
-import androidx.room.Database
-import androidx.room.Room
-import androidx.room.RoomDatabase
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
-import app.simple.felicity.repository.database.dao.AlbumArtColorsDao
-import app.simple.felicity.repository.database.dao.AlbumInfoCacheDao
-import app.simple.felicity.repository.database.dao.ArtistInfoCacheDao
-import app.simple.felicity.repository.database.dao.AudioDao
-import app.simple.felicity.repository.database.dao.BookmarkDao
-import app.simple.felicity.repository.database.dao.PlaybackQueueDao
-import app.simple.felicity.repository.database.dao.PlaybackStateDao
-import app.simple.felicity.repository.database.dao.PlaylistDao
-import app.simple.felicity.repository.database.dao.SavedQueueDao
-import app.simple.felicity.repository.database.dao.SongStatDao
-import app.simple.felicity.repository.database.dao.WaveformDao
-import app.simple.felicity.repository.models.AlbumArtColors
-import app.simple.felicity.repository.models.Audio
-import app.simple.felicity.repository.models.AudioBookmark
-import app.simple.felicity.repository.models.AudioStat
-import app.simple.felicity.repository.models.MusicBrainzAlbumInfo
-import app.simple.felicity.repository.models.MusicBrainzArtistInfo
-import app.simple.felicity.repository.models.PlaybackQueueEntry
-import app.simple.felicity.repository.models.PlaybackState
-import app.simple.felicity.repository.models.Playlist
-import app.simple.felicity.repository.models.PlaylistSongCrossRef
-import app.simple.felicity.repository.models.SavedQueueEntry
-import app.simple.felicity.repository.models.WaveformData
-
 /**
  * Room database that holds the entire audio library, playback state, song statistics,
  * and playlists.
@@ -78,6 +46,38 @@ import app.simple.felicity.repository.models.WaveformData
  *
  * @author Hamza417
  */
+import android.annotation.SuppressLint
+import android.content.Context
+import android.util.Log
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import app.simple.felicity.repository.database.dao.AlbumArtColorsDao
+import app.simple.felicity.repository.database.dao.AlbumInfoCacheDao
+import app.simple.felicity.repository.database.dao.ArtistInfoCacheDao
+import app.simple.felicity.repository.database.dao.AudioDao
+import app.simple.felicity.repository.database.dao.BookmarkDao
+import app.simple.felicity.repository.database.dao.PlaybackQueueDao
+import app.simple.felicity.repository.database.dao.PlaybackStateDao
+import app.simple.felicity.repository.database.dao.PlaylistDao
+import app.simple.felicity.repository.database.dao.SavedQueueDao
+import app.simple.felicity.repository.database.dao.SongStatDao
+import app.simple.felicity.repository.database.dao.WaveformDao
+import app.simple.felicity.repository.models.AlbumArtColors
+import app.simple.felicity.repository.models.Audio
+import app.simple.felicity.repository.models.AudioBookmark
+import app.simple.felicity.repository.models.AudioStat
+import app.simple.felicity.repository.models.MusicBrainzAlbumInfo
+import app.simple.felicity.repository.models.MusicBrainzArtistInfo
+import app.simple.felicity.repository.models.PlaybackQueueEntry
+import app.simple.felicity.repository.models.PlaybackState
+import app.simple.felicity.repository.models.Playlist
+import app.simple.felicity.repository.models.PlaylistSongCrossRef
+import app.simple.felicity.repository.models.SavedQueueEntry
+import app.simple.felicity.repository.models.WaveformData
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -97,9 +97,10 @@ import kotlinx.coroutines.flow.asSharedFlow
             AlbumArtColors::class,
             WaveformData::class
         ],
-        version = 24,
+        version = 25,
         exportSchema = true
 )
+@TypeConverters(Converters::class)
 abstract class AudioDatabase : RoomDatabase() {
 
     abstract fun audioDao(): AudioDao?
@@ -450,6 +451,13 @@ abstract class AudioDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE song_stats ADD COLUMN playDates TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE song_stats ADD COLUMN totalPlayDuration INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         private fun buildDatabase(context: Context): AudioDatabase {
             expandCursorWindowSize()
             return Room.databaseBuilder(context, AudioDatabase::class.java, DB_NAME)
@@ -466,7 +474,8 @@ abstract class AudioDatabase : RoomDatabase() {
                         MIGRATION_20_21,
                         MIGRATION_21_22,
                         MIGRATION_22_23,
-                        MIGRATION_23_24)
+                        MIGRATION_23_24,
+                        MIGRATION_24_25)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

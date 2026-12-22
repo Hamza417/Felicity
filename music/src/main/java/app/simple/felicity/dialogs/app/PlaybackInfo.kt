@@ -85,6 +85,9 @@ class PlaybackInfo : ScopedBottomSheetFragment() {
                         binding.playCount.text = resources.getQuantityString(R.plurals.total_times, stat.playCount, stat.playCount)
                         binding.skipCount.text = resources.getQuantityString(R.plurals.total_times, stat.skipCount, stat.skipCount)
                         binding.replayCount.text = resources.getQuantityString(R.plurals.total_times, stat.replayCount, stat.replayCount)
+                        with(TimeUtils) {
+                            binding.totalDuration.text = stat.totalPlayDuration.toDynamicTimeString()
+                        }
                         binding.lastPlayed.text = if (stat.lastPlayed > 0) {
                             stat.lastPlayed.toDate()
                         } else {
@@ -97,6 +100,9 @@ class PlaybackInfo : ScopedBottomSheetFragment() {
                         binding.playCount.text = 0.toString()
                         binding.skipCount.text = 0.toString()
                         binding.replayCount.text = 0.toString()
+                        with(TimeUtils) {
+                            binding.totalDuration.text = 0L.toDynamicTimeString()
+                        }
                         binding.lastPlayed.text = getString(R.string.never_played)
                         binding.lastPlayedRelative.text = "—"
                     }

@@ -41,7 +41,9 @@ data class AudioStat(
         val playCount: Int = 0,
         val skipCount: Int = 0,
         /** How many times the user navigated back to this song mid-session. */
-        val replayCount: Int = 0
+        val replayCount: Int = 0,
+        val playDates: List<Long> = emptyList(),
+        val totalPlayDuration: Long = 0L
 ) : Parcelable {
     override fun toString(): String {
         return "AudioStat(id=$id, " +
@@ -49,6 +51,8 @@ data class AudioStat(
                 "lastPlayed=$lastPlayed, " +
                 "playCount=$playCount, " +
                 "skipCount=$skipCount, " +
-                "replayCount=$replayCount)"
+                "replayCount=$replayCount, " +
+                "playDates=$playDates, " +
+                "totalPlayDuration=$totalPlayDuration)"
     }
 }

@@ -65,7 +65,7 @@ interface SongStatDao {
      * {@code replayCount} — are pulled in from the join so callers get the full picture.
      */
     @Query("""
-        SELECT a.*, ss.lastPlayed, ss.playCount, ss.skipCount, ss.replayCount FROM audio a
+        SELECT a.*, ss.lastPlayed, ss.playCount, ss.skipCount, ss.replayCount, ss.playDates, ss.totalPlayDuration FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
         WHERE a.is_available = 1 AND ss.lastPlayed > 0
         ORDER BY ss.lastPlayed DESC
@@ -81,7 +81,7 @@ interface SongStatDao {
      * not cluttered with one-off plays.
      */
     @Query("""
-        SELECT a.*, ss.lastPlayed, ss.playCount, ss.skipCount, ss.replayCount FROM audio a
+        SELECT a.*, ss.lastPlayed, ss.playCount, ss.skipCount, ss.replayCount, ss.playDates, ss.totalPlayDuration FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
         WHERE a.is_available = 1 AND ss.playCount > 1
         ORDER BY ss.playCount DESC
@@ -104,7 +104,7 @@ interface SongStatDao {
      * descending, so the UI can show how many times each song was skipped.
      */
     @Query("""
-        SELECT a.*, ss.lastPlayed, ss.playCount, ss.skipCount, ss.replayCount FROM audio a
+        SELECT a.*, ss.lastPlayed, ss.playCount, ss.skipCount, ss.replayCount, ss.playDates, ss.totalPlayDuration FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
         WHERE a.is_available = 1 AND ss.skipCount > 0
         ORDER BY ss.skipCount DESC
@@ -120,7 +120,9 @@ interface SongStatDao {
                IFNULL(ss.lastPlayed, 0) AS lastPlayed, 
                IFNULL(ss.playCount, 0) AS playCount, 
                IFNULL(ss.skipCount, 0) AS skipCount, 
-               IFNULL(ss.replayCount, 0) AS replayCount
+               IFNULL(ss.replayCount, 0) AS replayCount,
+               IFNULL(ss.playDates, '') AS playDates,
+               IFNULL(ss.totalPlayDuration, 0) AS totalPlayDuration
         FROM audio a
         LEFT JOIN song_stats ss ON a.hash = ss.audioHash
         WHERE a.is_available = 1

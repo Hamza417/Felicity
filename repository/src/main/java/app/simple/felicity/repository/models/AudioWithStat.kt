@@ -20,6 +20,8 @@ data class AudioWithStat(
         @ColumnInfo(name = "playCount") val playCount: Int,
         @ColumnInfo(name = "skipCount") val skipCount: Int,
         /** How many times the user went back to hear this song again. */
-        @ColumnInfo(name = "replayCount") val replayCount: Int
+        @ColumnInfo(name = "replayCount") val replayCount: Int,
+        @ColumnInfo(name = "playDates") val playDates: List<Long>,
+        @ColumnInfo(name = "totalPlayDuration") val totalPlayDuration: Long
 )
 

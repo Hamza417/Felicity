@@ -15,6 +15,11 @@
         <item quantity="other">%d Albums</item>
     </plurals>
 
+    <plurals name="total_duration">
+        <item quantity="one">%d Second</item>
+        <item quantity="other">%d Seconds</item>
+    </plurals>
+
     <plurals name="total_times">
         <item quantity="one">%d Time</item>
         <item quantity="other">%d Times</item>

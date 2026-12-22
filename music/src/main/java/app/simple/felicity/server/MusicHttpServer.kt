@@ -24,7 +24,7 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * Local WiFi HTTP server that exposes the device music library as a fully-featured
+ * Local Wi-Fi HTTP server that exposes the device music library as a fully-featured
  * single-page web application with Artists, Albums, Genres, and Songs browsing.
  *
  * Routes served:

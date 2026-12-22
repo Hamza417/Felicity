@@ -53,6 +53,24 @@ class SongStatRepository @Inject constructor(
     }
 
     /**
+     * Adds the given [duration] to the total play duration of the song identified by [audioHash].
+     *
+     * @param audioHash The XXHash64 fingerprint of the audio file.
+     * @param duration The duration to add in milliseconds.
+     */
+    suspend fun addPlayDuration(audioHash: Long, duration: Long) {
+        if (LibraryPreferences.isActivityPaused()) {
+            Log.d(TAG, "Skipping play duration update for hash $audioHash because activity is paused")
+            return
+        }
+        val dao = database.songStatDao()
+        val existing = dao.getStatByHash(audioHash)
+        if (existing != null && duration > 0) {
+            dao.updateStat(existing.copy(totalPlayDuration = existing.totalPlayDuration + duration))
+        }
+    }
+
+    /**
      * Records a play event for the song identified by [audioHash].
      *
      * <p>If no stat row exists for this hash a new one is inserted with a play count of 1.
@@ -74,14 +92,17 @@ class SongStatRepository @Inject constructor(
                     AudioStat(
                             audioHash = audioHash,
                             playCount = 1,
-                            lastPlayed = System.currentTimeMillis()
+                            lastPlayed = System.currentTimeMillis(),
+                            playDates = listOf(System.currentTimeMillis())
                     )
             )
         } else {
+            val updatedDates = existing.playDates + System.currentTimeMillis()
             dao.updateStat(
                     existing.copy(
                             playCount = existing.playCount + 1,
-                            lastPlayed = System.currentTimeMillis()
+                            lastPlayed = System.currentTimeMillis(),
+                            playDates = updatedDates
                     )
             )
         }
