@@ -121,34 +121,6 @@ class WeatherEffectView @JvmOverloads constructor(
         }
     }
 
-    private val candyPath = Path().apply {
-        addCircle(0f, 0f, 0.4f, Path.Direction.CW)
-        moveTo(-0.3f, 0f)
-        lineTo(-0.8f, -0.4f)
-        lineTo(-0.8f, 0.4f)
-        close()
-        moveTo(0.3f, 0f)
-        lineTo(0.8f, -0.4f)
-        lineTo(0.8f, 0.4f)
-        close()
-    }
-
-    private val beanCandyPath = Path().apply {
-        addOval(-0.6f, -0.4f, 0.6f, 0.4f, Path.Direction.CW)
-    }
-
-    private val jCandyPath = Path().apply {
-        moveTo(0.2f, -0.8f)
-        lineTo(0.5f, -0.8f)
-        lineTo(0.5f, 0.3f)
-        arcTo(0f, 0f, 0.5f, 0.8f, 0f, 180f, false)
-        lineTo(0f, 0.5f)
-        arcTo(0.2f, 0.2f, 0.3f, 0.6f, 180f, -180f, false)
-        lineTo(0.2f, 0.3f)
-        lineTo(0.2f, -0.8f)
-        close()
-    }
-
     private val tempHsl = FloatArray(3)
     private val tempParticleHsl = FloatArray(3)
 
@@ -261,30 +233,6 @@ class WeatherEffectView @JvmOverloads constructor(
                 particle.wobbleSpeed = Random.nextFloat() * 0.015f
                 particle.wobbleAmount = Random.nextFloat() * 0.01f
 
-                particle.isCandy = false
-                particle.candyType = Particle.CandyType.NONE
-                val now = Calendar.getInstance()
-                if (now.get(Calendar.MONTH) == Calendar.DECEMBER) {
-                    val day = now.get(Calendar.DAY_OF_MONTH)
-                    val candyProbability = when {
-                        day < 22 -> 0f
-                        day == 22 -> 0.05f // Starts gradually 3 days before 25th
-                        day == 23 -> 0.10f
-                        day == 24 -> 0.15f
-                        day == 25 -> 0.20f // Peak on Christmas
-                        day == 26 -> 0.10f // Falls off after
-                        else -> 0f         // Back to 0
-                    }
-
-                    if (candyProbability > 0f && Random.nextFloat() < candyProbability) {
-                        particle.isCandy = true
-                        particle.candyType = Particle.CandyType.entries[Random.nextInt(3)]
-                        particle.color = if (Random.nextBoolean()) Color.RED else Color.GREEN
-                        particle.alpha = 255
-                        particle.size = Random.nextFloat() * 8f + 8f
-                    }
-                }
-
                 // 3D Rotation params
                 particle.rotation = Random.nextFloat() * 360f
                 particle.rotationSpeed = Random.nextFloat() * 1f - 0.5f
@@ -365,8 +313,6 @@ class WeatherEffectView @JvmOverloads constructor(
         ColorUtils.colorToHSL(accentColor, tempHsl)
 
         for (particle in particles) {
-            if (particle.isCandy) continue
-
             ColorUtils.colorToHSL(particle.color, tempParticleHsl)
 
             // Keep the randomized lightness, only change hue and saturation
@@ -488,37 +434,21 @@ class WeatherEffectView @JvmOverloads constructor(
 
             when (particle.type) {
                 Season.WINTER -> {
-                    if (particle.isCandy) {
-                        paint.style = Paint.Style.FILL
-                        canvas.withTranslation(drawX, drawY) {
-                            val scaleX = cos(Math.toRadians(particle.rotationY.toDouble())).toFloat()
-                            val scaleY = cos(Math.toRadians(particle.rotationX.toDouble())).toFloat()
-                            scale(scaleX * particle.size, scaleY * particle.size)
-                            rotate(particle.rotation)
-                            when (particle.candyType) {
-                                Particle.CandyType.WRAPPED -> drawPath(candyPath, paint)
-                                Particle.CandyType.BEAN -> drawPath(beanCandyPath, paint)
-                                Particle.CandyType.J_CANDY -> drawPath(jCandyPath, paint)
-                                else -> drawPath(candyPath, paint)
-                            }
-                        }
-                    } else {
-                        paint.strokeWidth = 1f / 6f // Thinner strokes for complex shape
-                        paint.strokeCap = Paint.Cap.ROUND
-                        paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 1f / 6f // Thinner strokes for complex shape
+                    paint.strokeCap = Paint.Cap.ROUND
+                    paint.style = Paint.Style.STROKE
 
-                        canvas.withTranslation(drawX, drawY) {
-                            // Simulate 3D rotation using Canvas Scaling
-                            val scaleX = cos(Math.toRadians(particle.rotationY.toDouble())).toFloat()
-                            val scaleY = cos(Math.toRadians(particle.rotationX.toDouble())).toFloat()
-                            scale(scaleX * particle.size, scaleY * particle.size)
-                            rotate(particle.rotation)
+                    canvas.withTranslation(drawX, drawY) {
+                        // Simulate 3D rotation using Canvas Scaling
+                        val scaleX = cos(Math.toRadians(particle.rotationY.toDouble())).toFloat()
+                        val scaleY = cos(Math.toRadians(particle.rotationX.toDouble())).toFloat()
+                        scale(scaleX * particle.size, scaleY * particle.size)
+                        rotate(particle.rotation)
 
-                            drawPath(winterPath, paint)
-                        }
-
-                        paint.style = Paint.Style.FILL // restore to default fill for other things if needed
+                        drawPath(winterPath, paint)
                     }
+
+                    paint.style = Paint.Style.FILL // restore to default fill for other things if needed
                 }
                 Season.AUTUMN -> {
                     canvas.withTranslation(drawX, drawY) {
@@ -595,12 +525,8 @@ class WeatherEffectView @JvmOverloads constructor(
     }
 
     private class Particle {
-        enum class CandyType { WRAPPED, BEAN, J_CANDY, NONE }
-
         var type: Season = Season.NONE
         var hidden: Boolean = false
-        var isCandy: Boolean = false
-        var candyType: CandyType = CandyType.NONE
 
         var x: Float = 0f
         var y: Float = 0f
