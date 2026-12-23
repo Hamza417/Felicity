@@ -2,6 +2,7 @@ package app.simple.felicity.repository.repositories
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
 import app.simple.felicity.preferences.LibraryPreferences
 import app.simple.felicity.repository.database.instances.AudioDatabase
 import app.simple.felicity.repository.models.Audio
@@ -50,6 +51,7 @@ class SongStatRepository @Inject constructor(
      */
     suspend fun clearStats(audioHash: Long) {
         database.songStatDao().deleteStatByHash(audioHash)
+        database.songStatDao().deletePlayHistoryByHash(audioHash)
     }
 
     /**
@@ -85,25 +87,35 @@ class SongStatRepository @Inject constructor(
             return
         }
 
-        val dao = database.songStatDao()
-        val existing = dao.getStatByHash(audioHash)
-        if (existing == null) {
-            dao.insertStat(
-                    AudioStat(
-                            audioHash = audioHash,
-                            playCount = 1,
-                            lastPlayed = System.currentTimeMillis(),
-                            playDates = listOf(System.currentTimeMillis())
-                    )
-            )
-        } else {
-            val updatedDates = existing.playDates + System.currentTimeMillis()
-            dao.updateStat(
-                    existing.copy(
-                            playCount = existing.playCount + 1,
-                            lastPlayed = System.currentTimeMillis(),
-                            playDates = updatedDates
-                    )
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            val dao = database.songStatDao()
+            val existing = dao.getStatByHash(audioHash)
+            if (existing == null) {
+                dao.insertStat(
+                        AudioStat(
+                                audioHash = audioHash,
+                                playCount = 1,
+                                lastPlayed = now,
+                                firstPlayed = now
+                        )
+                )
+            } else {
+                dao.updateStat(
+                        existing.copy(
+                                playCount = existing.playCount + 1,
+                                lastPlayed = now,
+                                firstPlayed = if (existing.firstPlayed == 0L) now else existing.firstPlayed
+                        )
+                )
+            }
+            dao.insertPlayHistory(
+                app.simple.felicity.repository.models.PlayHistory(
+                    audioHash = audioHash,
+                    timestamp = now,
+                    durationMs = 0,
+                    completed = false
+                )
             )
         }
     }
@@ -125,10 +137,11 @@ class SongStatRepository @Inject constructor(
 
         val dao = database.songStatDao()
         val existing = dao.getStatByHash(audioHash)
+        val now = System.currentTimeMillis()
         if (existing == null) {
-            dao.insertStat(AudioStat(audioHash = audioHash, skipCount = 1))
+            dao.insertStat(AudioStat(audioHash = audioHash, skipCount = 1, lastSkipped = now))
         } else {
-            dao.updateStat(existing.copy(skipCount = existing.skipCount + 1))
+            dao.updateStat(existing.copy(skipCount = existing.skipCount + 1, lastSkipped = now))
         }
     }
 
@@ -155,6 +168,52 @@ class SongStatRepository @Inject constructor(
             dao.updateStat(existing.copy(replayCount = existing.replayCount + 1))
         }
     }
+
+    /**
+     * Records a completion event for the song identified by [audioHash].
+     *
+     * @param audioHash The XXHash64 fingerprint of the audio file.
+     */
+    suspend fun recordComplete(audioHash: Long) {
+        if (LibraryPreferences.isActivityPaused()) {
+            Log.d(TAG, "Skipping complete stat update for hash $audioHash because activity is paused")
+            return
+        }
+
+        val dao = database.songStatDao()
+        val existing = dao.getStatByHash(audioHash)
+        if (existing == null) {
+            dao.insertStat(AudioStat(audioHash = audioHash, completeCount = 1))
+        } else {
+            dao.updateStat(existing.copy(completeCount = existing.completeCount + 1))
+        }
+    }
+
+    suspend fun insertPlayHistory(audioHash: Long, timestamp: Long, durationMs: Long, completed: Boolean) {
+        if (LibraryPreferences.isActivityPaused()) {
+            return
+        }
+        database.songStatDao().insertPlayHistory(
+            app.simple.felicity.repository.models.PlayHistory(
+                audioHash = audioHash,
+                timestamp = timestamp,
+                durationMs = durationMs,
+                completed = completed
+            )
+        )
+    }
+
+    suspend fun updatePlayHistory(audioHash: Long, timestamp: Long, durationMs: Long, completed: Boolean) {
+        if (LibraryPreferences.isActivityPaused()) {
+            return
+        }
+        database.songStatDao().updatePlayHistory(audioHash, timestamp, durationMs, completed)
+    }
+
+    suspend fun getPlayHistoryByHash(audioHash: Long) = database.songStatDao().getPlayHistoryByHash(audioHash)
+    suspend fun getPlayHistoryBetween(startMs: Long, endMs: Long) = database.songStatDao().getPlayHistoryBetween(startMs, endMs)
+
+    suspend fun getPlayDates(audioHash: Long) = database.songStatDao().getPlayDates(audioHash)
 
     /**
      * Returns a reactive [Flow] of available songs ordered by their last-played timestamp,
@@ -224,6 +283,7 @@ class SongStatRepository @Inject constructor(
 
     suspend fun wipeStats() {
         database.songStatDao().deleteAllStatsInternal()
+        database.songStatDao().deleteAllPlayHistoryInternal()
     }
 }
 

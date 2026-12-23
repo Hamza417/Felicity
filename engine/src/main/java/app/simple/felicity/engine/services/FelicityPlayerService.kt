@@ -1145,6 +1145,15 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                     if (PlayerPreferences.getRepeatMode() == MediaConstants.REPEAT_OFF) {
                         MediaPlaybackManager.handleQueueEnded()
                     }
+                    val currentId = player.currentMediaItem?.mediaId
+                    if (currentId != null) {
+                        serviceScope.launch(Dispatchers.IO) {
+                            val audioId = currentId.toLongOrNull() ?: return@launch
+                            val audio = audioRepository.getAudioById(audioId) ?: return@launch
+                            songStatRepository.recordComplete(audio.hash)
+                            songStatRepository.updatePlayHistory(audio.hash, currentMediaItemStartTime, player.currentPosition, true)
+                        }
+                    }
                     stopPeriodicStateSaving()
                     stopSnapshotPulse()
                     savePlaybackStateToDatabase()
@@ -1263,9 +1272,24 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                     serviceScope.launch(Dispatchers.IO) {
                         val audioId = prevMediaId.toLongOrNull() ?: return@launch
                         val audio = audioRepository.getAudioById(audioId) ?: return@launch
-                        val duration = previousItemEndPositionMs
                         songStatRepository.recordSkip(audio.hash)
+                        songStatRepository.updatePlayHistory(audio.hash, currentMediaItemStartTime, previousItemEndPositionMs, false)
                         Log.d(TAG, "Skip recorded for: ${audio.title} (pos=${previousItemEndPositionMs}ms / dur=${previousItemDurationMs}ms, reason=$reason)")
+                    }
+                } else if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    serviceScope.launch(Dispatchers.IO) {
+                        val audioId = prevMediaId.toLongOrNull() ?: return@launch
+                        val audio = audioRepository.getAudioById(audioId) ?: return@launch
+                        songStatRepository.recordComplete(audio.hash)
+                        songStatRepository.updatePlayHistory(audio.hash, currentMediaItemStartTime, previousItemEndPositionMs, true)
+                        Log.d(TAG, "Complete recorded for: ${audio.title}")
+                    }
+                } else if (currentMediaItemStartTime > 0L) {
+                    // Record incomplete play history for other switches
+                    serviceScope.launch(Dispatchers.IO) {
+                        val audioId = prevMediaId.toLongOrNull() ?: return@launch
+                        val audio = audioRepository.getAudioById(audioId) ?: return@launch
+                        songStatRepository.updatePlayHistory(audio.hash, currentMediaItemStartTime, previousItemEndPositionMs, false)
                     }
                 }
             }

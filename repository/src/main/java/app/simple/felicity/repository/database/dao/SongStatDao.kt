@@ -9,6 +9,7 @@ import androidx.room.Update
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.AudioStat
 import app.simple.felicity.repository.models.AudioWithStat
+import app.simple.felicity.repository.models.PlayHistory
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -65,7 +66,16 @@ interface SongStatDao {
      * {@code replayCount} — are pulled in from the join so callers get the full picture.
      */
     @Query("""
-        SELECT a.*, ss.lastPlayed, ss.playCount, ss.skipCount, ss.replayCount, ss.playDates, ss.totalPlayDuration FROM audio a
+        SELECT a.*, 
+               COALESCE(ss.lastPlayed, 0) AS lastPlayed, 
+               COALESCE(ss.playCount, 0) AS playCount, 
+               COALESCE(ss.skipCount, 0) AS skipCount, 
+               COALESCE(ss.replayCount, 0) AS replayCount, 
+               COALESCE(ss.totalPlayDuration, 0) AS totalPlayDuration,
+               COALESCE(ss.completeCount, 0) AS completeCount,
+               COALESCE(ss.firstPlayed, 0) AS firstPlayed,
+               COALESCE(ss.lastSkipped, 0) AS lastSkipped
+        FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
         WHERE a.is_available = 1 AND ss.lastPlayed > 0
         ORDER BY ss.lastPlayed DESC
@@ -77,11 +87,20 @@ interface SongStatDao {
      * descending. All stat columns — including {@code skipCount} and {@code replayCount}
      * — are pulled in from the join so callers get the full picture.
      *
-     * Only returns songs played atlease twice to ensure the list is meaningful and
+     * Only returns songs played at least twice to ensure the list is meaningful and
      * not cluttered with one-off plays.
      */
     @Query("""
-        SELECT a.*, ss.lastPlayed, ss.playCount, ss.skipCount, ss.replayCount, ss.playDates, ss.totalPlayDuration FROM audio a
+        SELECT a.*, 
+               COALESCE(ss.lastPlayed, 0) AS lastPlayed, 
+               COALESCE(ss.playCount, 0) AS playCount, 
+               COALESCE(ss.skipCount, 0) AS skipCount, 
+               COALESCE(ss.replayCount, 0) AS replayCount, 
+               COALESCE(ss.totalPlayDuration, 0) AS totalPlayDuration,
+               COALESCE(ss.completeCount, 0) AS completeCount,
+               COALESCE(ss.firstPlayed, 0) AS firstPlayed,
+               COALESCE(ss.lastSkipped, 0) AS lastSkipped
+        FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
         WHERE a.is_available = 1 AND ss.playCount > 1
         ORDER BY ss.playCount DESC
@@ -104,7 +123,16 @@ interface SongStatDao {
      * descending, so the UI can show how many times each song was skipped.
      */
     @Query("""
-        SELECT a.*, ss.lastPlayed, ss.playCount, ss.skipCount, ss.replayCount, ss.playDates, ss.totalPlayDuration FROM audio a
+        SELECT a.*, 
+               COALESCE(ss.lastPlayed, 0) AS lastPlayed, 
+               COALESCE(ss.playCount, 0) AS playCount, 
+               COALESCE(ss.skipCount, 0) AS skipCount, 
+               COALESCE(ss.replayCount, 0) AS replayCount, 
+               COALESCE(ss.totalPlayDuration, 0) AS totalPlayDuration,
+               COALESCE(ss.completeCount, 0) AS completeCount,
+               COALESCE(ss.firstPlayed, 0) AS firstPlayed,
+               COALESCE(ss.lastSkipped, 0) AS lastSkipped
+        FROM audio a
         INNER JOIN song_stats ss ON a.hash = ss.audioHash
         WHERE a.is_available = 1 AND ss.skipCount > 0
         ORDER BY ss.skipCount DESC
@@ -117,12 +145,14 @@ interface SongStatDao {
      */
     @Query("""
         SELECT a.*, 
-               IFNULL(ss.lastPlayed, 0) AS lastPlayed, 
-               IFNULL(ss.playCount, 0) AS playCount, 
-               IFNULL(ss.skipCount, 0) AS skipCount, 
-               IFNULL(ss.replayCount, 0) AS replayCount,
-               IFNULL(ss.playDates, '') AS playDates,
-               IFNULL(ss.totalPlayDuration, 0) AS totalPlayDuration
+               COALESCE(ss.lastPlayed, 0) AS lastPlayed, 
+               COALESCE(ss.playCount, 0) AS playCount, 
+               COALESCE(ss.skipCount, 0) AS skipCount, 
+               COALESCE(ss.replayCount, 0) AS replayCount,
+               COALESCE(ss.totalPlayDuration, 0) AS totalPlayDuration,
+               COALESCE(ss.completeCount, 0) AS completeCount,
+               COALESCE(ss.firstPlayed, 0) AS firstPlayed,
+               COALESCE(ss.lastSkipped, 0) AS lastSkipped
         FROM audio a
         LEFT JOIN song_stats ss ON a.hash = ss.audioHash
         WHERE a.is_available = 1
@@ -138,14 +168,35 @@ interface SongStatDao {
     @Delete
     suspend fun deleteStat(audioStat: AudioStat)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlayHistory(playHistory: PlayHistory)
+
+    @Query("UPDATE play_history SET durationMs = :durationMs, completed = :completed WHERE audioHash = :audioHash AND timestamp = :timestamp")
+    suspend fun updatePlayHistory(audioHash: Long, timestamp: Long, durationMs: Long, completed: Boolean)
+
+    @Query("SELECT * FROM play_history WHERE audioHash = :audioHash ORDER BY timestamp DESC")
+    suspend fun getPlayHistoryByHash(audioHash: Long): List<PlayHistory>
+
+    @Query("SELECT * FROM play_history WHERE timestamp >= :startMs AND timestamp <= :endMs ORDER BY timestamp DESC")
+    suspend fun getPlayHistoryBetween(startMs: Long, endMs: Long): List<PlayHistory>
+
+    @Query("SELECT timestamp FROM play_history WHERE audioHash = :audioHash ORDER BY timestamp DESC")
+    suspend fun getPlayDates(audioHash: Long): List<Long>
+
     /** Wipes the stat row for a given hash without needing to load it first. */
     @Query("DELETE FROM song_stats WHERE audioHash = :audioHash")
     suspend fun deleteStatByHash(audioHash: Long)
 
+    @Query("DELETE FROM play_history WHERE audioHash = :audioHash")
+    suspend fun deletePlayHistoryByHash(audioHash: Long)
+
     /**
-     * Deletes all rows from the {@code song_stats} table, effectively wiping all play and skip
+     * Deletes all rows from the {@code song_stats} and {@code play_history} tables, effectively wiping all play and skip
      * history.
      */
     @Query("DELETE FROM song_stats")
     suspend fun deleteAllStatsInternal()
+
+    @Query("DELETE FROM play_history")
+    suspend fun deleteAllPlayHistoryInternal()
 }
