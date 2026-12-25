@@ -81,14 +81,14 @@ class SongStatRepository @Inject constructor(
      *
      * @param audioHash The XXHash64 fingerprint of the audio file (matches {@code audio.hash}).
      */
-    suspend fun recordPlay(audioHash: Long) {
+    suspend fun recordPlay(audioHash: Long): Long {
         if (LibraryPreferences.isActivityPaused()) {
             Log.d(TAG, "Skipping play stat update for hash $audioHash because activity is paused")
-            return
+            return -1L
         }
 
         val now = System.currentTimeMillis()
-        database.withTransaction {
+        return database.withTransaction {
             val dao = database.songStatDao()
             val existing = dao.getStatByHash(audioHash)
             if (existing == null) {
@@ -203,11 +203,11 @@ class SongStatRepository @Inject constructor(
         )
     }
 
-    suspend fun updatePlayHistory(audioHash: Long, timestamp: Long, durationMs: Long, completed: Boolean) {
+    suspend fun updatePlayHistorySession(rowId: Long, durationMs: Long, completed: Boolean) {
         if (LibraryPreferences.isActivityPaused()) {
             return
         }
-        database.songStatDao().updatePlayHistory(audioHash, timestamp, durationMs, completed)
+        database.songStatDao().updatePlayHistorySession(rowId, durationMs, completed)
     }
 
     suspend fun getPlayHistoryByHash(audioHash: Long) = database.songStatDao().getPlayHistoryByHash(audioHash)

@@ -169,10 +169,10 @@ interface SongStatDao {
     suspend fun deleteStat(audioStat: AudioStat)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertPlayHistory(playHistory: PlayHistory)
+    suspend fun insertPlayHistory(playHistory: PlayHistory): Long
 
-    @Query("UPDATE play_history SET durationMs = :durationMs, completed = :completed WHERE audioHash = :audioHash AND timestamp = :timestamp")
-    suspend fun updatePlayHistory(audioHash: Long, timestamp: Long, durationMs: Long, completed: Boolean)
+    @Query("UPDATE play_history SET durationMs = :durationMs, completed = :completed WHERE id = :rowId")
+    suspend fun updatePlayHistorySession(rowId: Long, durationMs: Long, completed: Boolean)
 
     @Query("SELECT * FROM play_history WHERE audioHash = :audioHash ORDER BY timestamp DESC")
     suspend fun getPlayHistoryByHash(audioHash: Long): List<PlayHistory>
