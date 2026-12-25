@@ -52,7 +52,6 @@ import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.simple.felicity.repository.database.dao.AlbumArtColorsDao
@@ -88,6 +87,7 @@ import kotlinx.coroutines.flow.asSharedFlow
             PlaybackState::class,
             PlaybackQueueEntry::class,
             AudioStat::class,
+            app.simple.felicity.repository.models.PlayHistory::class,
             Playlist::class,
             PlaylistSongCrossRef::class,
             MusicBrainzArtistInfo::class,
@@ -97,10 +97,9 @@ import kotlinx.coroutines.flow.asSharedFlow
             AlbumArtColors::class,
             WaveformData::class
         ],
-        version = 25,
+        version = 26,
         exportSchema = true
 )
-@TypeConverters(Converters::class)
 abstract class AudioDatabase : RoomDatabase() {
 
     abstract fun audioDao(): AudioDao?
@@ -458,6 +457,88 @@ abstract class AudioDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `play_history` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `audioHash` INTEGER NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `completed` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_play_history_audioHash` ON `play_history` (`audioHash`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_play_history_timestamp` ON `play_history` (`timestamp`)")
+
+                db.execSQL("ALTER TABLE song_stats ADD COLUMN completeCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE song_stats ADD COLUMN firstPlayed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE song_stats ADD COLUMN lastSkipped INTEGER NOT NULL DEFAULT 0")
+
+                // Migrate existing playDates to play_history and backfill firstPlayed
+                val cursor = db.query("SELECT id, audioHash, lastPlayed, playDates FROM song_stats")
+                cursor.use {
+                    while (it.moveToNext()) {
+                        val id = it.getLong(it.getColumnIndexOrThrow("id"))
+                        val audioHash = it.getLong(it.getColumnIndexOrThrow("audioHash"))
+                        val lastPlayed = it.getLong(it.getColumnIndexOrThrow("lastPlayed"))
+                        val playDatesStr = it.getString(it.getColumnIndexOrThrow("playDates")) ?: ""
+                        
+                        val playDates = if (playDatesStr.isEmpty()) emptyList() else playDatesStr.split(",").mapNotNull { s -> s.toLongOrNull() }
+                        
+                        var firstPlayed = if (lastPlayed > 0) lastPlayed else 0L
+                        if (playDates.isNotEmpty()) {
+                            firstPlayed = playDates.minOrNull() ?: lastPlayed
+                            for (date in playDates) {
+                                db.execSQL("INSERT INTO `play_history` (audioHash, timestamp, durationMs, completed) VALUES (?, ?, 0, 0)", arrayOf(audioHash, date))
+                            }
+                        }
+                        
+                        db.execSQL("UPDATE song_stats SET firstPlayed = ? WHERE id = ?", arrayOf(firstPlayed, id))
+                    }
+                }
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `song_stats_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `audioHash` INTEGER NOT NULL,
+                        `lastPlayed` INTEGER NOT NULL,
+                        `playCount` INTEGER NOT NULL,
+                        `skipCount` INTEGER NOT NULL,
+                        `replayCount` INTEGER NOT NULL,
+                        `totalPlayDuration` INTEGER NOT NULL,
+                        `completeCount` INTEGER NOT NULL,
+                        `firstPlayed` INTEGER NOT NULL,
+                        `lastSkipped` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+
+                db.execSQL("""
+                    INSERT INTO `song_stats_new` (
+                        id, audioHash, lastPlayed, playCount, skipCount, replayCount, totalPlayDuration, completeCount, firstPlayed, lastSkipped
+                    )
+                    SELECT id, audioHash, lastPlayed, playCount, skipCount, replayCount, totalPlayDuration, completeCount, firstPlayed, lastSkipped
+                    FROM song_stats
+                """.trimIndent())
+
+                db.execSQL("DROP TABLE song_stats")
+                db.execSQL("ALTER TABLE song_stats_new RENAME TO song_stats")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_stats_audioHash` ON `song_stats` (`audioHash`)")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `play_history` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `audioHash` INTEGER NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `completed` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_play_history_audioHash` ON `play_history` (`audioHash`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_play_history_timestamp` ON `play_history` (`timestamp`)")
+            }
+        }
+
         private fun buildDatabase(context: Context): AudioDatabase {
             expandCursorWindowSize()
             return Room.databaseBuilder(context, AudioDatabase::class.java, DB_NAME)
@@ -475,7 +556,8 @@ abstract class AudioDatabase : RoomDatabase() {
                         MIGRATION_21_22,
                         MIGRATION_22_23,
                         MIGRATION_23_24,
-                        MIGRATION_24_25)
+                        MIGRATION_24_25,
+                        MIGRATION_25_26)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }
