@@ -6,12 +6,10 @@ import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.dynamicanimation.animation.DynamicAnimation;
 import androidx.dynamicanimation.animation.FloatValueHolder;
@@ -31,8 +29,8 @@ public class PaddingAwareNestedScrollView extends ThemeNestedScrollView implemen
     
     private boolean isOverscrollingTop = false;
     private float topOverscrollProgress = 0f;
-    private Drawable searchIcon;
     private Paint circlePaint;
+    private Paint textPaint;
     private final RectF arcRect = new RectF();
     
     private boolean isDismissing = false;
@@ -108,12 +106,6 @@ public class PaddingAwareNestedScrollView extends ThemeNestedScrollView implemen
             iconScale = value;
             invalidate();
         });
-        
-        searchIcon = ContextCompat.getDrawable(getContext(), R.drawable.ic_search);
-        if (searchIcon != null) {
-            searchIcon = searchIcon.mutate();
-            searchIcon.setTint(ThemeManager.INSTANCE.getAccent().getSecondaryAccentColor());
-        }
         
         try (TypedArray typedArray = getContext().obtainStyledAttributes(attrs, R.styleable.PaddingAwareNestedScrollView)) {
             statusPaddingRequired = typedArray.getBoolean(R.styleable.PaddingAwareNestedScrollView_statusPaddingRequired, true);
@@ -218,38 +210,91 @@ public class PaddingAwareNestedScrollView extends ThemeNestedScrollView implemen
     }
     
     private void drawSearchIndicator(@NonNull Canvas canvas, float gap, float progress) {
-        if (searchIcon == null) {
-            return;
-        }
-        
         float density = getResources().getDisplayMetrics().density;
         int alpha = Math.max(0, Math.min(255, (int) (progress * 255)));
-        searchIcon.setAlpha(alpha);
-        
+
+        if (textPaint == null) {
+            textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            textPaint.setColor(ThemeManager.INSTANCE.getAccent().getSecondaryAccentColor());
+            textPaint.setTextSize(14f * density);
+            textPaint.setTextAlign(Paint.Align.LEFT);
+            textPaint.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD));
+        }
+
+        String text = getContext().getString(R.string.search_continuous);
+        if (textPaint != null) {
+            textPaint.setTypeface(app.simple.felicity.decorations.typeface.TypeFace.INSTANCE.getRegularTypeFace(getContext()));
+        }
+
+        float textWidth = textPaint != null ? textPaint.measureText(text) : 0f;
+        float textGap = 8f * density;
         int iconSize = (int) (24 * density);
-        int left = (getWidth() - iconSize) / 2;
+
+        // Total width of icon + gap + text
+        float totalWidth = iconSize + textGap + textWidth;
+
+        // Center the combined block horizontally
+        float startX = (getWidth() - totalWidth) / 2f;
+
         int top = (int) (getScrollY() + getPaddingTop() + (gap - iconSize) / 2f);
-        float cx = left + iconSize / 2f;
+        float cx = startX + iconSize / 2f;
         float cy = top + iconSize / 2f;
-        
-        canvas.save();
-        canvas.scale(iconScale, iconScale, cx, cy);
-        searchIcon.setBounds(left, top, left + iconSize, top + iconSize);
-        searchIcon.draw(canvas);
-        canvas.restore();
-        
+
         if (circlePaint == null) {
             circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             circlePaint.setStyle(Paint.Style.STROKE);
-            circlePaint.setStrokeWidth(2f * density);
+            circlePaint.setStrokeWidth(2.5f * density);
             circlePaint.setColor(ThemeManager.INSTANCE.getAccent().getSecondaryAccentColor());
             circlePaint.setStrokeCap(Paint.Cap.ROUND);
         }
-        
-        float radius = iconSize / 2f + 8f * density;
-        circlePaint.setAlpha(alpha);
-        arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius);
-        canvas.drawArc(arcRect, -90f, progress * 360f, false, circlePaint);
+
+        if (circlePaint != null) {
+            circlePaint.setAlpha(alpha);
+
+            canvas.save();
+            canvas.scale(iconScale, iconScale, cx, cy);
+
+            float radius = 7f * density;
+            float offsetX = -2f * density;
+            float offsetY = -2f * density;
+            float glassCx = cx + offsetX;
+            float glassCy = cy + offsetY;
+
+            float circleProgress = Math.max(0f, Math.min(1f, progress / 0.75f));
+            arcRect.set(glassCx - radius, glassCy - radius, glassCx + radius, glassCy + radius);
+            canvas.drawArc(arcRect, 45f, circleProgress * 360f, false, circlePaint);
+
+            float handleProgress = Math.max(0f, Math.min(1f, (progress - 0.75f) / 0.25f));
+            if (handleProgress > 0f) {
+                float startXLine = glassCx + radius * 0.7071f;
+                float startYLine = glassCy + radius * 0.7071f;
+
+                float handleLength = 8f * density;
+                float endX = startXLine + handleLength * handleProgress * 0.7071f;
+                float endY = startYLine + handleLength * handleProgress * 0.7071f;
+
+                canvas.drawLine(startXLine, startYLine, endX, endY, circlePaint);
+            }
+
+            canvas.restore();
+        }
+
+        if (textPaint != null) {
+            textPaint.setAlpha(alpha);
+
+            // Wait until progress > 0.75 to start fading in the text
+            float textProgress = Math.max(0f, Math.min(1f, (progress - 0.75f) / 0.25f));
+            if (textProgress > 0f) {
+                textPaint.setAlpha((int) (textProgress * 255));
+
+                float textX = startX + iconSize + textGap;
+                // Align vertically with the center of the icon
+                float textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f;
+
+                // Draw text on the right of the icon
+                canvas.drawText(text, textX, textY, textPaint);
+            }
+        }
     }
     
     private void updateBounceState(boolean isFull) {

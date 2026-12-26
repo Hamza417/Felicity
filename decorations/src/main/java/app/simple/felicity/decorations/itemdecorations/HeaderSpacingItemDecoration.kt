@@ -4,9 +4,8 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.drawable.Drawable
 import android.view.View
-import androidx.core.content.ContextCompat
+import androidx.core.graphics.withScale
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
@@ -14,9 +13,10 @@ import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
-import app.simple.felicity.decoration.R
 import app.simple.felicity.decorations.overscroll.CustomVerticalRecyclerView
+import app.simple.felicity.decorations.typeface.TypeFace
 import app.simple.felicity.preferences.AccessibilityPreferences
+import app.simple.felicity.shared.R
 import app.simple.felicity.theme.managers.ThemeManager
 
 /**
@@ -40,8 +40,8 @@ class HeaderSpacingItemDecoration(headerHeight: Int = 0) : RecyclerView.ItemDeco
         }
 
     private var attachedRecyclerView: RecyclerView? = null
-    private var searchIcon: Drawable? = null
     private var circlePaint: Paint? = null
+    private var textPaint: Paint? = null
     private val arcRect = RectF()
 
     private var wasOverscrollingTop = false
@@ -70,12 +70,6 @@ class HeaderSpacingItemDecoration(headerHeight: Int = 0) : RecyclerView.ItemDeco
     override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
         attachedRecyclerView = parent
 
-        if (searchIcon == null) {
-            searchIcon = ContextCompat.getDrawable(parent.context, R.drawable.ic_search)?.mutate()?.apply {
-                setTint(ThemeManager.accent.secondaryAccentColor)
-            }
-        }
-
         val position = parent.getChildAdapterPosition(view)
         // NO_POSITION (-1) is returned for items being dragged or not yet laid out — skip them
         if (position == RecyclerView.NO_POSITION) {
@@ -90,8 +84,8 @@ class HeaderSpacingItemDecoration(headerHeight: Int = 0) : RecyclerView.ItemDeco
         }
     }
 
-    override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
-        super.onDrawOver(c, parent, state)
+    override fun onDrawOver(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+        super.onDrawOver(canvas, parent, state)
         attachedRecyclerView = parent
         val customRv = parent as? CustomVerticalRecyclerView ?: return
 
@@ -150,48 +144,100 @@ class HeaderSpacingItemDecoration(headerHeight: Int = 0) : RecyclerView.ItemDeco
             displayProgress = dismissProgress
         }
 
-        drawSearchIndicator(c, parent, firstChild, gap, displayProgress)
+        drawSearchIndicator(canvas, parent, firstChild, gap, displayProgress)
     }
 
     private fun drawSearchIndicator(
-            c: Canvas,
+            canvas: Canvas,
             parent: RecyclerView,
             firstChild: View,
             gap: Float,
             progress: Float
     ) {
-        searchIcon?.let { icon ->
-            val density = parent.context.resources.displayMetrics.density
-            val alpha = (progress * 255).toInt().coerceIn(0, 255)
-            icon.alpha = alpha
+        val density = parent.context.resources.displayMetrics.density
+        val alpha = (progress * 255).toInt().coerceIn(0, 255)
 
-            val iconSize = (24 * density).toInt()
-            val left = (parent.width - iconSize) / 2
-            val top = (firstChild.top + (gap - iconSize) / 2).toInt()
-            val cx = left + iconSize / 2f
-            val cy = top + iconSize / 2f
-
-            c.save()
-            c.scale(iconScale, iconScale, cx, cy)
-            icon.setBounds(left, top, left + iconSize, top + iconSize)
-            icon.draw(c)
-            c.restore()
-
-            if (circlePaint == null) {
-                circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 2f * density
-                    color = ThemeManager.accent.secondaryAccentColor
-                    strokeCap = Paint.Cap.ROUND
-                }
+        if (textPaint == null) {
+            textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = ThemeManager.accent.secondaryAccentColor
+                textSize = 14f * density
+                textAlign = Paint.Align.LEFT
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
             }
+        }
 
-            circlePaint?.let { paint ->
-                val radius = iconSize / 2f + 8f * density
+        val text = parent.context.getString(R.string.search_continuous)
 
-                paint.alpha = alpha
-                arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
-                c.drawArc(arcRect, -90f, progress * 360f, false, paint)
+        textPaint?.let { paint ->
+            paint.typeface = TypeFace.getRegularTypeFace(parent.context)
+        }
+
+        val textWidth = textPaint?.measureText(text) ?: 0f
+        val textGap = 8f * density
+        val iconSize = (24 * density).toInt()
+
+        // Total width of icon + gap + text
+        val totalWidth = iconSize + textGap + textWidth
+
+        // Center the combined block horizontally
+        val startX = (parent.width - totalWidth) / 2f
+
+        val top = (firstChild.top + (gap - iconSize) / 2).toInt()
+        val cx = startX + iconSize / 2f
+        val cy = top + iconSize / 2f
+
+        if (circlePaint == null) {
+            circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2.5f * density
+                color = ThemeManager.accent.secondaryAccentColor
+                strokeCap = Paint.Cap.ROUND
+            }
+        }
+
+        circlePaint?.let { paint ->
+            paint.alpha = alpha
+
+            canvas.withScale(iconScale, iconScale, cx, cy) {
+                val radius = 7f * density
+                val offsetX = -2f * density
+                val offsetY = -2f * density
+                val glassCx = cx + offsetX
+                val glassCy = cy + offsetY
+
+                val circleProgress = (progress / 0.75f).coerceIn(0f, 1f)
+                arcRect.set(glassCx - radius, glassCy - radius, glassCx + radius, glassCy + radius)
+                drawArc(arcRect, 45f, circleProgress * 360f, false, paint)
+
+                val handleProgress = ((progress - 0.75f) / 0.25f).coerceIn(0f, 1f)
+                if (handleProgress > 0f) {
+                    val startXLine = glassCx + radius * 0.7071f
+                    val startYLine = glassCy + radius * 0.7071f
+
+                    val handleLength = 8f * density
+                    val endX = startXLine + handleLength * handleProgress * 0.7071f
+                    val endY = startYLine + handleLength * handleProgress * 0.7071f
+
+                    drawLine(startXLine, startYLine, endX, endY, paint)
+                }
+
+            }
+        }
+
+        textPaint?.let { paint ->
+            paint.alpha = alpha
+
+            // Wait until progress > 0.75 to start fading in the text
+            val textProgress = ((progress - 0.75f) / 0.25f).coerceIn(0f, 1f)
+            if (textProgress > 0f) {
+                paint.alpha = (textProgress * 255).toInt()
+
+                val textX = startX + iconSize + textGap
+                // Align vertically with the center of the icon
+                val textY = cy - (paint.descent() + paint.ascent()) / 2
+
+                // Draw text on the right of the icon
+                canvas.drawText(text, textX, textY, paint)
             }
         }
     }
