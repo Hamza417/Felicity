@@ -44,6 +44,7 @@ import app.simple.felicity.decorations.lrc.parser.TxtParser;
 import app.simple.felicity.decorations.ripple.FelicityRippleDrawable;
 import app.simple.felicity.decorations.typeface.TypeFace;
 import app.simple.felicity.preferences.AppearancePreferences;
+import app.simple.felicity.shared.constants.AppConstants;
 import app.simple.felicity.theme.interfaces.ThemeChangedListener;
 import app.simple.felicity.theme.managers.ThemeManager;
 import app.simple.felicity.theme.models.Accent;
@@ -183,6 +184,18 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
      * Set to false (default) in a Fragment where there is no dismissible parent.
      */
     private boolean parentDismissEnabled = false;
+
+    public interface OnOverscrollTopSearchListener {
+        void onOverscrollTopSearch();
+    }
+    
+    private OnOverscrollTopSearchListener onOverscrollTopSearchListener;
+
+    public void setOnOverscrollTopSearchListener(OnOverscrollTopSearchListener listener) {
+        this.onOverscrollTopSearchListener = listener;
+    }
+    
+    private boolean searchTriggered = false;
     
     /**
      * Total song duration in milliseconds, used for proportional scrolling in static (TXT) mode.
@@ -2106,6 +2119,11 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
         
         if (scrollY < 0) {
             targetY = 0;
+            float threshold = -AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * getResources().getDisplayMetrics().density;
+            if (scrollY < threshold && onOverscrollTopSearchListener != null && !searchTriggered) {
+                searchTriggered = true;
+                onOverscrollTopSearchListener.onOverscrollTopSearch();
+            }
         } else if (scrollY > maxScroll) {
             targetY = maxScroll;
         }
@@ -2537,6 +2555,7 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
         
         @Override
         public boolean onDown(@NonNull MotionEvent e) {
+            searchTriggered = false;
             removeCallbacks(autoScrollRunnable);
             
             // Reset user scrolling flag
@@ -2562,6 +2581,12 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
         @Override
         public boolean onScroll(MotionEvent e1, @NonNull MotionEvent e2, float distanceX, float distanceY) {
             isUserScrolling = true;
+            
+            // Also check if we passed the threshold during user scrolling
+            if (scrollY < -AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * getResources().getDisplayMetrics().density && onOverscrollTopSearchListener != null && !searchTriggered) {
+                searchTriggered = true;
+                onOverscrollTopSearchListener.onOverscrollTopSearch();
+            }
             
             // Cancel any ongoing fling animations
             if (flingAnimation != null && flingAnimation.isRunning()) {

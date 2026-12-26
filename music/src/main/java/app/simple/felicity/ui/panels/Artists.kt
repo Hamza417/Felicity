@@ -52,6 +52,7 @@ class Artists : BasePanelFragment() {
         binding.header.attachTo(binding.recyclerView, AppHeader.ScrollMode.HIDE_ON_SCROLL)
         binding.recyclerView.attachSlideFastScroller()
         binding.recyclerView.requireAttachedMiniPlayer()
+        binding.recyclerView.setupPullToSearch()
 
         binding.recyclerView.setupGridLayoutManager(ArtistPreferences.getGridSize().spanCount)
 

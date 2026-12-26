@@ -10,6 +10,7 @@ import app.simple.felicity.R
 import app.simple.felicity.constants.CommonPreferencesConstants
 import app.simple.felicity.decorations.fastscroll.SectionedFastScroller
 import app.simple.felicity.decorations.fastscroll.SlideFastScroller
+import app.simple.felicity.decorations.overscroll.CustomVerticalRecyclerView
 import app.simple.felicity.decorations.utils.TextViewUtils.setStartDrawable
 import app.simple.felicity.decorations.views.AppHeader
 import app.simple.felicity.preferences.BehaviourPreferences
@@ -111,6 +112,18 @@ open class PanelFragment : MediaFragment() {
 
     protected fun openSearch() {
         openFragment(Search.newInstance(), Search.TAG)
+    }
+
+    protected fun RecyclerView.setupPullToSearch(onSearch: (() -> Unit)? = null) {
+        if (this is CustomVerticalRecyclerView) {
+            this.onOverscrollTopSearch = {
+                if (onSearch != null) {
+                    onSearch()
+                } else {
+                    openSearch()
+                }
+            }
+        }
     }
 
     protected fun View.hideOnUnfavorableSort(sorts: List<Int>, preference: Int) {

@@ -9,8 +9,11 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import app.simple.felicity.preferences.BehaviourPreferences
+import app.simple.felicity.shared.constants.AppConstants
 
 class OverScrollBehavior(context: Context, attributeSet: AttributeSet?) : CoordinatorLayout.Behavior<View>(context, attributeSet) {
+
+    var onOverscrollTopSearch: (() -> Unit)? = null
 
     /**
      * Used to store all [SpringAnimation] objects used to animate
@@ -31,6 +34,8 @@ class OverScrollBehavior(context: Context, attributeSet: AttributeSet?) : Coordi
         private const val OVER_SCROLL_AREA = 1.5F
         private var overScrollY = 0F
     }
+
+    private var searchTriggered = false
 
     override fun onStartNestedScroll(coordinatorLayout: CoordinatorLayout,
                                      child: View,
@@ -65,6 +70,7 @@ class OverScrollBehavior(context: Context, attributeSet: AttributeSet?) : Coordi
          * from the list
          */
         animationObjects.clear()
+        searchTriggered = false
         return true
     }
 
@@ -84,6 +90,12 @@ class OverScrollBehavior(context: Context, attributeSet: AttributeSet?) : Coordi
         for (i in 0 until count) {
             val view = group.getChildAt(i)
             view.translationY = overScrollY
+        }
+
+        val threshold = AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * target.context.resources.displayMetrics.density
+        if (overScrollY > threshold && !searchTriggered) {
+            searchTriggered = true
+            onOverscrollTopSearch?.invoke()
         }
     }
 

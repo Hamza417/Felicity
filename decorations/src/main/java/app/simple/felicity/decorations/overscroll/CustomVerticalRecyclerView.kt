@@ -1,3 +1,5 @@
+@file:Suppress("UsePropertyAccessSyntax")
+
 package app.simple.felicity.decorations.overscroll
 
 import android.content.Context
@@ -19,6 +21,7 @@ import app.simple.felicity.decorations.utils.RecyclerViewUtils.flingTranslationM
 import app.simple.felicity.decorations.utils.RecyclerViewUtils.overScrollTranslationMagnitude
 import app.simple.felicity.preferences.AccessibilityPreferences
 import app.simple.felicity.preferences.AppearancePreferences
+import app.simple.felicity.shared.constants.AppConstants
 import app.simple.felicity.shared.utils.BarHeight
 import app.simple.felicity.shared.utils.ConditionUtils.invert
 import app.simple.felicity.shared.utils.WindowUtil.applyBarPadding
@@ -35,6 +38,8 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
 
     constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int) : this(context, attrs)
 
+    var onOverscrollTopSearch: (() -> Unit)? = null
+    
     private var manuallyAnimated = false
     private var fastScroll = true
     private var isEdgeColorRequired = true
@@ -91,8 +96,14 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
             this.edgeEffectFactory = object : EdgeEffectFactory() {
                 override fun createEdgeEffect(recyclerView: RecyclerView, direction: Int): EdgeEffect {
                     return object : EdgeEffect(recyclerView.context) {
+                        private var accumulatedPull = 0f
+                        private val pullThreshold = AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * recyclerView.context.resources.displayMetrics.density
+                        private var searchTriggered = false
+
                         override fun onPull(deltaDistance: Float) {
                             super.onPull(deltaDistance)
+                            accumulatedPull += deltaDistance * recyclerView.height
+                            checkTrigger()
                             handlePull(deltaDistance)
                             setEdgeColor()
                             // clearDividerDecorations()
@@ -100,9 +111,18 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
 
                         override fun onPull(deltaDistance: Float, displacement: Float) {
                             super.onPull(deltaDistance, displacement)
+                            accumulatedPull += deltaDistance * recyclerView.height
+                            checkTrigger()
                             handlePull(deltaDistance)
                             setEdgeColor()
                             // clearDividerDecorations()
+                        }
+
+                        private fun checkTrigger() {
+                            if (direction == DIRECTION_TOP && accumulatedPull > pullThreshold && !recyclerView.hasTransientState() && !searchTriggered) {
+                                searchTriggered = true
+                                onOverscrollTopSearch?.invoke()
+                            }
                         }
 
                         private fun handlePull(deltaDistance: Float) {
@@ -130,6 +150,10 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
                         override fun onRelease() {
                             super.onRelease()
                             setEdgeColor()
+                            
+                            accumulatedPull = 0f
+                            searchTriggered = false
+                            
                             /**
                              * The finger is lifted. This is when we should start the animations to bring
                              * the view property values back to their resting states.
@@ -155,6 +179,8 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
                         override fun onAbsorb(velocity: Int) {
                             super.onAbsorb(velocity)
                             setEdgeColor()
+                            accumulatedPull = 0f
+                            searchTriggered = false
                             val sign = if (direction == DIRECTION_BOTTOM) -1 else 1
 
                             /**
