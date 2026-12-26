@@ -481,7 +481,7 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
     }
     
     private void updateTopOverscrollState() {
-        if (scrollY < 0f) {
+        if (scrollY < 0f && onOverscrollTopSearchListener != null) {
             float gap = -scrollY;
             float threshold = getTopOverscrollThreshold();
             isOverscrollingTop = true;

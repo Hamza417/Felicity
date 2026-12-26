@@ -116,12 +116,14 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
                             super.onPull(deltaDistance, displacement)
 
                             if (direction == DIRECTION_TOP) {
-                                isOverscrollingTop = true
-                                accumulatedTopPull =
-                                    (accumulatedTopPull + deltaDistance * recyclerView.height).coerceAtLeast(0f)
-                                topOverscrollProgress =
-                                    (accumulatedTopPull / topPullThreshold).coerceIn(0f, 1f)
-                                checkTrigger()
+                                if (onOverscrollTopSearch != null) {
+                                    isOverscrollingTop = true
+                                    accumulatedTopPull =
+                                        (accumulatedTopPull + deltaDistance * recyclerView.height).coerceAtLeast(0f)
+                                    topOverscrollProgress =
+                                        (accumulatedTopPull / topPullThreshold).coerceIn(0f, 1f)
+                                    checkTrigger()
+                                }
                             }
 
                             handlePull(deltaDistance)

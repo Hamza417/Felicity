@@ -1,10 +1,8 @@
 package app.simple.felicity.decorations.behaviors
 
 import android.content.Context
-import android.os.Build
 import android.os.VibrationEffect
 import android.util.AttributeSet
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -24,10 +22,10 @@ class OverScrollBehavior(context: Context, attributeSet: AttributeSet?) : Coordi
     /**
      * Used to store all [SpringAnimation] objects used to animate
      * sub views inside the NestedScrollView so that they can be
-     * cancelled accordingly once they are not needed.
+     * canceled accordingly once they are not needed.
      *
      * Cancel the views in [onStartNestedScroll] and once all
-     * the animations are cancelled, clear the list since
+     * the animations are canceled, clear the list since
      * these objects will then be obsolete and to avoid any
      * exceptions.
      *
@@ -211,7 +209,7 @@ class OverScrollBehavior(context: Context, attributeSet: AttributeSet?) : Coordi
         val threshold =
             AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * target.context.resources.displayMetrics.density
 
-        if (overScrollY > 0f) {
+        if (overScrollY > 0f && onOverscrollTopSearch != null) {
             isTouchOverscrollingTop = true
             topOverscrollProgress = (overScrollY / (threshold / 2f)).coerceIn(0f, 1f)
             if (target is PaddingAwareNestedScrollView) {
@@ -232,24 +230,16 @@ class OverScrollBehavior(context: Context, attributeSet: AttributeSet?) : Coordi
         val isFull = isTouchOverscrollingTop && topOverscrollProgress >= 1f
         if (isFull && !searchTriggered) {
             searchTriggered = true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                target.context.vibrateEffect(VibrationEffect.EFFECT_CLICK)
-            } else {
-                target.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            }
+            target.context.vibrateEffect(VibrationEffect.EFFECT_CLICK)
         } else if (!isFull && searchTriggered) {
             searchTriggered = false
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                target.context.vibrateEffect(VibrationEffect.EFFECT_TICK)
-            } else {
-                target.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            }
+            target.context.vibrateEffect(VibrationEffect.EFFECT_TICK)
         }
     }
 
     /**
      * [SpringForce.DAMPING_RATIO_NO_BOUNCY] will remove the bouncy effect, bouncy effect
-     * is a short lived animation pleasure and not feasible for having to see a view
+     * is a short-lived animation pleasure and not feasible for having to see a view
      * bouncing all the time
      *
      * [SpringForce.STIFFNESS_LOW] will give smooth over-scroll restoration effect
@@ -281,7 +271,7 @@ class OverScrollBehavior(context: Context, attributeSet: AttributeSet?) : Coordi
 
             /**
              * Add [SpringAnimation] objects in the list
-             * so that they can be cancelled later if
+             * so that they can be canceled later if
              * needed.
              */
             animationObjects.add(springAnimation)
