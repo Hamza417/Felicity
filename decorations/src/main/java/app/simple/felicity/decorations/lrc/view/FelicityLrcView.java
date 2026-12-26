@@ -11,7 +11,10 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
+import android.os.VibrationEffect;
 import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -32,6 +35,8 @@ import java.util.List;
 import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+import androidx.dynamicanimation.animation.DynamicAnimation;
 import androidx.dynamicanimation.animation.FlingAnimation;
 import androidx.dynamicanimation.animation.FloatPropertyCompat;
 import androidx.dynamicanimation.animation.SpringAnimation;
@@ -43,6 +48,8 @@ import app.simple.felicity.decorations.lrc.model.WordEntry;
 import app.simple.felicity.decorations.lrc.parser.TxtParser;
 import app.simple.felicity.decorations.ripple.FelicityRippleDrawable;
 import app.simple.felicity.decorations.typeface.TypeFace;
+import app.simple.felicity.decorations.utils.VibrateUtils;
+import app.simple.felicity.preferences.AccessibilityPreferences;
 import app.simple.felicity.preferences.AppearancePreferences;
 import app.simple.felicity.shared.constants.AppConstants;
 import app.simple.felicity.theme.interfaces.ThemeChangedListener;
@@ -55,6 +62,8 @@ import app.simple.felicity.theme.models.Theme;
  */
 public class FelicityLrcView extends View implements ThemeChangedListener {
     
+    private static final String TAG = "FelicityLrcView";
+    
     // Default values
     private static final float DEFAULT_TEXT_SIZE = 22f; // sp
     private static final float DEFAULT_LINE_SPACING = 22f; // dp
@@ -63,6 +72,7 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
     private static final float DEFAULT_OVERSCROLL_DISTANCE = 250f; // dp - maximum overscroll distance
     private static final float OVERSCROLL_DAMPING = 0.25f; // Rubber band damping factor (0-1)
     private static final float FLING_FRICTION = 1.5f; // Friction for fling animation
+    private static final float ARMED_ICON_SCALE = 1.12f;
     // How quickly the highlighted line cross-fades its accent color in and out (ms).
     private static final long HIGHLIGHT_FADE_IN_MS = 350;
     private static final long HIGHLIGHT_FADE_OUT_MS = 250;
@@ -184,18 +194,47 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
      * Set to false (default) in a Fragment where there is no dismissible parent.
      */
     private boolean parentDismissEnabled = false;
-
+    
+    // Pull-to-search overscroll state
+    private boolean isOverscrollingTop = false;
+    private float topOverscrollProgress = 0f;
+    private boolean searchTriggered = false;
+    private Paint circlePaint;
+    private Drawable searchIcon;
+    private final RectF searchArcRect = new RectF();
+    
+    private boolean isDismissingTopOverscroll = false;
+    private float lastActiveProgress = 0f;
+    private float lastActiveGap = 0f;
+    private float dismissStartProgress = 0f;
+    private float dismissStartGap = 0f;
+    private float dismissProgress = 0f;
+    
+    private boolean isCircleFull = false;
+    private float iconScale = 1f;
+    private final FloatPropertyCompat <FelicityLrcView> ICON_SCALE = new FloatPropertyCompat <>("iconScale") {
+        @Override
+        public float getValue(FelicityLrcView view) {
+            return view.iconScale;
+        }
+        
+        @Override
+        public void setValue(FelicityLrcView view, float value) {
+            view.iconScale = value;
+            view.invalidate();
+        }
+    };
+    private SpringAnimation iconBounceSpring;
+    
     public interface OnOverscrollTopSearchListener {
         void onOverscrollTopSearch();
     }
     
     private OnOverscrollTopSearchListener onOverscrollTopSearchListener;
-
+    
     public void setOnOverscrollTopSearchListener(OnOverscrollTopSearchListener listener) {
         this.onOverscrollTopSearchListener = listener;
     }
-    
-    private boolean searchTriggered = false;
     
     /**
      * Total song duration in milliseconds, used for proportional scrolling in static (TXT) mode.
@@ -319,9 +358,178 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
         }
         
         drawLyrics(canvas);
+        drawTopOverscrollSearchIndicator(canvas);
+    }
+    
+    private void drawTopOverscrollSearchIndicator(@NonNull Canvas canvas) {
+        float gap = -scrollY;
+        float displayProgress;
+        
+        if (isOverscrollingTop) {
+            isDismissingTopOverscroll = false;
+            if (topOverscrollProgress <= 0f || gap <= 0f) {
+                lastActiveProgress = 0f;
+                lastActiveGap = 0f;
+                resetIconBounce();
+                return;
+            }
+            
+            lastActiveProgress = topOverscrollProgress;
+            lastActiveGap = gap;
+            displayProgress = topOverscrollProgress;
+        } else {
+            if (!isDismissingTopOverscroll || gap <= 0.5f || dismissStartGap <= 0f) {
+                finishTopOverscrollDismiss();
+                return;
+            }
+            
+            float ratio = Math.max(0f, Math.min(1f, gap / dismissStartGap));
+            dismissProgress = Math.min(dismissProgress, dismissStartProgress * ratio);
+            if (dismissProgress <= 0.005f) {
+                finishTopOverscrollDismiss();
+                return;
+            }
+            
+            displayProgress = dismissProgress;
+        }
+        
+        if (searchIcon == null) {
+            return;
+        }
+        
+        float density = getResources().getDisplayMetrics().density;
+        int alpha = Math.max(0, Math.min(255, (int) (displayProgress * 255)));
+        searchIcon.setAlpha(alpha);
+        
+        int iconSize = (int) (24 * density);
+        int left = (getWidth() - iconSize) / 2;
+        int top = (int) (getPaddingTop() + (gap - iconSize) / 2f);
+        float cx = left + iconSize / 2f;
+        float cy = top + iconSize / 2f;
+        
+        canvas.save();
+        canvas.scale(iconScale, iconScale, cx, cy);
+        searchIcon.setBounds(left, top, left + iconSize, top + iconSize);
+        searchIcon.draw(canvas);
+        canvas.restore();
+        
+        if (circlePaint == null) {
+            circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            circlePaint.setStyle(Paint.Style.STROKE);
+            circlePaint.setStrokeWidth(2f * density);
+            circlePaint.setColor(ThemeManager.INSTANCE.getAccent().getSecondaryAccentColor());
+            circlePaint.setStrokeCap(Paint.Cap.ROUND);
+        }
+        
+        float radius = iconSize / 2f + 8f * density;
+        circlePaint.setAlpha(alpha);
+        searchArcRect.set(cx - radius, cy - radius, cx + radius, cy + radius);
+        canvas.drawArc(searchArcRect, -90f, displayProgress * 360f, false, circlePaint);
+    }
+    
+    private float getTopOverscrollThreshold() {
+        float threshold = AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * getResources().getDisplayMetrics().density / 2f;
+        if (maxOverscrollDistance > 0f) {
+            return Math.min(threshold, maxOverscrollDistance * 0.85f);
+        }
+        return threshold;
+    }
+    
+    private void updateTopOverscrollState() {
+        if (scrollY < 0f) {
+            float gap = -scrollY;
+            float threshold = getTopOverscrollThreshold();
+            isOverscrollingTop = true;
+            isDismissingTopOverscroll = false;
+            topOverscrollProgress = threshold > 0f
+                    ? Math.clamp(gap / threshold, 0f, 1f)
+                    : 0f;
+            lastActiveProgress = topOverscrollProgress;
+            lastActiveGap = gap;
+            
+            boolean isFull = topOverscrollProgress >= 1f;
+            updateIconBounceState(isFull);
+            if (isFull && !searchTriggered) {
+                searchTriggered = true;
+                VibrateUtils.INSTANCE.vibrateEffect(getContext(), VibrationEffect.EFFECT_TICK, TAG);
+            } else if (!isFull && searchTriggered) {
+                searchTriggered = false;
+                VibrateUtils.INSTANCE.vibrateEffect(getContext(), VibrationEffect.EFFECT_TICK, TAG);
+            }
+        } else {
+            if (isOverscrollingTop) {
+                isOverscrollingTop = false;
+                topOverscrollProgress = 0f;
+                if (searchTriggered) {
+                    searchTriggered = false;
+                    VibrateUtils.INSTANCE.vibrateEffect(getContext(), VibrationEffect.EFFECT_TICK, TAG);
+                }
+                finishTopOverscrollDismiss();
+            }
+        }
+    }
+    
+    private void updateIconBounceState(boolean isFull) {
+        if (isFull == isCircleFull) {
+            return;
+        }
+        isCircleFull = isFull;
+        
+        if (!isInEditMode() && AccessibilityPreferences.INSTANCE.isAnimationReduced()) {
+            if (iconBounceSpring != null) {
+                iconBounceSpring.cancel();
+            }
+            iconScale = isFull ? ARMED_ICON_SCALE : 1f;
+            invalidate();
+            return;
+        }
+        
+        if (iconBounceSpring == null) {
+            return;
+        }
+        
+        if (isFull) {
+            iconBounceSpring.cancel();
+            iconBounceSpring.setStartVelocity(4f);
+            iconBounceSpring.animateToFinalPosition(ARMED_ICON_SCALE);
+        } else {
+            iconBounceSpring.animateToFinalPosition(1f);
+        }
+    }
+    
+    private void finishTopOverscrollDismiss() {
+        isDismissingTopOverscroll = false;
+        lastActiveProgress = 0f;
+        lastActiveGap = 0f;
+        dismissStartProgress = 0f;
+        dismissStartGap = 0f;
+        dismissProgress = 0f;
+        resetIconBounce();
+    }
+    
+    private void resetIconBounce() {
+        if (!isCircleFull && iconScale == 1f && (iconBounceSpring == null || !iconBounceSpring.isRunning())) {
+            return;
+        }
+        isCircleFull = false;
+        if (iconBounceSpring != null) {
+            iconBounceSpring.cancel();
+        }
+        iconScale = 1f;
     }
     
     private void init(Context context, @Nullable AttributeSet attrs) {
+        iconBounceSpring = new SpringAnimation(this, ICON_SCALE, 1f);
+        iconBounceSpring.setMinimumVisibleChange(DynamicAnimation.MIN_VISIBLE_CHANGE_SCALE);
+        iconBounceSpring.getSpring().setStiffness(500f);
+        iconBounceSpring.getSpring().setDampingRatio(0.35f);
+        
+        searchIcon = ContextCompat.getDrawable(getContext(), R.drawable.ic_search);
+        if (searchIcon != null) {
+            searchIcon = searchIcon.mutate();
+            searchIcon.setTint(ThemeManager.INSTANCE.getAccent().getSecondaryAccentColor());
+        }
+        
         // Initialize default values
         normalTextSize = sp2px(context, DEFAULT_TEXT_SIZE);
         lineSpacing = dp2px(context, DEFAULT_LINE_SPACING);
@@ -2033,7 +2241,7 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
         }
         
         // Handle ripple effect based on touch events
-        int action = event.getAction();
+        int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             // When parentDismissEnabled the parent (BottomSheet) must not steal our events until
             // we decide to hand back control at the bottom boundary.
@@ -2070,7 +2278,7 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
             }
             
             // Snap back from overscroll if needed
-            snapBackFromOverscroll();
+            snapBackFromOverscroll(action == MotionEvent.ACTION_CANCEL);
             
             if (isUserScrolling) {
                 // Resume auto-scrolling after delay
@@ -2113,19 +2321,50 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
      * we spring it back smoothly — like a rubber band gently releasing rather than
      * a door slamming shut. Nobody likes abrupt stops.
      */
-    private void snapBackFromOverscroll() {
+    private void snapBackFromOverscroll(boolean canceled) {
         float maxScroll = getMaxScrollY();
         float targetY = scrollY;
         
-        if (scrollY < 0) {
-            targetY = 0;
-            float threshold = -AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * getResources().getDisplayMetrics().density;
-            if (scrollY < threshold && onOverscrollTopSearchListener != null && !searchTriggered) {
-                searchTriggered = true;
-                onOverscrollTopSearchListener.onOverscrollTopSearch();
+        boolean shouldOpenSearch = false;
+        
+        if (scrollY < 0f) {
+            targetY = 0f;
+            if (isOverscrollingTop) {
+                shouldOpenSearch = !canceled && topOverscrollProgress >= 1f;
+                
+                float currentGap = -scrollY;
+                float startProgress = topOverscrollProgress > 0f ? topOverscrollProgress : lastActiveProgress;
+                if (startProgress > 0f && currentGap > 0.5f) {
+                    isDismissingTopOverscroll = true;
+                    dismissStartProgress = startProgress;
+                    dismissStartGap = Math.max(lastActiveGap, currentGap);
+                    dismissProgress = startProgress;
+                    updateIconBounceState(false);
+                } else {
+                    finishTopOverscrollDismiss();
+                }
+                
+                isOverscrollingTop = false;
+                topOverscrollProgress = 0f;
+                searchTriggered = false;
             }
         } else if (scrollY > maxScroll) {
             targetY = maxScroll;
+            if (isOverscrollingTop) {
+                isOverscrollingTop = false;
+                topOverscrollProgress = 0f;
+                searchTriggered = false;
+                finishTopOverscrollDismiss();
+            }
+        } else if (isOverscrollingTop) {
+            isOverscrollingTop = false;
+            topOverscrollProgress = 0f;
+            searchTriggered = false;
+            finishTopOverscrollDismiss();
+        }
+        
+        if (shouldOpenSearch && onOverscrollTopSearchListener != null) {
+            onOverscrollTopSearchListener.onOverscrollTopSearch();
         }
         
         // Only spring back if we are actually past the valid range.
@@ -2154,13 +2393,18 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
                 scrollY = value;
                 invalidate();
             });
-            scrollSpringAnimation.addEndListener((anim, canceled, value, velocity) -> {
-                if (!canceled) {
+            scrollSpringAnimation.addEndListener((anim, animCanceled, value, velocity) -> {
+                if (!animCanceled) {
                     scrollY = snapTarget;
+                    if (snapTarget == 0f) {
+                        finishTopOverscrollDismiss();
+                    }
                     invalidate();
                 }
             });
             scrollSpringAnimation.start();
+        } else {
+            invalidate();
         }
     }
     
@@ -2429,6 +2673,10 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
         this.normalLayoutCache.clear();
         this.blurMaskFilters.clear();
         this.currentWordIndex = -1;
+        this.isOverscrollingTop = false;
+        this.topOverscrollProgress = 0f;
+        this.searchTriggered = false;
+        finishTopOverscrollDismiss();
         setBoxAlphaTarget(0f);
         
         removeCallbacks(autoScrollRunnable);
@@ -2500,6 +2748,13 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
             setCurrentTextColor(accent.getPrimaryAccentColor());
         }
         
+        if (searchIcon != null) {
+            searchIcon.setTint(accent.getSecondaryAccentColor());
+        }
+        if (circlePaint != null) {
+            circlePaint.setColor(accent.getSecondaryAccentColor());
+        }
+        
         // Update ripple color
         if (rippleDrawable != null) {
             rippleDrawable.setRippleColor(accent.getPrimaryAccentColor());
@@ -2531,6 +2786,7 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        finishTopOverscrollDismiss();
         if (!isInEditMode()) {
             ThemeManager.INSTANCE.removeListener(this);
         }
@@ -2556,6 +2812,11 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
         @Override
         public boolean onDown(@NonNull MotionEvent e) {
             searchTriggered = false;
+            isOverscrollingTop = false;
+            topOverscrollProgress = 0f;
+            if (scrollY >= 0f) {
+                finishTopOverscrollDismiss();
+            }
             removeCallbacks(autoScrollRunnable);
             
             // Reset user scrolling flag
@@ -2581,12 +2842,6 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
         @Override
         public boolean onScroll(MotionEvent e1, @NonNull MotionEvent e2, float distanceX, float distanceY) {
             isUserScrolling = true;
-            
-            // Also check if we passed the threshold during user scrolling
-            if (scrollY < -AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * getResources().getDisplayMetrics().density && onOverscrollTopSearchListener != null && !searchTriggered) {
-                searchTriggered = true;
-                onOverscrollTopSearchListener.onOverscrollTopSearch();
-            }
             
             // Cancel any ongoing fling animations
             if (flingAnimation != null && flingAnimation.isRunning()) {
@@ -2649,6 +2904,7 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
                 scrollY = maxScroll + maxOverscrollDistance;
             }
             
+            updateTopOverscrollState();
             invalidate();
             return true;
         }
@@ -2718,7 +2974,7 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
                     // If the fling coasted into overscroll territory, spring it back gently.
                     if (scrollY < 0 || scrollY > getMaxScrollY()) {
                         isInOverscroll = true;
-                        snapBackFromOverscroll();
+                        snapBackFromOverscroll(true);
                     } else {
                         isInOverscroll = false;
                     }
