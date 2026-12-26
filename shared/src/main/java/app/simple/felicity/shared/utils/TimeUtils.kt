@@ -1,6 +1,9 @@
 package app.simple.felicity.shared.utils
 
+import android.icu.text.MeasureFormat
 import android.icu.text.RelativeDateTimeFormatter
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -8,6 +11,34 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 object TimeUtils {
+
+    /**
+     * Converts a duration in milliseconds to a human-readable string.
+     *
+     * Trims out the seconds part of the time and formats only till the minutes.
+     *
+     * @return A human-readable string representation of the duration.
+     */
+    fun Long.toLocalizedDurationString(
+            locale: Locale = Locale.getDefault(),
+            width: MeasureFormat.FormatWidth = MeasureFormat.FormatWidth.SHORT
+    ): String {
+        var millis = coerceAtLeast(0L)
+
+        val days = TimeUnit.MILLISECONDS.toDays(millis)
+        millis -= TimeUnit.DAYS.toMillis(days)
+        val hours = TimeUnit.MILLISECONDS.toHours(millis)
+        millis -= TimeUnit.HOURS.toMillis(hours)
+        val minutes = TimeUnit.MILLISECONDS.toMinutes(millis)
+
+        val measures = buildList {
+            if (days > 0) add(Measure(days, MeasureUnit.DAY))
+            if (hours > 0) add(Measure(hours, MeasureUnit.HOUR))
+            if (minutes > 0 || isEmpty()) add(Measure(minutes, MeasureUnit.MINUTE))
+        }.toTypedArray()
+
+        return MeasureFormat.getInstance(locale, width).formatMeasures(*measures)
+    }
 
     fun Long.toDynamicTimeString(): String {
         var millis = this
@@ -40,10 +71,30 @@ object TimeUtils {
         val diffDays = diffHours / 24
 
         return when {
-            diffDays > 0 -> formatter.format(diffDays.toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.DAYS)
-            diffHours > 0 -> formatter.format(diffHours.toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.HOURS)
-            diffMinutes > 0 -> formatter.format(diffMinutes.toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.MINUTES)
-            else -> formatter.format(diffSeconds.toDouble(), RelativeDateTimeFormatter.Direction.LAST, RelativeDateTimeFormatter.RelativeUnit.SECONDS)
+            diffDays > 0 -> {
+                formatter.format(
+                        /* quantity = */ diffDays.toDouble(),
+                        /* direction = */ RelativeDateTimeFormatter.Direction.LAST,
+                        /* unit = */ RelativeDateTimeFormatter.RelativeUnit.DAYS)
+            }
+            diffHours > 0 -> {
+                formatter.format(
+                        /* quantity = */ diffHours.toDouble(),
+                        /* direction = */ RelativeDateTimeFormatter.Direction.LAST,
+                        /* unit = */ RelativeDateTimeFormatter.RelativeUnit.HOURS)
+            }
+            diffMinutes > 0 -> {
+                formatter.format(
+                        /* quantity = */ diffMinutes.toDouble(),
+                        /* direction = */ RelativeDateTimeFormatter.Direction.LAST,
+                        /* unit = */ RelativeDateTimeFormatter.RelativeUnit.MINUTES)
+            }
+            else -> {
+                formatter.format(
+                        /* quantity = */ diffSeconds.toDouble(),
+                        /* direction = */ RelativeDateTimeFormatter.Direction.LAST,
+                        /* unit = */ RelativeDateTimeFormatter.RelativeUnit.SECONDS)
+            }
         }
     }
 

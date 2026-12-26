@@ -1,5 +1,6 @@
 package app.simple.felicity.dialogs.app
 
+import android.icu.text.MeasureFormat
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -17,6 +18,7 @@ import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.utils.AudioUtils.getProperTitle
 import app.simple.felicity.shared.utils.LocaleUtils
 import app.simple.felicity.shared.utils.TimeUtils
+import app.simple.felicity.shared.utils.TimeUtils.toLocalizedDurationString
 import app.simple.felicity.utils.DateUtils.toDate
 import app.simple.felicity.utils.ParcelUtils.parcelable
 import app.simple.felicity.viewmodels.dialogs.PlaybackInfoViewModel
@@ -85,9 +87,10 @@ class PlaybackInfo : ScopedBottomSheetFragment() {
                         binding.playCount.text = resources.getQuantityString(R.plurals.total_times, stat.playCount, stat.playCount)
                         binding.skipCount.text = resources.getQuantityString(R.plurals.total_times, stat.skipCount, stat.skipCount)
                         binding.replayCount.text = resources.getQuantityString(R.plurals.total_times, stat.replayCount, stat.replayCount)
-                        with(TimeUtils) {
-                            binding.totalDuration.text = stat.totalPlayDuration.toDynamicTimeString()
-                        }
+                        binding.totalDuration.text = stat.totalPlayDuration.toLocalizedDurationString(
+                                locale = LocaleUtils.getAppLocale(),
+                                width = MeasureFormat.FormatWidth.WIDE
+                        )
                         binding.lastPlayed.text = if (stat.lastPlayed > 0) {
                             stat.lastPlayed.toDate()
                         } else {
@@ -100,9 +103,10 @@ class PlaybackInfo : ScopedBottomSheetFragment() {
                         binding.playCount.text = 0.toString()
                         binding.skipCount.text = 0.toString()
                         binding.replayCount.text = 0.toString()
-                        with(TimeUtils) {
-                            binding.totalDuration.text = 0L.toDynamicTimeString()
-                        }
+                        binding.totalDuration.text = 0L.toLocalizedDurationString(
+                                locale = LocaleUtils.getAppLocale(),
+                                width = MeasureFormat.FormatWidth.WIDE
+                        )
                         binding.lastPlayed.text = getString(R.string.never_played)
                         binding.lastPlayedRelative.text = "—"
                     }

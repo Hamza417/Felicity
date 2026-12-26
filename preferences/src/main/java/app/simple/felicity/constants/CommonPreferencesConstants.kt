@@ -24,7 +24,6 @@ object CommonPreferencesConstants {
     const val BY_PATH = 14
     const val BY_NUMBER_OF_ALBUMS = 15
 
-
     // Grid type constants
     const val GRID_TYPE_LIST = 0
     const val GRID_TYPE_GRID = 1
