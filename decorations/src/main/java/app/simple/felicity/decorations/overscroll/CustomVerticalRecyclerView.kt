@@ -39,6 +39,7 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
     constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int) : this(context, attrs)
 
     var onOverscrollTopSearch: (() -> Unit)? = null
+    var isOverscrollingTop = false
     
     private var manuallyAnimated = false
     private var fastScroll = true
@@ -101,6 +102,7 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
                         private var searchTriggered = false
 
                         override fun onPull(deltaDistance: Float) {
+                            if (direction == DIRECTION_TOP) isOverscrollingTop = true
                             super.onPull(deltaDistance)
                             accumulatedPull += deltaDistance * recyclerView.height
                             checkTrigger()
@@ -110,6 +112,7 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
                         }
 
                         override fun onPull(deltaDistance: Float, displacement: Float) {
+                            if (direction == DIRECTION_TOP) isOverscrollingTop = true
                             super.onPull(deltaDistance, displacement)
                             accumulatedPull += deltaDistance * recyclerView.height
                             checkTrigger()
@@ -150,7 +153,7 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
                         override fun onRelease() {
                             super.onRelease()
                             setEdgeColor()
-                            
+                            isOverscrollingTop = false
                             accumulatedPull = 0f
                             searchTriggered = false
                             
