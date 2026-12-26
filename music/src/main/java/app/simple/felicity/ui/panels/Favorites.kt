@@ -56,6 +56,7 @@ class Favorites : BasePanelFragment() {
         binding.appHeader.setContentView(headerBinding.root)
         binding.appHeader.attachTo(binding.recyclerView, AppHeader.ScrollMode.HIDE_ON_SCROLL)
         binding.recyclerView.attachSlideFastScroller()
+        binding.recyclerView.setupPullToSearch()
 
         binding.recyclerView.setupGridLayoutManager(FavoritesPreferences.getGridSize().spanCount)
 

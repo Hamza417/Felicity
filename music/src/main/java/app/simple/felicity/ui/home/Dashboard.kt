@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -22,6 +23,7 @@ import app.simple.felicity.adapters.home.dashboard.AdapterDashboardPanels.Compan
 import app.simple.felicity.adapters.home.dashboard.AdapterDashboardSongs
 import app.simple.felicity.adapters.home.dashboard.AdapterDashboardSongs.Companion.AdapterDashboardSongsCallbacks
 import app.simple.felicity.databinding.FragmentHomeDashboardBinding
+import app.simple.felicity.decorations.behaviors.OverScrollBehavior
 import app.simple.felicity.decorations.itemdecorations.LinearHorizontalSpacingDecoration
 import app.simple.felicity.decorations.popups.PopupMenuItem
 import app.simple.felicity.decorations.popups.SharedScrollViewPopup
@@ -138,6 +140,13 @@ class Dashboard : BaseHomeFragment() {
         // Insets
         binding.header.applyLandscapeNavBarPadding()
         binding.strip.applyLandscapeNavBarPadding()
+
+        // Overscroll to search
+        val params = binding.scrollView.layoutParams as CoordinatorLayout.LayoutParams
+        val behavior = params.behavior as? OverScrollBehavior
+        behavior?.onOverscrollTopSearch = {
+            openSearch()
+        }
     }
 
     private fun setupHeader() {
