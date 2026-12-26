@@ -2,11 +2,13 @@
 
 package app.simple.felicity.decorations.overscroll
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.drawable.ShapeDrawable
 import android.util.AttributeSet
 import android.util.Log
+import android.view.MotionEvent
 import android.widget.EdgeEffect
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.recyclerview.widget.ConcatAdapter
@@ -19,6 +21,7 @@ import app.simple.felicity.decorations.itemdecorations.DividerItemDecoration
 import app.simple.felicity.decorations.theme.ThemeRecyclerView
 import app.simple.felicity.decorations.utils.RecyclerViewUtils.flingTranslationMagnitude
 import app.simple.felicity.decorations.utils.RecyclerViewUtils.overScrollTranslationMagnitude
+import app.simple.felicity.decorations.utils.VibrateUtils.vibrateEffect
 import app.simple.felicity.preferences.AccessibilityPreferences
 import app.simple.felicity.preferences.AppearancePreferences
 import app.simple.felicity.shared.constants.AppConstants
@@ -36,11 +39,20 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
 
     constructor(context: Context) : this(context, null)
 
+    @Suppress("unused")
     constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int) : this(context, attrs)
 
     var onOverscrollTopSearch: (() -> Unit)? = null
     var isOverscrollingTop = false
-    
+        private set
+    var topOverscrollProgress = 0f
+        private set
+
+    private var accumulatedTopPull = 0f
+    private var searchTriggered = false
+    private val topPullThreshold =
+        AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * context.resources.displayMetrics.density
+
     private var manuallyAnimated = false
     private var fastScroll = true
     private var isEdgeColorRequired = true
@@ -55,7 +67,7 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
         if (isInEditMode.invert()) {
             context.theme.obtainStyledAttributes(attrs, R.styleable.RecyclerView, 0, 0).apply {
                 try {
-                    edgeColor = app.simple.felicity.theme.managers.ThemeManager.accent.primaryAccentColor
+                    edgeColor = ThemeManager.accent.primaryAccentColor
 
                     if (getBoolean(R.styleable.RecyclerView_isFadingEdgeRequired, false)) {
                         isVerticalFadingEdgeEnabled = true
@@ -97,34 +109,33 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
             this.edgeEffectFactory = object : EdgeEffectFactory() {
                 override fun createEdgeEffect(recyclerView: RecyclerView, direction: Int): EdgeEffect {
                     return object : EdgeEffect(recyclerView.context) {
-                        private var accumulatedPull = 0f
-                        private val pullThreshold = AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * recyclerView.context.resources.displayMetrics.density
-                        private var searchTriggered = false
 
-                        override fun onPull(deltaDistance: Float) {
-                            if (direction == DIRECTION_TOP) isOverscrollingTop = true
-                            super.onPull(deltaDistance)
-                            accumulatedPull += deltaDistance * recyclerView.height
-                            checkTrigger()
-                            handlePull(deltaDistance)
-                            setEdgeColor()
-                            // clearDividerDecorations()
-                        }
-
+                        // Override only the 2-arg onPull: both 1-arg onPull(delta) and
+                        // API 31+ onPullDistance(delta, displacement) delegate here once.
                         override fun onPull(deltaDistance: Float, displacement: Float) {
-                            if (direction == DIRECTION_TOP) isOverscrollingTop = true
                             super.onPull(deltaDistance, displacement)
-                            accumulatedPull += deltaDistance * recyclerView.height
-                            checkTrigger()
+
+                            if (direction == DIRECTION_TOP) {
+                                isOverscrollingTop = true
+                                accumulatedTopPull =
+                                    (accumulatedTopPull + deltaDistance * recyclerView.height).coerceAtLeast(0f)
+                                topOverscrollProgress =
+                                    (accumulatedTopPull / topPullThreshold).coerceIn(0f, 1f)
+                                checkTrigger()
+                            }
+
                             handlePull(deltaDistance)
                             setEdgeColor()
-                            // clearDividerDecorations()
                         }
 
                         private fun checkTrigger() {
-                            if (direction == DIRECTION_TOP && accumulatedPull > pullThreshold && !recyclerView.hasTransientState() && !searchTriggered) {
+                            val isFull = topOverscrollProgress >= 1f
+                            if (isFull && !searchTriggered) {
                                 searchTriggered = true
-                                onOverscrollTopSearch?.invoke()
+                                context.vibrateEffect(android.os.VibrationEffect.EFFECT_CLICK)
+                            } else if (!isFull && searchTriggered) {
+                                searchTriggered = false
+                                context.vibrateEffect(android.os.VibrationEffect.EFFECT_TICK)
                             }
                         }
 
@@ -141,73 +152,59 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
                              * recycler view because its length is how far the finger can move hence
                              * the overscroll value.
                              */
-                            // val overscrollLengthConst = if (isLandscape) recyclerView.height else recyclerView.height / 2
-                            val translationYDelta = sign * recyclerView.height / 2 * deltaDistance * overScrollTranslationMagnitude
+                            val translationYDelta =
+                                sign * recyclerView.height / 2 * deltaDistance * overScrollTranslationMagnitude
 
                             recyclerView.forEachVisibleHolder { holder: VerticalListViewHolder ->
                                 holder.translationY.cancel()
-                                holder.itemView.translationY += translationYDelta
+                                val nextTranslation = holder.itemView.translationY + translationYDelta
+                                holder.itemView.translationY = when (direction) {
+                                    DIRECTION_TOP -> nextTranslation.coerceAtLeast(0f)
+                                    DIRECTION_BOTTOM -> nextTranslation.coerceAtMost(0f)
+                                    else -> nextTranslation
+                                }
+                            }
+
+                            if (direction == DIRECTION_TOP) {
+                                recyclerView.invalidate()
                             }
                         }
 
                         override fun onRelease() {
                             super.onRelease()
                             setEdgeColor()
-                            isOverscrollingTop = false
-                            accumulatedPull = 0f
-                            searchTriggered = false
-                            
+
+                            if (direction == DIRECTION_TOP && consumeTopOverscrollTrigger()) {
+                                onOverscrollTopSearch?.invoke()
+                            }
+
                             /**
                              * The finger is lifted. This is when we should start the animations to bring
                              * the view property values back to their resting states.
                              */
-                            recyclerView.forEachVisibleHolder { holder: VerticalListViewHolder ->
-                                try {
-                                    holder.translationY.cancel()
-                                    holder.translationY.removeUpdateListener(this@CustomVerticalRecyclerView)
-                                } catch (e: UnsupportedOperationException) {
-                                    Log.e("CustomVerticalRecyclerView", "onRelease: ", e)
-                                }
-
-                                try {
-                                    holder.translationY.addUpdateListener(this@CustomVerticalRecyclerView)
-                                } catch (e: UnsupportedOperationException) {
-                                    Log.e("CustomVerticalRecyclerView", "onRelease: ${e.message}")
-                                }
-
-                                holder.translationY.start()
-                            }
+                            animateHoldersToRest()
                         }
 
                         override fun onAbsorb(velocity: Int) {
                             super.onAbsorb(velocity)
                             setEdgeColor()
-                            accumulatedPull = 0f
-                            searchTriggered = false
+
+                            val wasOverscrolling = direction == DIRECTION_TOP && isOverscrollingTop
+                            val shouldOpenSearch =
+                                direction == DIRECTION_TOP && consumeTopOverscrollTrigger()
+
                             val sign = if (direction == DIRECTION_BOTTOM) -1 else 1
-
-                            /**
-                             * The list has reached the edge on fling
-                             */
-                            val translationVelocity = sign * velocity * flingTranslationMagnitude
-                            recyclerView.forEachVisibleHolder { holder: VerticalListViewHolder ->
-                                try {
-                                    holder.translationY.cancel()
-                                    holder.translationY.removeUpdateListener(this@CustomVerticalRecyclerView)
-                                } catch (e: UnsupportedOperationException) {
-                                    Log.e("CustomVerticalRecyclerView", "onRelease: ", e)
-                                }
-
-                                try {
-                                    holder.translationY.addUpdateListener(this@CustomVerticalRecyclerView)
-                                } catch (e: UnsupportedOperationException) {
-                                    Log.e("CustomVerticalRecyclerView", "onRelease: ${e.message}")
-                                }
-
-                                holder.translationY
-                                    .setStartVelocity(translationVelocity)
-                                    .start()
+                            val translationVelocity = if (wasOverscrolling) {
+                                0f
+                            } else {
+                                sign * velocity * flingTranslationMagnitude
                             }
+
+                            if (shouldOpenSearch) {
+                                onOverscrollTopSearch?.invoke()
+                            }
+
+                            animateHoldersToRest(translationVelocity)
                         }
 
                         /**
@@ -218,7 +215,7 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
                         private fun setEdgeColor() {
                             @Suppress("LiftReturnOrAssignment")
                             if (!isEdgeColorRequired) {
-                                color = app.simple.felicity.theme.managers.ThemeManager.theme.viewGroupTheme.backgroundColor
+                                color = ThemeManager.theme.viewGroupTheme.backgroundColor
                             } else {
                                 color = edgeColor
                             }
@@ -226,6 +223,61 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
                     }
                 }
             }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_CANCEL && isOverscrollingTop) {
+            resetTopOverscrollState()
+            animateHoldersToRest()
+        }
+
+        val handled = super.onTouchEvent(e)
+
+        // Fallback if a lift starts a fling without immediately invoking onRelease()/onAbsorb()
+        if (e.actionMasked == MotionEvent.ACTION_UP && isOverscrollingTop) {
+            if (consumeTopOverscrollTrigger()) {
+                onOverscrollTopSearch?.invoke()
+            }
+            animateHoldersToRest()
+        }
+
+        return handled
+    }
+
+    private fun consumeTopOverscrollTrigger(): Boolean {
+        val shouldTrigger = isOverscrollingTop && topOverscrollProgress >= 1f
+        resetTopOverscrollState()
+        return shouldTrigger
+    }
+
+    private fun resetTopOverscrollState() {
+        isOverscrollingTop = false
+        topOverscrollProgress = 0f
+        accumulatedTopPull = 0f
+        searchTriggered = false
+        invalidate()
+    }
+
+    private fun animateHoldersToRest(startVelocity: Float = 0f) {
+        forEachVisibleHolder { holder: VerticalListViewHolder ->
+            try {
+                holder.translationY.cancel()
+                holder.translationY.removeUpdateListener(this@CustomVerticalRecyclerView)
+            } catch (e: UnsupportedOperationException) {
+                Log.e("CustomVerticalRecyclerView", "animateHoldersToRest: ", e)
+            }
+
+            try {
+                holder.translationY.addUpdateListener(this@CustomVerticalRecyclerView)
+            } catch (e: UnsupportedOperationException) {
+                Log.e("CustomVerticalRecyclerView", "animateHoldersToRest: ${e.message}")
+            }
+
+            holder.translationY
+                .setStartVelocity(startVelocity)
+                .start()
         }
     }
 
@@ -324,5 +376,6 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
 
     override fun onAnimationUpdate(animation: DynamicAnimation<*>?, value: Float, velocity: Float) {
         invalidateItemDecorations()
+        invalidate()
     }
 }
