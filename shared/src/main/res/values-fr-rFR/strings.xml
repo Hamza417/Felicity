@@ -213,6 +213,7 @@
     <string name="minimum_audio_size">Taille audio minimale</string>
     <string name="minimum_audio_size_summary">Taille minimale du fichier audio requise pour être analysée et affichée dans l\'application.</string>
     <string name="filters">Filtres</string>
+    <string name="filter_search_results">Filtrer les résultats de recherche</string>
     <string name="skip_hidden_files">Ignorer les fichiers cachés</string>
     <string name="skip_hidden_files_summary">Exclure les fichiers audio préfixés par un point (ex. .song.mp3) de l\'analyse de la bibliothèque.</string>
     <string name="skip_hidden_folders">Ignorer les dossiers cachés</string>

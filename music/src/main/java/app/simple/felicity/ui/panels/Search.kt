@@ -19,6 +19,7 @@ import app.simple.felicity.callbacks.GeneralAdapterCallbacks
 import app.simple.felicity.databinding.FragmentSearchBinding
 import app.simple.felicity.databinding.HeaderSearchBinding
 import app.simple.felicity.decorations.highlight.HighlightTextView
+import app.simple.felicity.decorations.theme.ThemeImageButton
 import app.simple.felicity.decorations.views.AppHeader
 import app.simple.felicity.dialogs.app.GenericListStyleDialog
 import app.simple.felicity.dialogs.app.GenericListStyleDialog.Companion.showListStyleDialog
@@ -49,7 +50,8 @@ import kotlinx.coroutines.launch
  * Search panel that performs a full-library search across songs, albums, artists,
  * genres, composers, and years using a single [AdapterSearch] with multiple view types.
  * Results are separated by labeled section headers that are part of the same flat item
- * list. A filter button allows toggling which categories are searched.
+ * list. A filter button sits in the query row, stays visible with or without results, and
+ * turns accent tinted while any category is switched off.
  * Search queries are debounced by 300 ms in [SearchViewModel] to avoid excessive
  * database queries while the user is typing.
  *
@@ -111,12 +113,18 @@ class Search : PanelFragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 searchViewModel.searchResults.collect { results ->
                     updateSearchResults(results)
+                }
+            }
+        }
 
-                    if (results.isEmpty()) {
-                        headerBinding.scroll.gone(true)
-                    } else {
-                        headerBinding.scroll.visible(true)
-                    }
+        // Keeps the filter button in sync with the dialog: an accent-tinted icon means at least
+        // one category is switched off, whatever the query or the current result set is.
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                searchViewModel.categoryFilter.collect { filter ->
+                    headerBinding.filter.setTintMode(
+                            if (filter.isNarrowed) ThemeImageButton.ACCENT else ThemeImageButton.REGULAR
+                    )
                 }
             }
         }
@@ -213,20 +221,12 @@ class Search : PanelFragment() {
             childFragmentManager.showSearchFilter()
         }
 
-        headerBinding.menu.setOnClickListener {
-            openPreferencesPanel()
-        }
-
         headerBinding.listStyle.setOnClickListener {
             childFragmentManager.showListStyleDialog(GenericListStyleDialog.Companion.PANEL.SEARCH)
         }
 
         headerBinding.sortStyle.setOnClickListener {
             childFragmentManager.showSearchSort()
-        }
-
-        headerBinding.scroll.setOnClickListener {
-            binding.recyclerView.smoothScrollToPosition(0)
         }
 
         headerBinding.clearButton.setOnClickListener {

@@ -214,6 +214,7 @@
     <string name="minimum_audio_size">Мінімальний розмір аудіо</string>
     <string name="minimum_audio_size_summary">Мінімальний розмір аудіофайлу, необхідний для сканування та відображення в застосунку.</string>
     <string name="filters">Фільтри</string>
+    <string name="filter_search_results">Фільтрувати результати пошуку</string>
     <string name="skip_hidden_files">Пропускати приховані файли</string>
     <string name="skip_hidden_files_summary">Пропускає аудіофайли з крапкою на початку імені (напр., .трек.mp3) під час сканування медіатеки.</string>
     <string name="skip_hidden_folders">Пропускати приховані папки</string>
