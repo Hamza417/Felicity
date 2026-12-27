@@ -339,5 +339,8 @@ struct DspContext {
 
     /** Number of interleaved audio channels (1 or 2). */
     int channelCount;
+
+    /** Whether the visualizer taps the audio pre-DSP (true to bytes) or post-DSP (true to output). */
+    bool vizPreDsp;
 };
 

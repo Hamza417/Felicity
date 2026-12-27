@@ -99,6 +99,16 @@ class DspProcessor(
         if (nativeHandle == 0L) return
         nativeDspSetEqEnabled(nativeHandle, enabled)
     }
+    
+    /**
+     * Toggles whether the visualizer taps the audio pre-DSP (True to Bytes) or post-DSP (True to Output).
+     *
+     * @param preDsp True to tap pre-DSP, false to tap post-DSP.
+     */
+    fun setVizPreDsp(preDsp: Boolean) {
+        if (nativeHandle == 0L) return
+        nativeDspSetVizPreDsp(nativeHandle, preDsp)
+    }
 
     /**
      * Updates the bass and treble shelf gains independently of the 10-band EQ.
@@ -344,6 +354,14 @@ class DspProcessor(
      * @param enabled True to activate; false to bypass only the EQ bands.
      */
     private external fun nativeDspSetEqEnabled(handle: Long, enabled: Boolean)
+
+    /**
+     * Toggles whether the visualizer taps the audio pre-DSP (True to Bytes) or post-DSP (True to Output).
+     *
+     * @param handle Opaque pointer from [nativeDspCreate].
+     * @param preDsp True to tap pre-DSP, false to tap post-DSP.
+     */
+    private external fun nativeDspSetVizPreDsp(handle: Long, preDsp: Boolean)
 
     /**
      * Updates the bass and treble shelf gains, recomputing their biquad coefficients.

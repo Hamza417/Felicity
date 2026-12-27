@@ -249,6 +249,26 @@ object EqualizerManager {
      * Returns whether the equalizer is currently marked as enabled in [EqualizerPreferences].
      */
     fun isEnabled(): Boolean = EqualizerPreferences.isEqEnabled()
+    
+    private val _vizPreDspFlow = MutableStateFlow(EqualizerPreferences.isVizPreDsp())
+
+    val vizPreDspFlow: StateFlow<Boolean> = _vizPreDspFlow.asStateFlow()
+
+    /**
+     * Toggles whether the visualizer taps the audio pre-DSP (True to Bytes) or post-DSP (True to Output).
+     *
+     * @param preDsp True to feed raw PCM bytes to visualizer, false to feed post-DSP audio.
+     */
+    fun setVizPreDsp(preDsp: Boolean) {
+        EqualizerPreferences.setVizPreDsp(preDsp)
+        processor?.vizPreDsp = preDsp
+        _vizPreDspFlow.value = preDsp
+    }
+
+    /**
+     * Returns whether the visualizer uses True to Bytes (pre-DSP).
+     */
+    fun isVizPreDsp(): Boolean = EqualizerPreferences.isVizPreDsp()
 
     // -------------------------------------------------------------------------
     // Preamp

@@ -47,6 +47,11 @@ object EqualizerPreferences {
     const val EQ_ENABLED = "eq_enabled"
 
     /**
+     * Boolean flag controlling whether the visualizer taps the audio pre-DSP (True to Bytes).
+     */
+    const val VIZ_PRE_DSP = "viz_pre_dsp"
+
+    /**
      * Shared prefix for all per-band gain keys. The full key for band N is
      * [EQ_BAND_KEY_PREFIX] + N (e.g., "eq_band_3").
      * Gains are stored as floats in dB in the range [-15 .. +15].
@@ -231,6 +236,23 @@ object EqualizerPreferences {
      */
     fun isEqEnabled(): Boolean {
         return SharedPreferences.getSharedPreferences().getBoolean(EQ_ENABLED, true)
+    }
+
+    /**
+     * Persists whether the visualizer uses True to Bytes (pre-DSP) or True to Output (post-DSP).
+     *
+     * @param preDsp True to feed raw PCM bytes to visualizer, false to feed post-DSP audio.
+     */
+    fun setVizPreDsp(preDsp: Boolean) {
+        SharedPreferences.getSharedPreferences().edit { putBoolean(VIZ_PRE_DSP, preDsp) }
+    }
+
+    /**
+     * Returns whether the visualizer uses True to Bytes (pre-DSP) or True to Output (post-DSP).
+     * Defaults to false (True to Output/Post-DSP) to match the original app behavior.
+     */
+    fun isVizPreDsp(): Boolean {
+        return SharedPreferences.getSharedPreferences().getBoolean(VIZ_PRE_DSP, false)
     }
 
     /**

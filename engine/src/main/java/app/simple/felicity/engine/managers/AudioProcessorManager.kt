@@ -280,6 +280,7 @@ class AudioProcessorManager {
         }
         nativeDspProcessor.setPreamp(EqualizerPreferences.getPreampDb())
         nativeDspProcessor.eqEnabled = EqualizerPreferences.isEqEnabled()
+        nativeDspProcessor.vizPreDsp = EqualizerPreferences.isVizPreDsp()
     }
 
     /**
