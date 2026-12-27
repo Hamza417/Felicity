@@ -206,8 +206,9 @@ class OverScrollBehavior(context: Context, attributeSet: AttributeSet?) : Coordi
     }
 
     private fun updateTopOverscrollState(target: View) {
-        val threshold =
-            AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * target.context.resources.displayMetrics.density
+        val maxThresholdDp = AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * target.context.resources.displayMetrics.density
+        // Use 40% of the view's height as a baseline, but cap it so it doesn't get too large on tall screens
+        val threshold = (target.height * AppConstants.MAX_SCREEN_HEIGHT_TRIGGER_THRESHOLD).coerceAtMost(maxThresholdDp)
 
         if (overScrollY > 0f && onOverscrollTopSearch != null) {
             isTouchOverscrollingTop = true

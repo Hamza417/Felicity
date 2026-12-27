@@ -50,8 +50,12 @@ open class CustomVerticalRecyclerView(context: Context, attrs: AttributeSet?) : 
 
     private var accumulatedTopPull = 0f
     private var searchTriggered = false
-    private val topPullThreshold =
-        AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * context.resources.displayMetrics.density
+    private val topPullThreshold: Float
+        get() {
+            val maxThresholdDp = AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * context.resources.displayMetrics.density
+            // Use 40% of the view's height as a baseline, but cap it so it doesn't get too large on tall screens
+            return (height * AppConstants.MAX_SCREEN_HEIGHT_TRIGGER_THRESHOLD).coerceAtMost(maxThresholdDp)
+        }
 
     private var manuallyAnimated = false
     private var fastScroll = true

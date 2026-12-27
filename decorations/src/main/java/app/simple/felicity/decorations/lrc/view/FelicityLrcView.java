@@ -473,7 +473,9 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
     }
     
     private float getTopOverscrollThreshold() {
-        float threshold = AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * getResources().getDisplayMetrics().density / 2f;
+        float maxThresholdDp = AppConstants.MAX_OVERSCROLL_THRESHOLD_DP * getResources().getDisplayMetrics().density;
+        // Use 40% of the view's height as a baseline, but cap it so it doesn't get too large on tall screens
+        float threshold = Math.min(getHeight() * AppConstants.MAX_SCREEN_HEIGHT_TRIGGER_THRESHOLD, maxThresholdDp);
         if (maxOverscrollDistance > 0f) {
             return Math.min(threshold, maxOverscrollDistance * 0.85f);
         }
