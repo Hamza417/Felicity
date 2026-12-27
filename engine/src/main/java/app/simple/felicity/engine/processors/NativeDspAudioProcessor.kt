@@ -84,6 +84,13 @@ class NativeDspAudioProcessor(
             field = value
             dspProcessor?.setEqEnabled(value)
         }
+        
+    @Volatile
+    var vizPreDsp: Boolean = false
+        set(value) {
+            field = value
+            dspProcessor?.setVizPreDsp(value)
+        }
 
     /**
      * Per-band gain snapshot in dB, used to re-apply settings when the native context is
@@ -641,6 +648,7 @@ class NativeDspAudioProcessor(
             dsp.setEqBands(bandGains, bassDb, trebleDb)
         }
         dsp.setEqEnabled(eqEnabled)
+        dsp.setVizPreDsp(vizPreDsp)
         dsp.setStereoWidth(stereoWidth)
         dsp.setBalance(pan)
         dsp.setSaturation(saturationDrive)

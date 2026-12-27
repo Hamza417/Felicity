@@ -102,6 +102,7 @@ class EqualizerViewModel(application: Application) : WrappedViewModel(applicatio
 
             _initialState.value = EqualizerInitialState(
                     isEqEnabled = EqualizerPreferences.isEqEnabled(),
+                    isVizPreDsp = EqualizerPreferences.isVizPreDsp(),
                     bandGains = EqualizerPreferences.getAllBandGains(),
                     preampDb = EqualizerPreferences.getPreampDb(),
                     bassDb = EqualizerPreferences.getBassDb(),
@@ -323,6 +324,7 @@ class EqualizerViewModel(application: Application) : WrappedViewModel(applicatio
      */
     data class EqualizerInitialState(
             val isEqEnabled: Boolean,
+            val isVizPreDsp: Boolean,
             val bandGains: FloatArray,
             val preampDb: Float,
             val bassDb: Float,
@@ -344,6 +346,7 @@ class EqualizerViewModel(application: Application) : WrappedViewModel(applicatio
             if (this === other) return true
             if (other !is EqualizerInitialState) return false
             return isEqEnabled == other.isEqEnabled
+                    && isVizPreDsp == other.isVizPreDsp
                     && bandGains.contentEquals(other.bandGains)
                     && preampDb == other.preampDb
                     && bassDb == other.bassDb
@@ -364,6 +367,7 @@ class EqualizerViewModel(application: Application) : WrappedViewModel(applicatio
 
         override fun hashCode(): Int {
             var result = isEqEnabled.hashCode()
+            result = 31 * result + isVizPreDsp.hashCode()
             result = 31 * result + bandGains.contentHashCode()
             result = 31 * result + preampDb.hashCode()
             result = 31 * result + bassDb.hashCode()

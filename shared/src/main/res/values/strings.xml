@@ -576,6 +576,8 @@
     <string name="miniplayer_width_summary">Adjust horizontal width of the Mini Player in landscape mode.</string>
     <string name="fft_resolution">FFT Resolution</string>
     <string name="fft_resolution_summary">Higher resolution improves frequency accuracy but consumes more CPU and may affect rendering framerate.</string>
+    <string name="visualizer_pre_dsp">True to Bytes (Pre-DSP)</string>
+    <string name="visualizer_pre_dsp_summary">If enabled, the visualizer reacts to the raw decoded audio instead of the final EQ/DSP output.</string>
     <string name="sleep_timer">Sleep Timer</string>
     <string name="hours">Hours</string>
     <string name="minutes">Minutes</string>

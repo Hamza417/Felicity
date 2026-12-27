@@ -21,6 +21,7 @@ import app.simple.felicity.decorations.popups.SharedScrollViewPopup
 import app.simple.felicity.decorations.seekbars.FelicitySeekbar
 import app.simple.felicity.decorations.toggles.FelicitySwitch
 import app.simple.felicity.decorations.views.AppHeader
+import app.simple.felicity.engine.managers.EqualizerManager
 import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.enums.PreferenceType
 import app.simple.felicity.models.Preference
@@ -1108,6 +1109,19 @@ abstract class BasePreferenceFragment : MediaFragment() {
         )
 
         val visualizerHeader = Preference(type = PreferenceType.SUB_HEADER, title = R.string.visualizer)
+        
+        val visualizerPreDspToggle = Preference(
+                title = R.string.visualizer_pre_dsp,
+                summary = R.string.visualizer_pre_dsp_summary,
+                icon = R.drawable.ic_graphic_eq,
+                type = PreferenceType.SWITCH,
+                onPreferenceAction = { view, _ ->
+                    EqualizerManager.setVizPreDsp((view as FelicitySwitch).isChecked)
+                },
+                valueProvider = Supplier {
+                    EqualizerManager.isVizPreDsp()
+                }
+        )
 
         val fftResolutionPopup = Preference(
                 title = R.string.fft_resolution,
@@ -1280,6 +1294,7 @@ abstract class BasePreferenceFragment : MediaFragment() {
         preferences.add(crossfadeDurationSlider)
         preferences.add(crossfadeManualSkipToggle)
         preferences.add(visualizerHeader)
+        preferences.add(visualizerPreDspToggle)
         preferences.add(fftResolutionPopup)
         preferences.add(playbackHeader)
         preferences.add(stereoDownmixing)

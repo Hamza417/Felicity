@@ -875,6 +875,18 @@ static void feedVisualizer(DspContext *ctx, const float *__restrict buf, int num
                     sumSq += re * re + im * im;
                     ++cnt;
                 }
+
+                /**
+                 * Pure, unweighted RMS magnitude calculation.
+                 *
+                 * We intentionally DO NOT apply a pre-emphasis curve (e.g., artificially
+                 * boosting the treble bins by multiplying by `k`) because we want the
+                 * visualizer to act as a true, mathematically accurate spectrum analyzer.
+                 *
+                 * This means that in highly compressed tracks (e.g., 128kbps MP3s), the
+                 * very highest bands (16kHz-20kHz) will accurately remain flat/idle,
+                 * giving audiophiles visual confirmation of the lossy cutoff.
+                 */
                 ctx->bandMagnitudes[band] = (cnt > 0) ? sqrtf(sumSq / (float) cnt) : 0.f;
             }
 
@@ -999,6 +1011,8 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspCreate(
     ctx->reverbDampParam = 0.3f;
     ctx->reverbSizeParam = 0.5f;
     initReverb(ctx);
+
+    ctx->vizPreDsp = false;
 
     clearAllBiquadState(ctx);
 
@@ -1138,6 +1152,24 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspSetEqEnabled(
     auto *ctx = reinterpret_cast<DspContext *>(handle);
     if (!ctx) return;
     ctx->eqEnabled = (enabled == JNI_TRUE);
+}
+
+/**
+ * Toggles whether the visualizer taps the audio pre-DSP (True to Bytes) or post-DSP (True to Output).
+ *
+ * @param env     JNI environment pointer.
+ * @param thiz    Calling Java/Kotlin object (unused).
+ * @param handle  Opaque pointer returned by [nativeDspCreate].
+ * @param preDsp  True to tap pre-DSP, false to tap post-DSP.
+ */
+JNIEXPORT void JNICALL
+Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspSetVizPreDsp(
+        JNIEnv * /*env*/, jobject /*thiz*/,
+        jlong handle, jboolean preDsp) {
+
+    auto *ctx = reinterpret_cast<DspContext *>(handle);
+    if (!ctx) return;
+    ctx->vizPreDsp = (preDsp == JNI_TRUE);
 }
 
 /**
@@ -1363,6 +1395,7 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspProcessAudio(
     const float satDrive = ctx->satDrive;
     const float satComp = ctx->satCompensation;
     const bool reverbActive = ctx->reverbEnabled;
+    const bool tapPreDspForViz = ctx->vizPreDsp;
 
     /**
      * Coefficient smoothing — runs once per buffer callback before any audio is processed.
@@ -1402,6 +1435,15 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspProcessAudio(
         a.b2 += kCoeffSmoothAlpha * (t.b2 - a.b2);
         a.a1 += kCoeffSmoothAlpha * (t.a1 - a.a1);
         a.a2 += kCoeffSmoothAlpha * (t.a2 - a.a2);
+    }
+
+    /**
+     * Stage 0: Visualizer handoff (Pre-DSP)
+     * If the user prefers "True to Bytes" visualization, we feed the raw,
+     * unmodified PCM samples to the FFT pre-delay buffer before any DSP is applied.
+     */
+    if (tapPreDspForViz && ctx->fftCtx && ctx->vizMono) {
+        feedVisualizer(ctx, buf, numFrames);
     }
 
     /**
@@ -1497,12 +1539,12 @@ Java_app_simple_felicity_engine_processors_DspProcessor_nativeDspProcessAudio(
     }
 
     /**
-     * Stage 7: Visualizer handoff.
-     * Accumulate mono downmix and trigger the FFT when the buffer is full.
-     * This is the only stage that is not conditional — the visualizer always receives
-     * the fully processed audio so the spectrum display reflects all active effects.
+     * Stage 7: Visualizer handoff (Post-DSP)
+     * If the user prefers "True to Output" visualization, we accumulate the mono
+     * downmix and trigger the FFT using the fully processed audio buffer.
+     * This is skipped if the visualizer already tapped the stream pre-DSP.
      */
-    if (ctx->fftCtx && ctx->vizMono) {
+    if (!tapPreDspForViz && ctx->fftCtx && ctx->vizMono) {
         feedVisualizer(ctx, buf, numFrames);
     }
 

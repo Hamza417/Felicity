@@ -688,6 +688,15 @@ class VisualizerProcessor : BaseAudioProcessor() {
     private fun computeBandEdges(sampleRate: Int) {
         val nyquist = sampleRate / 2.0
         val minFreq = 20.0
+        
+        /**
+         * We intentionally cover the full human hearing range up to 20,000 Hz.
+         * In heavily compressed lossy files (e.g. 128kbps MP3s), there is a steep
+         * low-pass cutoff around 16kHz. Because of this, the highest visualizer
+         * band (which logarithmically spans ~17kHz to 20kHz) will accurately 
+         * report zero energy and remain idle. This behavior is expected and desired 
+         * as it gives the user an accurate spectrum analysis of the audio data.
+         */
         val maxFreq = minOf(20_000.0, nyquist)
         val halfSize = fftSize / 2
 
