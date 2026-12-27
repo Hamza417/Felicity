@@ -162,6 +162,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
     private var sessionUnflushedDurationMs: Long = 0L
     private var sessionPlayRecorded = false
     private var sessionCompleteRecorded = false
+
+    /** Whether the current session's track has produced audio at least once. */
+    private var sessionHeard = false
+
+    /** Tracks that failed to play in a row, without any track becoming ready in between. */
+    private var consecutivePlaybackFailures = 0
     private var sessionPendingReplay = false
     private var historyRowIdDeferred: kotlinx.coroutines.Deferred<Long>? = null
     private var isRebuildingPlayer = false
@@ -179,6 +185,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         sessionCompleteRecorded = false
         sessionPendingReplay = isReplay
         historyRowIdDeferred = null
+        // Gapless transitions never re-fire onIsPlayingChanged, so pick up the current state here.
+        sessionHeard = ::playerManager.isInitialized && playerManager.activePlayer?.isPlaying == true
     }
 
     private fun finalizeSession(completed: Boolean) {
@@ -210,9 +218,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         sessionUnflushedDurationMs = 0L
 
         val hash = sessionAudioHash
-        val isComplete = completed || sessionCompleteRecorded
+        // A track that failed to load can still be transitioned away from as "completed".
+        val isComplete = (completed && sessionHeard) || sessionCompleteRecorded
 
-        if (completed && !sessionCompleteRecorded) {
+        if (completed && sessionHeard && !sessionCompleteRecorded) {
             sessionCompleteRecorded = true
             if (blocking) {
                 runBlocking(Dispatchers.IO) {
@@ -909,6 +918,16 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * Shared helper used by the fallback logic.
      */
     private fun skipOrRestartTrack() {
+        // Stay on the failed track while paused so the queue position and seek are preserved.
+        if (!player.playWhenReady) return
+
+        // Every track in the queue has failed (e.g. storage unmounted), so stop cycling.
+        if (++consecutivePlaybackFailures >= player.mediaItemCount) {
+            consecutivePlaybackFailures = 0
+            player.pause()
+            return
+        }
+
         if (player.hasNextMediaItem()) {
             player.seekToNextMediaItem()
             Log.i(TAG, "Skipped to next track after decoder failure.")
@@ -1136,10 +1155,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             }
 
             if (isPlaying) {
+                sessionHeard = true
                 MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_PLAYING)
                 val currentId = player.currentMediaItem?.mediaId
                 if (currentId != null && sessionMediaId == null) {
                     val hash = getAudioHashFromCache(currentId)
+                    // The new session reads isPlaying itself, so it is marked as heard.
                     if (hash != 0L) startSessionTracking(currentId, hash, false)
                 } else if (currentId != null) {
                     sessionSegmentStartElapsedMs = android.os.SystemClock.elapsedRealtime()
@@ -1197,6 +1218,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             when (playbackState) {
                 Player.STATE_BUFFERING -> MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_BUFFERING)
                 Player.STATE_READY -> {
+                    consecutivePlaybackFailures = 0
                     // Emit the dedicated ready event first so observers (e.g. waveform loading)
                     // can react the moment the decoder is ready, regardless of whether the player
                     // will immediately start playing or remain paused.
@@ -1459,7 +1481,9 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 // player is often already buffering the next track, which makes isPlaying return
                 // false even though the user is absolutely in "play" mode. Using playWhenReady
                 // instead captures what the user actually wants, not a fleeting buffer state.
-                wasPlayingBeforeTransition = MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
+                // Moving off a failed track is not a user skip.
+                wasPlayingBeforeTransition = player.playerError == null
+                        && MediaPlaybackManager.resolvePlayWhenReady(player.playWhenReady)
                 // Reset the cached duration so it does not bleed into the next track's skip
                 // check in the unlikely event that STATE_READY is delayed for the new item.
                 currentItemDurationMs = 0L

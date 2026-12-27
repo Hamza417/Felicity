@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -63,6 +64,19 @@ class FelicityPlayerServiceTest {
         shadowOf(Looper.getMainLooper()).idleFor(1_001L, TimeUnit.MILLISECONDS)
 
         assertNoPlayerFailure()
+    }
+
+    @Test
+    fun `track that never played is not counted when it completes`() {
+        field("sessionAudioHash").set(service, 1L)
+
+        FelicityPlayerService::class.java
+            .getDeclaredMethod("finalizeSession", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }
+            .invoke(service, true)
+
+        assertFalse(field("sessionPlayRecorded").getBoolean(service))
+        assertFalse(field("sessionCompleteRecorded").getBoolean(service))
     }
 
     private fun assertNoPlayerFailure() {
