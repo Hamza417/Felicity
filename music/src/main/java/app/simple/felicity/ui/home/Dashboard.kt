@@ -38,6 +38,7 @@ import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.models.Album
 import app.simple.felicity.repository.models.Artist
 import app.simple.felicity.repository.models.Audio
+import app.simple.felicity.repository.services.AudioDatabaseService
 import app.simple.felicity.server.ServerModeService
 import app.simple.felicity.shared.utils.ViewUtils.gone
 import app.simple.felicity.shared.utils.ViewUtils.visible
@@ -152,6 +153,14 @@ class Dashboard : BaseHomeFragment() {
     private fun setupHeader() {
         binding.search.setOnClickListener {
             openSearch()
+        }
+
+        binding.libraryRefreshChip.setOnClickListener {
+            withSureDialog {
+                if (it) {
+                    AudioDatabaseService.refreshScan(requireContext())
+                }
+            }
         }
 
         setupServerToggle(binding.serverToggle)
