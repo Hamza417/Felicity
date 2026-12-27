@@ -19,7 +19,6 @@ import app.simple.felicity.extensions.fragments.MediaFragment
 import app.simple.felicity.repository.constants.BundleConstants
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.MetadataSearchResult
-import app.simple.felicity.ui.subpanels.MetadataSearch.Companion.KEY_RESULT
 import app.simple.felicity.utils.ParcelUtils.parcelable
 import app.simple.felicity.viewmodels.panels.MetadataSearchViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -133,6 +132,10 @@ class MetadataSearch : MediaFragment() {
 
     private fun setupSearchButton() {
         headerBinding.search.setOnClickListener {
+            viewModel.searchWithCurrentKeyword()
+        }
+
+        binding.recyclerView.onOverscrollTopSearch = {
             viewModel.searchWithCurrentKeyword()
         }
     }

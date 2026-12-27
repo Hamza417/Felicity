@@ -50,6 +50,10 @@ class Preferences : MediaFragment() {
             openFragment(PreferenceSearch.newInstance(), PreferenceSearch.TAG)
         }
 
+        binding.recyclerView.onOverscrollTopSearch = {
+            openFragment(PreferenceSearch.newInstance(), PreferenceSearch.TAG)
+        }
+
         preferencesViewModel.getPreferences().observe(viewLifecycleOwner) { preferences ->
             adapter = AdapterPreference(preferences)
             binding.recyclerView.adapter = adapter

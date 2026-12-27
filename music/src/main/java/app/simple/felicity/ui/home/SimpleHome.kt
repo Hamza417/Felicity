@@ -69,6 +69,7 @@ class SimpleHome : BaseHomeFragment() {
         binding.appHeader.setContentView(headerBinding.root)
         binding.appHeader.attachTo(binding.recyclerView, AppHeader.ScrollMode.HIDE_ON_SCROLL)
         binding.recyclerView.requireAttachedMiniPlayer()
+        binding.recyclerView.setupPullToSearch()
         headerBinding.label.setAppLabel()
 
         gridLayoutManager = GridLayoutManager(requireContext(), 1)

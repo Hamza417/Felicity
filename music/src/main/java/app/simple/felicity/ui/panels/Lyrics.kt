@@ -171,6 +171,10 @@ class Lyrics : MediaFragment(), AddLyrics.Companion.OnLyricsCreatedListener {
             openFragment(LyricsSearch.newInstance(), LyricsSearch.TAG)
         }
 
+        binding.lrc.setOnOverscrollTopSearchListener {
+            openFragment(LyricsSearch.newInstance(), LyricsSearch.TAG)
+        }
+
         // Collect from the shared manager — every screen collecting this StateFlow
         // always gets the same data, so the lyrics panel never shows a stale song.
         viewLifecycleOwner.lifecycleScope.launch {

@@ -54,6 +54,7 @@ class RecentlyPlayed : BasePanelFragment() {
 
         binding.recyclerView.requireAttachedMiniPlayer()
         binding.recyclerView.attachSlideFastScroller()
+        binding.recyclerView.setupPullToSearch()
         binding.appHeader.setContentView(headerBinding.root)
         binding.appHeader.attachTo(binding.recyclerView, AppHeader.ScrollMode.HIDE_ON_SCROLL)
 
