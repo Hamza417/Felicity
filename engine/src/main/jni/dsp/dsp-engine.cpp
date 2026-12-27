@@ -875,6 +875,18 @@ static void feedVisualizer(DspContext *ctx, const float *__restrict buf, int num
                     sumSq += re * re + im * im;
                     ++cnt;
                 }
+
+                /**
+                 * Pure, unweighted RMS magnitude calculation.
+                 *
+                 * We intentionally DO NOT apply a pre-emphasis curve (e.g., artificially
+                 * boosting the treble bins by multiplying by `k`) because we want the
+                 * visualizer to act as a true, mathematically accurate spectrum analyzer.
+                 *
+                 * This means that in highly compressed tracks (e.g., 128kbps MP3s), the
+                 * very highest bands (16kHz-20kHz) will accurately remain flat/idle,
+                 * giving audiophiles visual confirmation of the lossy cutoff.
+                 */
                 ctx->bandMagnitudes[band] = (cnt > 0) ? sqrtf(sumSq / (float) cnt) : 0.f;
             }
 
