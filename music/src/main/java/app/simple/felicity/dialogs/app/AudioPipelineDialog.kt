@@ -45,8 +45,20 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
 
     private lateinit var binding: DialogAudioStateSnapshotBinding
 
+    /**
+     * Which score's explanation is currently expanded below the header, if any.
+     * `null` means the details panel is collapsed.
+     */
+    private var expandedScore: ScoreDetail? = null
+
+    private enum class ScoreDetail {
+        FIDELITY,
+        DSP
+    }
+
     companion object {
         private const val TAG = "AudioPipelineDialog"
+        private const val KEY_EXPANDED_SCORE = "expanded_score"
 
         fun newInstance(): AudioPipelineDialog {
             val args = Bundle()
@@ -68,6 +80,18 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        // Restore the expanded score explanation across configuration changes.
+        expandedScore = savedInstanceState?.getString(KEY_EXPANDED_SCORE)
+                ?.let { name -> ScoreDetail.entries.firstOrNull { it.name == name } }
+
+        binding.fidelityScoreContainer.setOnClickListener {
+            toggleScoreDetail(ScoreDetail.FIDELITY)
+        }
+        binding.dspScoreContainer.setOnClickListener {
+            toggleScoreDetail(ScoreDetail.DSP)
+        }
+        renderScoreDetail()
+
         // Immediately show whatever the service last pushed so the dialog never
         // opens blank when a snapshot is already available.
         AudioPipelineManager.snapshotFlow.value?.let {
@@ -85,6 +109,39 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                     Log.d(TAG, "Received new snapshot: $snapshot")
                     bindSnapshot(snapshot)
                 }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        expandedScore?.let { outState.putString(KEY_EXPANDED_SCORE, it.name) }
+    }
+
+    /**
+     * Opens the explanation for [detail], or collapses it when the same score is tapped again.
+     * Tapping the other score while one is open switches straight to that one.
+     */
+    private fun toggleScoreDetail(detail: ScoreDetail) {
+        expandedScore = if (expandedScore == detail) null else detail
+        renderScoreDetail()
+    }
+
+    /**
+     * Syncs the details panel below the score header with [expandedScore]:
+     * shows the matching localized explanation, or hides the panel when collapsed.
+     */
+    private fun renderScoreDetail() {
+        val detail = expandedScore
+        if (detail == null) {
+            binding.scoreDetails.text = ""
+            binding.scoreDetails.visibility = View.GONE
+        } else {
+            binding.scoreDetails.setText(
+                    when (detail) {
+                        ScoreDetail.FIDELITY -> R.string.fidelity_score_details
+                        ScoreDetail.DSP -> R.string.dsp_score_details
+                    })
+            binding.scoreDetails.visibility = View.VISIBLE
         }
     }
 
@@ -268,6 +325,11 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
         b.valueDeviceSampleRate.text = createSpannedString(
                 getString(R.string.sample_rate),
                 if (snapshot.deviceSampleRate > 0) getString(R.string.format_hz, snapshot.deviceSampleRate) else "—")
+
+        // Pipeline scores — big values in the dialog header. Placeholder until the
+        // scoring function described in issue #231 is wired into the snapshot.
+        b.fidelityScore.text = "—"
+        b.dspScore.text = "—"
     }
 
     /**

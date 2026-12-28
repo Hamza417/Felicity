@@ -486,4 +486,8 @@
     <string name="mixes_blacklist_excluded_by_parent">Ya excluida por una carpeta superior</string>
     <string name="mixes_blacklist_no_folders">Aún no hay carpetas de música. Añade una desde Gestionar carpetas de música.</string>
     <string name="mixes_blacklist_cleared">Lista de exclusión de Mixes borrada</string>
+    <string name="fidelity_score">Fidelidad</string>
+    <string name="dsp_score">Procesamiento de señal</string>
+    <string name="fidelity_score_details">Puntuación de fidelidad: refleja la fidelidad de audio de la cadena de reproducción, incluidos el audio de origen, el procesamiento, el dispositivo y el hardware de salida.</string>
+    <string name="dsp_score_details">Puntuación de procesamiento de señal: refleja la cantidad de procesamiento de audio aplicado para dar forma, mejorar y personalizar el audio.</string>
 </resources>

@@ -488,4 +488,8 @@
     <string name="mixes_blacklist_excluded_by_parent">Bereits durch einen übergeordneten Ordner ausgeschlossen</string>
     <string name="mixes_blacklist_no_folders">Noch keine Musikordner. Füge einen über „Musikordner verwalten" hinzu.</string>
     <string name="mixes_blacklist_cleared">Mixes-Sperrliste gelöscht</string>
+    <string name="fidelity_score">Fidelity</string>
+    <string name="dsp_score">DSP</string>
+    <string name="fidelity_score_details">Fidelity-Punktzahl: Gibt die Audio-Fidelität der Wiedergabekette an, einschließlich Quellaudio, Verarbeitung, Gerät und Ausgangshardware.</string>
+    <string name="dsp_score_details">Signalverarbeitungs-Punktzahl: Gibt an, wie viel Audioverarbeitung eingesetzt wird, um den Klang zu formen, zu verbessern und zu personalisieren.</string>
 </resources>

@@ -488,4 +488,8 @@
     <string name="mixes_blacklist_excluded_by_parent">Già esclusa da una cartella padre</string>
     <string name="mixes_blacklist_no_folders">Nessuna cartella musicale. Aggiungine una da Gestisci cartelle musicali.</string>
     <string name="mixes_blacklist_cleared">Lista nera dei Mixes cancellata</string>
+    <string name="fidelity_score">Fedeltà</string>
+    <string name="dsp_score">Elaborazione del segnale</string>
+    <string name="fidelity_score_details">Punteggio di fedeltà: indica la fedeltà audio della catena di riproduzione, inclusi audio sorgente, elaborazione, dispositivo e hardware di uscita.</string>
+    <string name="dsp_score_details">Punteggio di elaborazione del segnale: indica la quantità di elaborazione audio applicata per modellare, migliorare e personalizzare l\'audio.</string>
 </resources>

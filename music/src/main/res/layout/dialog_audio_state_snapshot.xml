@@ -18,6 +18,96 @@
             app:appFontStyle="bold"
             app:textColorStyle="heading" />
 
+        <LinearLayout
+            android:id="@+id/score_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/padding_10"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/fidelity_score_container"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/fidelity_score_details"
+                android:focusable="true"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <app.simple.felicity.decorations.typeface.TypeFaceTextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/fidelity_score"
+                    android:textSize="@dimen/text_size_14"
+                    android:drawablePadding="@dimen/padding_5"
+                    app:appFontStyle="medium"
+                    app:drawableEndCompat="@drawable/ic_info_outline_12dp"
+                    app:drawableTintStyle="secondary"
+                    app:textColorStyle="secondary" />
+
+                <app.simple.felicity.decorations.typeface.TypeFaceTextView
+                    android:id="@+id/fidelity_score"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/padding_1"
+                    android:textSize="@dimen/text_size_36"
+                    app:appFontStyle="bold"
+                    app:textColorStyle="primary" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/dsp_score_container"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/dsp_score_details"
+                android:focusable="true"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <app.simple.felicity.decorations.typeface.TypeFaceTextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/dsp_score"
+                    android:textSize="@dimen/text_size_14"
+                    android:drawablePadding="@dimen/padding_5"
+                    app:appFontStyle="medium"
+                    app:drawableEndCompat="@drawable/ic_info_outline_12dp"
+                    app:drawableTintStyle="secondary"
+                    app:textColorStyle="secondary" />
+
+                <app.simple.felicity.decorations.typeface.TypeFaceTextView
+                    android:id="@+id/dsp_score"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/padding_1"
+                    android:textSize="@dimen/text_size_36"
+                    app:appFontStyle="bold"
+                    app:textColorStyle="primary" />
+
+            </LinearLayout>
+
+        </LinearLayout>
+
+        <app.simple.felicity.decorations.typeface.TypeFaceTextView
+            android:id="@+id/score_details"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/padding_5"
+            android:layout_marginTop="@dimen/padding_10"
+            android:lineSpacingMultiplier="1.15"
+            android:textSize="@dimen/text_size_12"
+            android:visibility="gone"
+            app:appFontStyle="regular"
+            app:textColorStyle="secondary" />
+
         <androidx.core.widget.NestedScrollView
             android:id="@+id/scroll_view"
             android:layout_width="match_parent"
@@ -438,45 +528,6 @@
                             android:textSize="@dimen/text_size_12"
                             app:appFontStyle="bold"
                             app:textColorStyle="secondary" />
-
-                        <LinearLayout
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/padding_5"
-                            android:orientation="horizontal">
-
-                            <app.simple.felicity.decorations.highlight.HighlightTextView
-                                android:id="@+id/fidelity_score"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:paddingVertical="@dimen/padding_1"
-                                android:paddingHorizontal="@dimen/padding_8"
-                                android:textSize="@dimen/text_size_12"
-                                android:text="@string/fidelity_score"
-                                android:drawablePadding="@dimen/padding_5"
-                                app:appFontStyle="medium"
-                                app:drawableEndCompat="@drawable/ic_info_outline_12dp"
-                                app:drawableTintStyle="accent"
-                                app:highlightMode="auto"
-                                app:textColorStyle="primary" />
-
-                            <app.simple.felicity.decorations.highlight.HighlightTextView
-                                android:id="@+id/dsp_score"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:paddingVertical="@dimen/padding_1"
-                                android:paddingHorizontal="@dimen/padding_8"
-                                android:textSize="@dimen/text_size_12"
-                                android:text="@string/dsp_score"
-                                android:layout_marginStart="@dimen/padding_5"
-                                android:drawablePadding="@dimen/padding_5"
-                                app:appFontStyle="medium"
-                                app:drawableEndCompat="@drawable/ic_info_outline_12dp"
-                                app:drawableTintStyle="accent"
-                                app:highlightMode="auto"
-                                app:textColorStyle="primary" />
-
-                        </LinearLayout>
 
                     </LinearLayout>
 

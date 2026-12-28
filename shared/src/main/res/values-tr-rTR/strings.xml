@@ -488,4 +488,8 @@
     <string name="mixes_blacklist_excluded_by_parent">Üst klasör tarafından zaten hariç tutuldu</string>
     <string name="mixes_blacklist_no_folders">Henüz müzik klasörü yok. Müzik Klasörlerini Yönet\'ten bir tane ekleyin.</string>
     <string name="mixes_blacklist_cleared">Mixes kara listesi temizlendi</string>
+    <string name="fidelity_score">Sadakat</string>
+    <string name="dsp_score">Sinyal işleme</string>
+    <string name="fidelity_score_details">Sadakat puanı: kaynak ses, işleme, cihaz ve çıkış donanımı dahil olmak üzere oynatma zincirinin ses sadakatini yansıtır.</string>
+    <string name="dsp_score_details">Sinyal işleme puanı: sesi şekillendirmek, geliştirmek ve kişiselleştirmek için uygulanan ses işleme miktarını yansıtır.</string>
 </resources>
