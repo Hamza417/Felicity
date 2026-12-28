@@ -62,6 +62,7 @@ import app.simple.felicity.engine.notifications.PlaybackErrorNotifier
 import app.simple.felicity.engine.observers.VolumeObserver
 import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.engine.usb.UsbDacManager
+import app.simple.felicity.engine.utils.MediaItemUtils.getProperMediaTitle
 import app.simple.felicity.manager.SharedPreferences.initRegisterSharedPreferenceChangeListener
 import app.simple.felicity.manager.SharedPreferences.unregisterSharedPreferenceChangeListener
 import app.simple.felicity.preferences.AppearancePreferences
@@ -1277,7 +1278,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                         decoderFallback.finishRetry()
                         // Notify user that the track could not be played by any available decoder.
                         playbackErrorNotifier.notifyPlaybackError(
-                                failedItem?.mediaId,
+                                failedItem.getProperMediaTitle(),
                                 error
                         )
                         skipOrRestartTrack()
@@ -1295,7 +1296,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                         decoderFallback.finishRetry()
                         // Notify user why the track was skipped.
                         playbackErrorNotifier.notifyPlaybackError(
-                                failedItem?.mediaId,
+                                failedItem.getProperMediaTitle(),
                                 error
                         )
                         skipOrRestartTrack()
@@ -1304,7 +1305,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> {
                     Log.e(TAG, "File not found: ${error.message} (code: ${error.errorCode})")
                     playbackErrorNotifier.notifyPlaybackError(
-                            player.currentMediaItem?.mediaId,
+                            player.currentMediaItem.getProperMediaTitle(),
                             error
                     )
                     skipOrRestartTrack()
@@ -1313,7 +1314,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                     Log.e(TAG, "Playback error: ${error.message} (code: ${error.errorCode})")
                     Log.e(TAG, "Player error: ${error.errorCodeName}", error)
                     playbackErrorNotifier.notifyPlaybackError(
-                            player.currentMediaItem?.mediaId,
+                            player.currentMediaItem.getProperMediaTitle(),
                             error
                     )
                     MediaPlaybackManager.notifyPlaybackState(MediaConstants.PLAYBACK_ERROR)
