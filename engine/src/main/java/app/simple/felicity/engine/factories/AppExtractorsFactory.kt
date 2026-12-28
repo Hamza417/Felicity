@@ -10,7 +10,10 @@ import app.simple.felicity.engine.extractors.AiffExtractor
 @UnstableApi
 class AppExtractorsFactory : ExtractorsFactory {
 
-    private val defaultFactory = DefaultExtractorsFactory()
+    private val defaultFactory = DefaultExtractorsFactory().apply {
+        setConstantBitrateSeekingEnabled(true)
+        setConstantBitrateSeekingAlwaysEnabled(true)
+    }
 
     override fun createExtractors(): Array<Extractor> {
         return defaultFactory.createExtractors() + AiffExtractor()
