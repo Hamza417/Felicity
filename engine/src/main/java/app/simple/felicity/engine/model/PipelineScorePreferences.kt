@@ -25,6 +25,7 @@ import app.simple.felicity.preferences.EqualizerPreferences
  * @property playbackSpeed          Tempo multiplier in [0.5..2]; 1 = normal.
  * @property pitchSemitones         Pitch offset in semitones; 0 = concert pitch.
  * @property autoReplayGainEnabled  ReplayGain tag application active.
+ * @property replayGainMode         ReplayGain source: `"track"` (default) or `"album"`.
  * @property gaplessEnabled         Gapless playback enabled.
  * @property crossfadeEnabled       Automatic crossfade enabled.
  * @property crossfadeManualSkip    Crossfade also applied on manual skip.
@@ -48,6 +49,7 @@ data class PipelineScorePreferences(
         val playbackSpeed: Float,
         val pitchSemitones: Float,
         val autoReplayGainEnabled: Boolean,
+        val replayGainMode: String,
         val gaplessEnabled: Boolean,
         val crossfadeEnabled: Boolean,
         val crossfadeManualSkip: Boolean,
@@ -76,6 +78,7 @@ data class PipelineScorePreferences(
                 playbackSpeed = EqualizerPreferences.getPlaybackSpeed(),
                 pitchSemitones = EqualizerPreferences.getPitch(),
                 autoReplayGainEnabled = EqualizerPreferences.isAutoReplayGainEnabled(),
+                replayGainMode = EqualizerPreferences.getReplayGainMode(),
                 gaplessEnabled = AudioPreferences.isGaplessPlaybackEnabled(),
                 crossfadeEnabled = AudioPreferences.isCrossfadeEnabled(),
                 crossfadeManualSkip = AudioPreferences.isCrossfadeManualSkipEnabled(),
@@ -101,6 +104,7 @@ data class PipelineScorePreferences(
                 playbackSpeed = 1f,
                 pitchSemitones = 0f,
                 autoReplayGainEnabled = false,
+                replayGainMode = "track",
                 gaplessEnabled = false,
                 crossfadeEnabled = false,
                 crossfadeManualSkip = false,

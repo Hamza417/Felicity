@@ -69,6 +69,29 @@ data class AudioPipelineSnapshot(
         /** True when the source is ALAC (including ALAC carried inside m4a/mp4). */
         val isAlac: Boolean = false,
 
+        /**
+         * Bit depth reported by the compressed container / extractor (e.g. 24 for a 24-bit
+         * FLAC), independent of the decoded PCM depth in [deviceBitDepthIn]. 0 when the
+         * container does not carry a meaningful depth (lossy codecs) or the extractor did
+         * not report one.
+         */
+        val containerBitDepth: Int = 0,
+
+        /** Sample rate the active HAL-level route actually runs at, or 0 when unknown. */
+        val halSampleRate: Int = 0,
+
+        /** Bit depth the active HAL-level route actually runs at, or 0 when unknown. */
+        val halBitDepth: Int = 0,
+
+        /** Human-readable description of the active HAL route format, e.g. `"PCM_FLOAT (32-bit)"`. */
+        val halFormat: String = "",
+
+        /**
+         * True when the platform itself declares advanced audio support (pro audio or
+         * low-latency feature), as opposed to the app merely opening a native route.
+         */
+        val platformAdvancedOutput: Boolean = false,
+
         /** Path fidelity score computed by [app.simple.felicity.engine.scoring.PipelineScorer]. */
         val fidelityScore: PipelineScore = PipelineScore.EMPTY,
 
@@ -106,6 +129,11 @@ data class AudioPipelineSnapshot(
                 " outputDeviceType='$outputDeviceType'," +
                 " isLossless=$isLossless," +
                 " isAlac=$isAlac," +
+                " containerBitDepth=$containerBitDepth," +
+                " halSampleRate=$halSampleRate," +
+                " halBitDepth=$halBitDepth," +
+                " halFormat='$halFormat'," +
+                " platformAdvancedOutput=$platformAdvancedOutput," +
                 " fidelityScore=${fidelityScore.total}," +
                 " dspScore=${dspScore.total})"
     }

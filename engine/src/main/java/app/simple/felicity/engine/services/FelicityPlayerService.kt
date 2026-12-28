@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -2112,6 +2113,50 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             classifyOutputDevice(outputDevice)
         }
 
+        // Container bit depth: what the container/extractor reports for the source itself,
+        // kept separate from the decoded PCM depth in deviceBitDepthIn. Lossy codecs carry
+        // no meaningful per-sample depth, and containers whose extractor does not report one
+        // stay 0 so the scorer can distinguish "16-bit source" from "unknown".
+        val containerBitDepth = if (isLossless && inputFormat != null) {
+            when (inputFormat.pcmEncoding) {
+                C.ENCODING_PCM_8BIT -> 8
+                C.ENCODING_PCM_16BIT -> 16
+                C.ENCODING_PCM_24BIT -> 24
+                C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32
+                else -> 0
+            }
+        } else 0
+
+        // Format the active output route actually runs at. Native routes (USB / AAudio /
+        // Oboe) publish their negotiated rate and depth from FelicityAudioSink; on the
+        // platform AudioTrack path we fall back to the device-reported rate/depth and label
+        // it as such so the snapshot never claims a HAL format it did not observe.
+        val nativeHalFormat = FelicityAudioSink.activeHalFormat
+        val halSampleRate = FelicityAudioSink.activeHalSampleRate.takeIf { it > 0 } ?: deviceSampleRate
+        val routeHalBitDepth = FelicityAudioSink.activeHalBitDepth
+        // USB negotiated depth is the endpoint's own truth. AAudio/Oboe report the stream
+        // format they opened (often float32), but if the device does not physically declare
+        // 32-bit output the HAL is converting internally, so clamp those routes to the
+        // device's reported depth. ENCODING_PCM_FLOAT is intentionally not counted as 32-bit
+        // in getDeviceBitDepth() for the same reason.
+        val halBitDepth = when {
+            routeHalBitDepth <= 0 -> deviceBitDepthOut
+            audioOutputMode == "AAudio" || audioOutputMode == "Oboe" ->
+                minOf(routeHalBitDepth, deviceBitDepthOut)
+            else -> routeHalBitDepth
+        }
+        val halFormat = if (nativeHalFormat.isNotBlank()) {
+            nativeHalFormat
+        } else {
+            "AudioTrack (${halSampleRate} Hz / ${halBitDepth}-bit)"
+        }
+
+        // "Platform declares advanced output": a device-level capability, distinct from
+        // whichever output route the app happens to have opened right now.
+        val platformAdvancedOutput = packageManager.hasSystemFeature(
+                PackageManager.FEATURE_AUDIO_LOW_LATENCY
+        ) || packageManager.hasSystemFeature("android.hardware.audio.pro")
+
         val mediaId = currentPlayer.currentMediaItem?.mediaId
         val audioId = mediaId?.toLongOrNull()
         val audio = audioId?.let { id -> cachedSongList.find { it.id == id } }
@@ -2149,7 +2194,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 deviceSampleRate = deviceSampleRate,
                 outputDeviceType = outputDeviceType,
                 isLossless = isLossless,
-                isAlac = isAlac
+                isAlac = isAlac,
+                containerBitDepth = containerBitDepth,
+                halSampleRate = halSampleRate,
+                halBitDepth = halBitDepth,
+                halFormat = halFormat,
+                platformAdvancedOutput = platformAdvancedOutput
         )
 
         // Score the pipeline and attach the result to the snapshot so every observer
@@ -2163,6 +2213,12 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         AudioPipelineManager.updateSnapshot(scoredSnapshot)
         Log.v(TAG, "Pipeline snapshot updated: $trackFormat @ ${sampleRateHz}Hz via $decoderLabel → $deviceName " +
                 "[fidelity=${scores.fidelity.total}, dsp=${scores.dsp.total}]")
+        Log.d(TAG, "Score detail: decoder='$decoderLabel' sourceRate=$sampleRateHz dspRate=$dspSampleRateHz " +
+                "outRate=$outputSampleRate deviceRate=$deviceSampleRate halRate=$halSampleRate " +
+                "containerDepth=$containerBitDepth pipelineDepth=$deviceBitDepthIn deviceOutDepth=$deviceBitDepthOut " +
+                "halDepth=$halBitDepth deviceType=$outputDeviceType mode=$audioOutputMode " +
+                "platformAdvanced=$platformAdvancedOutput hires=${AudioPreferences.isHiresOutputEnabled()} " +
+                "| fidelity=${scores.fidelity.items} | dsp=${scores.dsp.items}")
     }
 
     /**
@@ -2315,6 +2371,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * @param device   The output device to inspect, or `null`.
      * @param fallback Bit depth to return when no encoding info is available.
      * @return Maximum supported bit depth: 8, 16, 24, or 32.
+     *
+     * Note: `ENCODING_PCM_FLOAT` is deliberately not treated as 32-bit capability here.
+     * Android exposes float output on almost every device, including 16-bit hardware where
+     * AudioFlinger converts; counting it as 32-bit would hide truncation in the system mixer.
      */
     private fun getDeviceBitDepth(device: AudioDeviceInfo?, fallback: Int): Int {
         device ?: return fallback
@@ -2323,7 +2383,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         return when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     && encodings.contains(AudioFormat.ENCODING_PCM_32BIT) -> 32
-            encodings.contains(AudioFormat.ENCODING_PCM_FLOAT) -> 32
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     && encodings.contains(AudioFormat.ENCODING_PCM_24BIT_PACKED) -> 24
             encodings.contains(AudioFormat.ENCODING_PCM_16BIT) -> 16
