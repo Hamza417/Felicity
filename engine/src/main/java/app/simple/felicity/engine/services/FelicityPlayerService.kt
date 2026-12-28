@@ -95,6 +95,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import java.io.EOFException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlin.math.pow
@@ -531,6 +532,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                         out
                 )
             }
+        }.apply {
+            setEnableDecoderFallback(true)
         }
 
         // Build the initial player instance
@@ -1260,6 +1263,54 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val currentPos = player.currentPosition
+            val duration = player.duration
+            val hasEofCause = generateSequence(error.cause) { it.cause }.any { it is EOFException }
+            val isRecoverableEof = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                    hasEofCause
+
+            if (isRecoverableEof && duration != C.TIME_UNSET && duration > 5_000L && currentPos > 0 && (duration - currentPos) <= 3_000L) {
+                Log.w(
+                        TAG,
+                        "Ignoring near-EOF error (${error.errorCodeName}) for '${player.currentMediaItem?.mediaId}'. Treating as natural completion. (pos: $currentPos, dur: $duration)",
+                        error
+                )
+
+                if (decoderFallback.isRetryInFlight) {
+                    decoderFallback.finishRetry()
+                }
+
+                when {
+                    PlayerPreferences.getRepeatMode() == MediaConstants.REPEAT_ONE -> {
+                        player.seekToDefaultPosition()
+                        player.prepare()
+                        player.play()
+                    }
+                    player.hasNextMediaItem() -> {
+                        player.seekToNextMediaItem()
+                        player.prepare()
+                        player.play()
+                    }
+                    else -> {
+                        player.pause()
+                        player.seekToDefaultPosition()
+                        player.prepare()
+                        if (PlayerPreferences.getRepeatMode() == MediaConstants.REPEAT_OFF) {
+                            MediaPlaybackManager.handleQueueEnded()
+                        }
+                    }
+                }
+                return
+            }
+
+            // Log full error details for diagnostics
+            Log.e(
+                    TAG,
+                    "onPlayerError: ${error.errorCodeName} (code: ${error.errorCode}) at pos: $currentPos, dur: $duration. Item: ${player.currentMediaItem?.mediaId}",
+                    error
+            )
+
             when (error.errorCode) {
                 PlaybackException.ERROR_CODE_DECODING_FAILED,
                 PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
@@ -1312,7 +1363,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 }
                 else -> {
                     Log.e(TAG, "Playback error: ${error.message} (code: ${error.errorCode})")
-                    Log.e(TAG, "Player error: ${error.errorCodeName}", error)
                     playbackErrorNotifier.notifyPlaybackError(
                             player.currentMediaItem.getProperMediaTitle(),
                             error
