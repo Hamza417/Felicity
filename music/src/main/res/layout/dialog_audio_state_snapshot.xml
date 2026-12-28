@@ -108,6 +108,15 @@
             app:appFontStyle="regular"
             app:textColorStyle="secondary" />
 
+        <LinearLayout
+            android:id="@+id/score_details_items"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/padding_5"
+            android:layout_marginTop="@dimen/padding_5"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
         <androidx.core.widget.NestedScrollView
             android:id="@+id/scroll_view"
             android:layout_width="match_parent"

@@ -6,6 +6,7 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.view.LayoutInflater
+import android.widget.TextView
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.FragmentManager
@@ -50,6 +51,12 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
      * `null` means the details panel is collapsed.
      */
     private var expandedScore: ScoreDetail? = null
+
+    /** Latest snapshot so expanded score items can be rebuilt when a refresh arrives. */
+    private var currentSnapshot: AudioPipelineSnapshot? = null
+
+    /** Signature of the currently rendered breakdown rows, to skip needless rebuilds. */
+    private var renderedItemsSignature: String? = null
 
     private enum class ScoreDetail {
         FIDELITY,
@@ -128,13 +135,17 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
 
     /**
      * Syncs the details panel below the score header with [expandedScore]:
-     * shows the matching localized explanation, or hides the panel when collapsed.
+     * shows the matching localized explanation and its itemized contributions,
+     * or hides the panel when collapsed.
      */
     private fun renderScoreDetail() {
         val detail = expandedScore
         if (detail == null) {
             binding.scoreDetails.text = ""
             binding.scoreDetails.visibility = View.GONE
+            binding.scoreDetailsItems.removeAllViews()
+            binding.scoreDetailsItems.visibility = View.GONE
+            renderedItemsSignature = null
         } else {
             binding.scoreDetails.setText(
                     when (detail) {
@@ -142,7 +153,87 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                         ScoreDetail.DSP -> R.string.dsp_score_details
                     })
             binding.scoreDetails.visibility = View.VISIBLE
+            renderScoreItems(detail)
         }
+    }
+
+    /**
+     * Builds one row per non-zero [PipelineScoreItem] for [detail]:
+     * a bold signed point value plus a localized reason label. Falls back to the raw
+     * key when a future scorer rule has no label mapping yet.
+     */
+    private fun renderScoreItems(detail: ScoreDetail) {
+        val items = when (detail) {
+            ScoreDetail.FIDELITY -> currentSnapshot?.fidelityScore?.items
+            ScoreDetail.DSP -> currentSnapshot?.dspScore?.items
+        }.orEmpty()
+
+        val signature = detail.name + "|" + items.joinToString(",") { "${it.key}=${it.points}" }
+        if (signature == renderedItemsSignature) return
+        renderedItemsSignature = signature
+
+        val container = binding.scoreDetailsItems
+        container.removeAllViews()
+        if (items.isEmpty()) {
+            container.visibility = View.GONE
+            return
+        }
+        container.visibility = View.VISIBLE
+        val inflater = LayoutInflater.from(requireContext())
+        for (item in items) {
+            val row = inflater.inflate(R.layout.row_score_item, container, false)
+            row.findViewById<TextView>(R.id.score_item_points).text =
+                    getString(R.string.score_item_points, item.points)
+            val labelRes = scoreItemLabelRes(item.key)
+            row.findViewById<TextView>(R.id.score_item_label).text =
+                    if (labelRes != 0) getString(labelRes) else item.key
+            container.addView(row)
+        }
+    }
+
+    /**
+     * Maps stable [PipelineScoreItem.key] values to their localized labels.
+     */
+    private fun scoreItemLabelRes(key: String): Int = when (key) {
+        "no_resampling" -> R.string.score_item_no_resampling
+        "rate_matches_processing" -> R.string.score_item_rate_matches_processing
+        "lossless_codec" -> R.string.score_item_lossless_codec
+        "alac_in_mp4" -> R.string.score_item_alac_in_mp4
+        "output_depth_ge_source" -> R.string.score_item_output_depth_ge_source
+        "usb_rate_tiers" -> R.string.score_item_usb_rate_tiers
+        "sample_rate_tier" -> R.string.score_item_sample_rate_tier
+        "source_depth" -> R.string.score_item_source_depth
+        "wired_headset" -> R.string.score_item_wired_headset
+        "output_plugin_class" -> R.string.score_item_output_plugin_class
+        "advanced_output" -> R.string.score_item_advanced_output
+        "prefer_base_rate" -> R.string.score_item_prefer_base_rate
+        "gapless" -> R.string.score_item_gapless
+        "decoded_rate_below_output" -> R.string.score_item_decoded_rate_below_output
+        "cross_family_resample" -> R.string.score_item_cross_family_resample
+        "hires_depth_unavailable" -> R.string.score_item_hires_depth_unavailable
+        "decoded_depth_below_source" -> R.string.score_item_decoded_depth_below_source
+        "resolved_depth_below_source" -> R.string.score_item_resolved_depth_below_source
+        "resolved_depth_below_pipeline" -> R.string.score_item_resolved_depth_below_pipeline
+        "dsp_chain_depth" -> R.string.score_item_dsp_chain_depth
+        "eq_active_bands" -> R.string.score_item_eq_active_bands
+        "eq_parametric_q" -> R.string.score_item_eq_parametric_q
+        "eq_parametric_filter_type" -> R.string.score_item_eq_parametric_filter_type
+        "hires_float_output" -> R.string.score_item_hires_float_output
+        "tone_bass" -> R.string.score_item_tone_bass
+        "tone_treble" -> R.string.score_item_tone_treble
+        "reverb" -> R.string.score_item_reverb
+        "stereo_width" -> R.string.score_item_stereo_width
+        "limiter" -> R.string.score_item_limiter
+        "replay_gain" -> R.string.score_item_replay_gain
+        "resampling" -> R.string.score_item_resampling
+        "playback_speed" -> R.string.score_item_playback_speed
+        "preamp" -> R.string.score_item_preamp
+        "fade_crossfade" -> R.string.score_item_fade_crossfade
+        "fade_manual_skip" -> R.string.score_item_fade_manual_skip
+        "mono_downmix" -> R.string.score_item_mono_downmix
+        "balance" -> R.string.score_item_balance
+        "tape_saturation" -> R.string.score_item_tape_saturation
+        else -> 0
     }
 
     /**
@@ -159,6 +250,7 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
      */
     private fun bindSnapshot(snapshot: AudioPipelineSnapshot) {
         val b = binding
+        currentSnapshot = snapshot
 
         // Track Info
         b.valueFormat.text = createSpannedString(
@@ -330,6 +422,11 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
         // in the engine and carried on every snapshot the dialog observes.
         b.fidelityScore.text = snapshot.fidelityScore.total.toString()
         b.dspScore.text = snapshot.dspScore.total.toString()
+
+        // Keep the expanded breakdown in sync with the newest snapshot.
+        if (expandedScore != null) {
+            renderScoreDetail()
+        }
     }
 
     /**
