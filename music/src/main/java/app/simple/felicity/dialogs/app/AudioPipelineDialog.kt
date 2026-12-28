@@ -16,6 +16,8 @@ import app.simple.felicity.decorations.popups.SharedDialogPopup
 import app.simple.felicity.engine.managers.AudioPipelineManager
 import app.simple.felicity.engine.model.AudioPipelineSnapshot
 import app.simple.felicity.extensions.dialogs.MediaBottomDialogFragment
+import app.simple.felicity.shared.utils.ColorUtils
+import app.simple.felicity.shared.utils.ViewUtils.scrollToEndImmediate
 import app.simple.felicity.theme.managers.ThemeManager
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -44,6 +46,7 @@ import kotlinx.coroutines.launch
 class AudioPipelineDialog : MediaBottomDialogFragment() {
 
     private lateinit var binding: DialogAudioStateSnapshotBinding
+    private var expandedScoreType: Int = 0 // 0 = none, 1 = fidelity, 2 = dsp
 
     companion object {
         private const val TAG = "AudioPipelineDialog"
@@ -60,13 +63,16 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
         }
     }
 
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         binding = DialogAudioStateSnapshotBinding.inflate(LayoutInflater.from(context), null, false)
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        binding.scoreBreakdownText.setCustomHighlightColor(
+                ColorUtils.changeAlpha(ThemeManager.theme.viewGroupTheme.highlightColor, 96))
 
         // Immediately show whatever the service last pushed so the dialog never
         // opens blank when a snapshot is already available.
@@ -101,26 +107,24 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
      * @param snapshot The latest fully-populated pipeline snapshot from [AudioPipelineManager].
      */
     private fun bindSnapshot(snapshot: AudioPipelineSnapshot) {
-        val b = binding
-
         // Track Info
-        b.valueFormat.text = createSpannedString(
+        binding.valueFormat.text = createSpannedString(
                 getString(R.string.format),
                 snapshot.trackFormat.ifBlank { "—" })
 
-        b.valueBitDepth.text = createSpannedString(
+        binding.valueBitDepth.text = createSpannedString(
                 getString(R.string.bit_depth),
                 if (snapshot.bitDepth > 0) getString(R.string.format_bit_depth, snapshot.bitDepth) else "—")
 
-        b.valueSampleRate.text = createSpannedString(
+        binding.valueSampleRate.text = createSpannedString(
                 getString(R.string.sample_rate),
                 if (snapshot.sampleRateHz > 0) getString(R.string.format_hz, snapshot.sampleRateHz) else "—")
 
-        b.valueBitrate.text = createSpannedString(
+        binding.valueBitrate.text = createSpannedString(
                 getString(R.string.bitrate),
                 if (snapshot.bitrateKbps > 0) getString(R.string.format_kbps, snapshot.bitrateKbps) else "—")
 
-        b.valueChannels.text = createSpannedString(
+        binding.valueChannels.text = createSpannedString(
                 getString(R.string.channels),
                 when (snapshot.channels) {
                     0 -> "—"
@@ -130,7 +134,7 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                 })
 
         // Decoder
-        b.valueDecoderName.text = snapshot.decoderName.ifBlank { "—" }
+        binding.valueDecoderName.text = snapshot.decoderName.ifBlank { "—" }
 
         // Resampler — Build a detailed chain if multiple resampling stages exist
         val isDirectUsb = snapshot.audioOutputMode == "USB DAC (Direct)"
@@ -175,16 +179,16 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
             }
         }
 
-        b.valueResamplerRates.text = createSpannedString(
+        binding.valueResamplerRates.text = createSpannedString(
                 getString(R.string.io_rate),
                 ioRateValue
         )
 
-        b.valueResamplerType.text = createSpannedString(
+        binding.valueResamplerType.text = createSpannedString(
                 getString(R.string.resampler_type),
                 snapshot.resamplerType)
 
-        b.valueResamplerCutoff.text = createSpannedString(
+        binding.valueResamplerCutoff.text = createSpannedString(
                 getString(R.string.resampler_cutoff),
                 if (snapshot.resamplerCutoffHz > 0 && snapshot.inputSampleRate > 0) {
                     // Calculate percentage relative to the track's original Nyquist frequency
@@ -195,79 +199,141 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                     "— (Full Bandwidth)"
                 })
 
-        b.valueResamplerQuality.text = createSpannedString(
+        binding.valueResamplerQuality.text = createSpannedString(
                 getString(R.string.quality),
                 snapshot.resamplerQuality)
 
         // DSP
-        b.valueDspFormat.text = createSpannedString(
+        binding.valueDspFormat.text = createSpannedString(
                 getString(R.string.pcm_format),
                 snapshot.dspFormat.ifBlank { "—" })
 
-        b.valueDspSampleRate.text = createSpannedString(
+        binding.valueDspSampleRate.text = createSpannedString(
                 getString(R.string.sample_rate),
                 if (snapshot.dspSampleRate > 0) getString(R.string.format_hz, snapshot.dspSampleRate) else "—")
 
-        b.valueEqPreset.text = createSpannedString(
+        binding.valueEqPreset.text = createSpannedString(
                 getString(R.string.eq_preset),
                 snapshot.activeEqName ?: getString(R.string.disabled))
 
-        b.valueStereoExpand.text = createSpannedString(
+        binding.valueStereoExpand.text = createSpannedString(
                 getString(R.string.stereo_expand),
                 getString(R.string.format_percent, snapshot.stereoExpandPercent))
 
-        b.valueRgTrackGain.text = createSpannedString(
+        binding.valueRgTrackGain.text = createSpannedString(
                 getString(R.string.rg_track_gain),
                 snapshot.replayGainTrackGain?.let {
                     if (it.contains("dB", ignoreCase = true)) it else "$it dB"
                 } ?: "—")
 
-        b.valueRgTrackPeak.text = createSpannedString(
+        binding.valueRgTrackPeak.text = createSpannedString(
                 getString(R.string.rg_track_peak),
                 snapshot.replayGainTrackPeak ?: "—")
 
-        b.valueRgAlbumGain.text = createSpannedString(
+        binding.valueRgAlbumGain.text = createSpannedString(
                 getString(R.string.rg_album_gain),
                 snapshot.replayGainAlbumGain?.let {
                     if (it.contains("dB", ignoreCase = true)) it else "$it dB"
                 } ?: "—")
 
-        b.valueRgAlbumPeak.text = createSpannedString(
+        binding.valueRgAlbumPeak.text = createSpannedString(
                 getString(R.string.rg_album_peak),
                 snapshot.replayGainAlbumPeak ?: "—")
 
-        b.valueAppliedRg.text = createSpannedString(
+        binding.valueAppliedRg.text = createSpannedString(
                 getString(R.string.applied_rg),
                 if (snapshot.appliedReplayGainDb != 0f) getString(R.string.format_db, snapshot.appliedReplayGainDb) else "—")
 
-        b.valueBuffers.text = createSpannedString(
+        binding.valueBuffers.text = createSpannedString(
                 getString(R.string.buffers),
                 snapshot.buffers.ifBlank { "—" })
 
-        b.valueLatency.text = createSpannedString(
+        binding.valueLatency.text = createSpannedString(
                 getString(R.string.latency),
                 getString(R.string.format_approx_ms, snapshot.latencyMs))
 
-        b.valueVizLatency.text = createSpannedString(
+        binding.valueVizLatency.text = createSpannedString(
                 getString(R.string.visualizer_latency),
                 getString(R.string.format_approx_ms, snapshot.visualizerLatencyMs))
 
-        b.valueAudioOutputMode.text = createSpannedString(
+        binding.valueAudioOutputMode.text = createSpannedString(
                 getString(R.string.audio_output_mode),
                 snapshot.audioOutputMode.ifBlank { "—" })
 
         // Output Device — bit depths are merged into one value using a format string
-        b.valueDeviceName.text = createSpannedString(
+        binding.valueDeviceName.text = createSpannedString(
                 getString(R.string.device_name),
                 snapshot.deviceName.ifBlank { "—" })
 
-        b.valueDeviceBitDepth.text = createSpannedString(
+        binding.valueDeviceBitDepth.text = createSpannedString(
                 getString(R.string.bit_depth),
                 getString(R.string.format_bit_depth_io, snapshot.deviceBitDepthIn, snapshot.deviceBitDepthOut))
 
-        b.valueDeviceSampleRate.text = createSpannedString(
+        binding.valueDeviceSampleRate.text = createSpannedString(
                 getString(R.string.sample_rate),
                 if (snapshot.deviceSampleRate > 0) getString(R.string.format_hz, snapshot.deviceSampleRate) else "—")
+
+        // Scores
+        val fidelityScore = snapshot.fidelityScore
+        if (fidelityScore != null) {
+            binding.fidelityScore.text = getString(R.string.fidelity_score, fidelityScore.total)
+            binding.fidelityScore.setOnClickListener {
+                expandedScoreType = if (expandedScoreType == 1) 0 else 1
+                updateScoreBreakdown(snapshot)
+            }
+            binding.fidelityScore.visibility = View.VISIBLE
+        } else {
+            binding.fidelityScore.visibility = View.GONE
+        }
+
+        val dspScore = snapshot.dspScore
+        if (dspScore != null) {
+            binding.dspScore.text = getString(R.string.dsp_score, dspScore.total)
+            binding.dspScore.setOnClickListener {
+                expandedScoreType = if (expandedScoreType == 2) 0 else 2
+                updateScoreBreakdown(snapshot)
+            }
+            binding.dspScore.visibility = View.VISIBLE
+        } else {
+            binding.dspScore.visibility = View.GONE
+        }
+
+        updateScoreBreakdown(snapshot)
+    }
+
+    private fun updateScoreBreakdown(snapshot: AudioPipelineSnapshot) {
+        when (expandedScoreType) {
+            1 -> {
+                binding.scoreBreakdownText.visibility = View.VISIBLE
+                val items = snapshot.fidelityScore?.items ?: emptyList()
+                val text = items.joinToString("\n") {
+                    val sign = if (it.delta > 0) "+" else ""
+                    "$sign${it.delta}  ${it.reason}"
+                }
+                binding.scoreBreakdownText.text = text
+                binding.fidelityScore.alpha = 1.0f
+                binding.dspScore.alpha = 0.5f
+                binding.scrollView.scrollToEndImmediate()
+            }
+            2 -> {
+                binding.scoreBreakdownText.visibility = View.VISIBLE
+                val items = snapshot.dspScore?.items ?: emptyList()
+                val text = items.joinToString("\n") {
+                    val sign = if (it.delta > 0) "+" else ""
+                    "$sign${it.delta}  ${it.reason}"
+                }
+                binding.scoreBreakdownText.text = text
+                binding.fidelityScore.alpha = 0.5f
+                binding.dspScore.alpha = 1.0f
+                binding.scrollView.scrollToEndImmediate()
+            }
+            else -> {
+                binding.scoreBreakdownText.visibility = View.GONE
+                binding.fidelityScore.alpha = 1.0f
+                binding.dspScore.alpha = 1.0f
+                binding.scrollView.scrollToEndImmediate()
+            }
+        }
     }
 
     /**

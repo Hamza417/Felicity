@@ -2139,6 +2139,34 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
             else -> "AudioTrack"
         }
 
+        val outputDeviceType = when (outputDevice?.type) {
+            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> app.simple.felicity.engine.model.OutputDeviceType.USB
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> app.simple.felicity.engine.model.OutputDeviceType.WIRED_HEADSET
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> app.simple.felicity.engine.model.OutputDeviceType.BLUETOOTH
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> app.simple.felicity.engine.model.OutputDeviceType.SPEAKER
+            else -> app.simple.felicity.engine.model.OutputDeviceType.OTHER
+        }
+
+        val halFormat = when(deviceBitDepthOut) {
+            8 -> "Int8"
+            16 -> "Int16"
+            24 -> "Int24"
+            32 -> "Float32"
+            else -> "Unknown"
+        }
+        val isDirectBitPerfect = UsbDacManager.isActive || 
+            ((FelicityAudioSink.isAAudioStreamActive || FelicityAudioSink.isOboeStreamActive) &&
+            deviceSampleRate == outputSampleRate && deviceBitDepthOut == deviceBitDepthIn)
+
+        val mime = inputFormat?.sampleMimeType ?: inputFormat?.containerMimeType
+        val isLossless = mime?.let { 
+            it.contains("flac", true) || it.contains("alac", true) || 
+            it.contains("wav", true) || it.contains("raw", true) || 
+            it.contains("ape", true) || it.contains("aiff", true) || 
+            it.contains("wv", true) || it.contains("dsd", true)
+        } ?: false
+        val isAlac = mime?.contains("alac", true) ?: false
+
         val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
         if (currentPlayer == null) return
 
@@ -2146,7 +2174,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val audioId = mediaId?.toLongOrNull()
         val audio = audioId?.let { id -> cachedSongList.find { it.id == id } }
 
-        val snapshot = AudioPipelineSnapshot(
+        var snapshot = AudioPipelineSnapshot(
                 trackFormat = trackFormat,
                 bitDepth = bitDepth,
                 sampleRateHz = sampleRateHz,
@@ -2176,8 +2204,18 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 deviceName = deviceName,
                 deviceBitDepthIn = deviceBitDepthIn,
                 deviceBitDepthOut = deviceBitDepthOut,
-                deviceSampleRate = deviceSampleRate
+                deviceSampleRate = deviceSampleRate,
+                sourceBitDepth = bitDepth,
+                isLossless = isLossless,
+                isAlac = isAlac,
+                outputDeviceType = outputDeviceType,
+                halFormat = halFormat,
+                isDirectBitPerfect = isDirectBitPerfect,
+                usbSupportedRates = null
         )
+
+        val scores = app.simple.felicity.engine.scoring.AudioPipelineScorer.score(snapshot)
+        snapshot = snapshot.copy(fidelityScore = scores.first, dspScore = scores.second)
 
         AudioPipelineManager.updateSnapshot(snapshot)
         Log.v(TAG, "Pipeline snapshot updated: $trackFormat @ ${sampleRateHz}Hz via $decoderLabel → $deviceName")
