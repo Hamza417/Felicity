@@ -58,7 +58,22 @@ data class AudioPipelineSnapshot(
         val deviceName: String,         // e.g., "realme Buds T310"
         val deviceBitDepthIn: Int,      // e.g., 16
         val deviceBitDepthOut: Int,     // e.g., 24
-        val deviceSampleRate: Int
+        val deviceSampleRate: Int,
+
+        /** Resolved output device class: `"USB"`, `"HEADSET"`, `"BLUETOOTH"`, `"SPEAKER"`, `"UNKNOWN"`. */
+        val outputDeviceType: String = "UNKNOWN",
+
+        /** True when the source codec is lossless (FLAC, WAV, ALAC, AIFF, APE, TTA, WV). */
+        val isLossless: Boolean = false,
+
+        /** True when the source is ALAC (including ALAC carried inside m4a/mp4). */
+        val isAlac: Boolean = false,
+
+        /** Path fidelity score computed by [app.simple.felicity.engine.scoring.PipelineScorer]. */
+        val fidelityScore: PipelineScore = PipelineScore.EMPTY,
+
+        /** Signal processing score computed by [app.simple.felicity.engine.scoring.PipelineScorer]. */
+        val dspScore: PipelineScore = PipelineScore.EMPTY
 ) {
     override fun toString(): String {
         return "AudioPipelineSnapshot(trackFormat='$trackFormat'," +
@@ -87,6 +102,11 @@ data class AudioPipelineSnapshot(
                 " deviceName='$deviceName'," +
                 " deviceBitDepthIn=$deviceBitDepthIn," +
                 " deviceBitDepthOut=$deviceBitDepthOut," +
-                " deviceSampleRate=$deviceSampleRate)"
+                " deviceSampleRate=$deviceSampleRate," +
+                " outputDeviceType='$outputDeviceType'," +
+                " isLossless=$isLossless," +
+                " isAlac=$isAlac," +
+                " fidelityScore=${fidelityScore.total}," +
+                " dspScore=${dspScore.total})"
     }
 }

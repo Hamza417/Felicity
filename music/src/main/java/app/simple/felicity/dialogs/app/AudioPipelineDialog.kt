@@ -326,10 +326,10 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                 getString(R.string.sample_rate),
                 if (snapshot.deviceSampleRate > 0) getString(R.string.format_hz, snapshot.deviceSampleRate) else "—")
 
-        // Pipeline scores — big values in the dialog header. Placeholder until the
-        // scoring function described in issue #231 is wired into the snapshot.
-        b.fidelityScore.text = "—"
-        b.dspScore.text = "—"
+        // Pipeline scores — big values in the dialog header, computed by PipelineScorer
+        // in the engine and carried on every snapshot the dialog observes.
+        b.fidelityScore.text = snapshot.fidelityScore.total.toString()
+        b.dspScore.text = snapshot.dspScore.total.toString()
     }
 
     /**

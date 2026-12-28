@@ -58,8 +58,10 @@ import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.engine.managers.PlaybackStateManager
 import app.simple.felicity.engine.managers.VisualizerManager
 import app.simple.felicity.engine.model.AudioPipelineSnapshot
+import app.simple.felicity.engine.model.PipelineScorePreferences
 import app.simple.felicity.engine.notifications.PlaybackErrorNotifier
 import app.simple.felicity.engine.observers.VolumeObserver
+import app.simple.felicity.engine.scoring.PipelineScorer
 import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.engine.usb.UsbDacManager
 import app.simple.felicity.manager.SharedPreferences.initRegisterSharedPreferenceChangeListener
@@ -2091,6 +2093,25 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
         if (currentPlayer == null) return
 
+        // Lossless / ALAC flags derived from the MIME types rather than the display label,
+        // because ALAC inside m4a/mp4 reports a container MIME that would otherwise be lost.
+        val sampleMime = inputFormat?.sampleMimeType.orEmpty().lowercase()
+        val containerMime = inputFormat?.containerMimeType.orEmpty().lowercase()
+        val isLossless = sampleMime.contains("flac") ||
+                sampleMime.contains("wav") ||
+                sampleMime.contains("alac") ||
+                sampleMime.contains("ape") ||
+                sampleMime.contains("tta") ||
+                sampleMime.contains("wavpack") ||
+                sampleMime.contains("aiff") ||
+                trackFormat in setOf("FLAC", "WAV", "AIFF", "AIFC", "ALAC", "APE", "TTA", "WV")
+        val isAlac = sampleMime.contains("alac") || containerMime.contains("alac")
+        val outputDeviceType = if (isDirectUsbPath) {
+            "USB"
+        } else {
+            classifyOutputDevice(outputDevice)
+        }
+
         val mediaId = currentPlayer.currentMediaItem?.mediaId
         val audioId = mediaId?.toLongOrNull()
         val audio = audioId?.let { id -> cachedSongList.find { it.id == id } }
@@ -2125,11 +2146,41 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 deviceName = deviceName,
                 deviceBitDepthIn = deviceBitDepthIn,
                 deviceBitDepthOut = deviceBitDepthOut,
-                deviceSampleRate = deviceSampleRate
+                deviceSampleRate = deviceSampleRate,
+                outputDeviceType = outputDeviceType,
+                isLossless = isLossless,
+                isAlac = isAlac
         )
 
-        AudioPipelineManager.updateSnapshot(snapshot)
-        Log.v(TAG, "Pipeline snapshot updated: $trackFormat @ ${sampleRateHz}Hz via $decoderLabel → $deviceName")
+        // Score the pipeline and attach the result to the snapshot so every observer
+        // (the dialog in particular) receives the numbers together with the raw state.
+        val scores = PipelineScorer.score(snapshot, PipelineScorePreferences.capture())
+        val scoredSnapshot = snapshot.copy(
+                fidelityScore = scores.fidelity,
+                dspScore = scores.dsp
+        )
+
+        AudioPipelineManager.updateSnapshot(scoredSnapshot)
+        Log.v(TAG, "Pipeline snapshot updated: $trackFormat @ ${sampleRateHz}Hz via $decoderLabel → $deviceName " +
+                "[fidelity=${scores.fidelity.total}, dsp=${scores.dsp.total}]")
+    }
+
+    /**
+     * Classifies an [AudioDeviceInfo] into the small set of output classes the pipeline
+     * scorer distinguishes. USB accessories are treated as USB, wired headsets/headphones
+     * as HEADSET, Bluetooth A2DP/SCO as BLUETOOTH, and built-in transducers as SPEAKER.
+     */
+    private fun classifyOutputDevice(device: AudioDeviceInfo?): String = when (device?.type) {
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "HEADSET"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH"
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "SPEAKER"
+        else -> "UNKNOWN"
     }
 
     /**
