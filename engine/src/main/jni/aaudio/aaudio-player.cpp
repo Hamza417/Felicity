@@ -156,6 +156,7 @@ static AAudioStream *openAaudioStream(AaudioContext *ctx, aaudio_format_t *outFo
 
     const int32_t burstFrames = AAudioStream_getFramesPerBurst(stream);
     const int32_t actualSampleRate = AAudioStream_getSampleRate(stream);
+    ctx->actualSampleRate = actualSampleRate;
     const int32_t targetHeadroomMs = ctx->safeBufferMode ? 80 : 40;
     int32_t targetFrames = (actualSampleRate * targetHeadroomMs) / 1000;
     int32_t calculatedMultiplier = (burstFrames > 0) ? (targetFrames / burstFrames) + 1 : 4;
@@ -298,6 +299,7 @@ Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioCre
     }
 
     ctx->sampleRate = static_cast<int32_t>(sampleRate);
+    ctx->actualSampleRate = ctx->sampleRate;
     ctx->channelCount = static_cast<int32_t>(channelCount);
     ctx->safeBufferMode = (useSafeBuffers == JNI_TRUE);
     ctx->running.store(false);
@@ -473,6 +475,18 @@ Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioGet
     std::unique_lock<std::timed_mutex> lock(ctx->streamMutex, kLockTimeout);
     if (!lock.owns_lock() || !ctx->stream) return -1;
     return static_cast<jint>(ctx->actualFormat);
+}
+
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_processors_AAudioOutputProcessor_nativeAaudioGetActualSampleRate(
+        JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
+
+    auto *ctx = reinterpret_cast<AaudioContext *>(handle);
+    if (!ctx) return 0;
+
+    std::unique_lock<std::timed_mutex> lock(ctx->streamMutex, kLockTimeout);
+    if (!lock.owns_lock() || !ctx->stream) return 0;
+    return static_cast<jint>(ctx->actualSampleRate);
 }
 
 /**

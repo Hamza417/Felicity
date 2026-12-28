@@ -35,7 +35,8 @@ class PipelineScorerTest {
             halBitDepth: Int = 0,
             halFormat: String = "",
             platformAdvancedOutput: Boolean = false,
-            decoderName: String = "Test Decoder"
+            decoderName: String = "Test Decoder",
+            usbSupportedSampleRates: List<Int> = emptyList()
     ): AudioPipelineSnapshot = AudioPipelineSnapshot(
             trackFormat = trackFormat,
             bitDepth = bitDepth,
@@ -74,7 +75,8 @@ class PipelineScorerTest {
             halSampleRate = halSampleRate,
             halBitDepth = halBitDepth,
             halFormat = halFormat,
-            platformAdvancedOutput = platformAdvancedOutput
+            platformAdvancedOutput = platformAdvancedOutput,
+            usbSupportedSampleRates = usbSupportedSampleRates
     )
 
     private fun itemPoints(score: PipelineScore, key: String): Int =
@@ -493,5 +495,28 @@ class PipelineScorerTest {
         assertEquals(-6, itemPoints(on.fidelity, "decoded_depth_below_source"))
         assertEquals(-6, itemPoints(on.fidelity, "hires_depth_unavailable"))
         assertEquals(-6, on.fidelity.total - off.fidelity.total)
+    }
+
+    @Test
+    fun `USB rate tiers reward advertised standard rate classes capped at ten`() {
+        val full = PipelineScorer.score(
+                snapshot(usbSupportedSampleRates = listOf(44_100, 48_000, 96_000, 192_000, 384_000, 768_000)),
+                PipelineScorePreferences.DEFAULT
+        )
+        val basic = PipelineScorer.score(
+                snapshot(usbSupportedSampleRates = listOf(44_100, 48_000)),
+                PipelineScorePreferences.DEFAULT
+        )
+        val nonUsb = PipelineScorer.score(
+                snapshot(
+                        audioOutputMode = "AudioTrack",
+                        usbSupportedSampleRates = listOf(44_100, 48_000, 96_000, 192_000, 384_000, 768_000)
+                ),
+                PipelineScorePreferences.DEFAULT
+        )
+
+        assertEquals(10, itemPoints(full.fidelity, "usb_rate_tiers"))
+        assertEquals(2, itemPoints(basic.fidelity, "usb_rate_tiers"))
+        assertEquals(0, itemPoints(nonUsb.fidelity, "usb_rate_tiers"))
     }
 }

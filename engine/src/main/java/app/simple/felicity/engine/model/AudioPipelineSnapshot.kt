@@ -92,6 +92,12 @@ data class AudioPipelineSnapshot(
          */
         val platformAdvancedOutput: Boolean = false,
 
+        /**
+         * Sample rates advertised by the active direct USB DAC (UAC descriptor list merged
+         * with the Android device profile), sorted ascending. Empty for non-USB routes.
+         */
+        val usbSupportedSampleRates: List<Int> = emptyList(),
+
         /** Path fidelity score computed by [app.simple.felicity.engine.scoring.PipelineScorer]. */
         val fidelityScore: PipelineScore = PipelineScore.EMPTY,
 
@@ -134,6 +140,7 @@ data class AudioPipelineSnapshot(
                 " halBitDepth=$halBitDepth," +
                 " halFormat='$halFormat'," +
                 " platformAdvancedOutput=$platformAdvancedOutput," +
+                " usbSupportedSampleRates=$usbSupportedSampleRates," +
                 " fidelityScore=${fidelityScore.total}," +
                 " dspScore=${dspScore.total})"
     }

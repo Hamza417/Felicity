@@ -156,6 +156,15 @@ class AAudioOutputProcessor(
     }
 
     /**
+     * Returns the sample rate AAudio reported for the opened stream, which may differ
+     * from the requested rate after HAL negotiation. 0 when the stream is not open.
+     */
+    fun getActualSampleRate(): Int {
+        if (nativeHandle == 0L) return 0
+        return nativeAaudioGetActualSampleRate(nativeHandle)
+    }
+
+    /**
      * Returns a human-readable label for [getActualFormat], suitable for logs and
      * the audio pipeline snapshot display.
      */
@@ -224,6 +233,9 @@ class AAudioOutputProcessor(
      *         or -1 if the stream is not open.
      */
     private external fun nativeAaudioGetActualFormat(handle: Long): Int
+
+    /** Actual sample rate reported by AAudioStream_getSampleRate(). */
+    private external fun nativeAaudioGetActualSampleRate(handle: Long): Int
 
     /** Live native running state — see [isRunning]. */
     private external fun nativeAaudioIsRunning(handle: Long): Boolean

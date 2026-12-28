@@ -61,6 +61,10 @@ object PipelineScorer {
 
     private const val REPLAY_GAIN_MODE_ALBUM = "album"
 
+    /** USB rate-tier item: 2 points per advertised standard rate tier, capped at 10. */
+    private const val USB_TIER_POINTS_EACH = 2
+    private const val USB_TIER_MAX_POINTS = 10
+
     /**
      * Scores both axes of [snapshot] using the user's [prefs].
      *
@@ -163,6 +167,14 @@ object PipelineScorer {
             "AudioTrack" -> add("output_plugin_class", 3)
         }
 
+        // USB device-specific path: reward how many standard sample-rate tiers the DAC
+        // advertises (44.1/48 → 705.6/768 kHz), 2 points per tier capped at +10.
+        if (snapshot.audioOutputMode == "USB DAC (Direct)" && snapshot.usbSupportedSampleRates.isNotEmpty()) {
+            val tiers = usbRateTierCount(snapshot.usbSupportedSampleRates)
+            val points = minOf(USB_TIER_MAX_POINTS, tiers * USB_TIER_POINTS_EACH)
+            if (points > 0) add("usb_rate_tiers", points)
+        }
+
         if (snapshot.platformAdvancedOutput &&
                 snapshot.audioOutputMode in setOf("USB DAC (Direct)", "AAudio", "Oboe")) {
             add("advanced_output", 6)
@@ -226,6 +238,23 @@ object PipelineScorer {
         }
 
         return PipelineScore(items.sumOf { it.points }, items)
+    }
+
+    /**
+     * Counts how many standard USB sample-rate tiers a DAC advertises:
+     * 44.1/48, 88.2/96, 176.4/192, 352.8/384 and 705.6/768 kHz.
+     */
+    private fun usbRateTierCount(supportedRates: List<Int>): Int {
+        val rates = supportedRates.filter { it > 0 }.toSet()
+        if (rates.isEmpty()) return 0
+        fun hasAny(vararg candidates: Int): Boolean = candidates.any { it in rates }
+        var tiers = 0
+        if (hasAny(44_100, 48_000)) tiers++
+        if (hasAny(88_200, 96_000)) tiers++
+        if (hasAny(176_400, 192_000)) tiers++
+        if (hasAny(352_800, 384_000)) tiers++
+        if (hasAny(705_600, 768_000)) tiers++
+        return tiers
     }
 
     /**

@@ -63,6 +63,9 @@ struct OboeContext {
     /** Sample rate in Hz the stream was opened with. */
     int32_t sampleRate;
 
+    /** Actual sample rate reported by the opened stream, which may differ from [sampleRate]. */
+    int32_t actualSampleRate;
+
     /** Number of interleaved audio channels (1 = mono, 2 = stereo). */
     int32_t channelCount;
 

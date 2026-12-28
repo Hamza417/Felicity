@@ -2132,7 +2132,18 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         // platform AudioTrack path we fall back to the device-reported rate/depth and label
         // it as such so the snapshot never claims a HAL format it did not observe.
         val nativeHalFormat = FelicityAudioSink.activeHalFormat
-        val halSampleRate = FelicityAudioSink.activeHalSampleRate.takeIf { it > 0 } ?: deviceSampleRate
+        val activeHalSampleRate = FelicityAudioSink.activeHalSampleRate
+        // On the platform AudioTrack path there is no native stream object to query, so
+        // use the system mixer's reported output rate (PROPERTY_OUTPUT_SAMPLE_RATE) as the
+        // HAL rate, falling back to the device profile when the property is unavailable.
+        val systemOutputRate = (getSystemService(AUDIO_SERVICE) as? AudioManager)
+                ?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
+                ?.toIntOrNull() ?: 0
+        val halSampleRate = when {
+            activeHalSampleRate > 0 -> activeHalSampleRate
+            audioOutputMode == "AudioTrack" -> systemOutputRate.takeIf { it > 0 } ?: deviceSampleRate
+            else -> deviceSampleRate
+        }
         val routeHalBitDepth = FelicityAudioSink.activeHalBitDepth
         // USB negotiated depth is the endpoint's own truth. AAudio/Oboe report the stream
         // format they opened (often float32), but if the device does not physically declare
@@ -2156,6 +2167,16 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val platformAdvancedOutput = packageManager.hasSystemFeature(
                 PackageManager.FEATURE_AUDIO_LOW_LATENCY
         ) || packageManager.hasSystemFeature("android.hardware.audio.pro")
+
+        // USB rate tiers: merge the native UAC descriptor list (UAC1 alt-settings / ranges)
+        // with the Android USB device profile so UAC2 clock-managed DACs still report rates.
+        val usbSupportedSampleRates = if (isDirectUsbPath) {
+            val nativeRates = UsbDacDriver.getInstance(this).getSupportedSampleRates().toList()
+            val deviceRates = outputDevice?.sampleRates?.toList().orEmpty()
+            (nativeRates + deviceRates).filter { it > 0 }.distinct().sorted()
+        } else {
+            emptyList()
+        }
 
         val mediaId = currentPlayer.currentMediaItem?.mediaId
         val audioId = mediaId?.toLongOrNull()
@@ -2199,7 +2220,8 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 halSampleRate = halSampleRate,
                 halBitDepth = halBitDepth,
                 halFormat = halFormat,
-                platformAdvancedOutput = platformAdvancedOutput
+                platformAdvancedOutput = platformAdvancedOutput,
+                usbSupportedSampleRates = usbSupportedSampleRates
         )
 
         // Score the pipeline and attach the result to the snapshot so every observer
@@ -2218,6 +2240,7 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 "containerDepth=$containerBitDepth pipelineDepth=$deviceBitDepthIn deviceOutDepth=$deviceBitDepthOut " +
                 "halDepth=$halBitDepth deviceType=$outputDeviceType mode=$audioOutputMode " +
                 "platformAdvanced=$platformAdvancedOutput hires=${AudioPreferences.isHiresOutputEnabled()} " +
+                "usbRates=$usbSupportedSampleRates " +
                 "| fidelity=${scores.fidelity.items} | dsp=${scores.dsp.items}")
     }
 

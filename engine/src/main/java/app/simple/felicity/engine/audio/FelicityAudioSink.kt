@@ -1296,8 +1296,9 @@ class FelicityAudioSink(
                     AAudioOutputProcessor.AAUDIO_FORMAT_PCM_I16 -> 16
                     else -> 0
                 }
-                recordHalFormat(sr, actualBitDepth, stream.getActualFormatName())
-                Log.i(TAG, "AAudio route created — $sr Hz / $ch ch / " +
+                val actualSampleRate = stream.getActualSampleRate().takeIf { it > 0 } ?: sr
+                recordHalFormat(actualSampleRate, actualBitDepth, stream.getActualFormatName())
+                Log.i(TAG, "AAudio route created — ${sr} Hz (actual $actualSampleRate Hz) / $ch ch / " +
                         "${stream.getActualFormatName()} / safeBuffers=$useSafeBuffers")
                 AaudioNativeSink(stream, ch)
             } else {
@@ -1315,10 +1316,17 @@ class FelicityAudioSink(
             if (stream.isReady) {
                 currentStreamSafeBufferMode = useSafeBuffers
                 isOboeStreamActive = true
-                // Oboe sink accepts FloatArray, so the stream runs 32-bit float PCM.
-                recordHalFormat(sr, 32, "PCM_FLOAT (32-bit) / ${stream.getActualApiName()}")
-                Log.i(TAG, "Oboe route created — $sr Hz / $ch ch / " +
-                        "api=${stream.getActualApiName()} / safeBuffers=$useSafeBuffers")
+                val actualSampleRate = stream.getActualSampleRate().takeIf { it > 0 } ?: sr
+                val actualFormat = stream.getActualFormat()
+                val actualBitDepth = when (actualFormat) {
+                    1 -> 16 // oboe::AudioFormat::I16
+                    2 -> 32 // oboe::AudioFormat::Float
+                    else -> 0
+                }
+                recordHalFormat(actualSampleRate, actualBitDepth,
+                        "${stream.getActualFormatName()} / ${stream.getActualApiName()}")
+                Log.i(TAG, "Oboe route created — ${sr} Hz (actual $actualSampleRate Hz) / $ch ch / " +
+                        "${stream.getActualFormatName()} / api=${stream.getActualApiName()} / safeBuffers=$useSafeBuffers")
                 OboeNativeSink(stream, ch)
             } else {
                 Log.e(TAG, "Oboe stream creation failed for $sr Hz / $ch ch — falling back to AudioTrack")

@@ -444,6 +444,16 @@ class UsbDacDriver private constructor(private val context: Context) {
     }
 
     /**
+     * Every sample rate the connected DAC advertises for playback, sorted ascending.
+     * Empty when no DAC is connected or the descriptor did not list rates (some UAC2
+     * devices manage rates on a Clock Source and expose no list).
+     */
+    fun getSupportedSampleRates(): IntArray {
+        if (connection == null) return IntArray(0)
+        return nativeGetSupportedSampleRates() ?: IntArray(0)
+    }
+
+    /**
      * Number of interleaved float samples queued for USB transmission that have
      * not yet left the ring buffer. 0 when the stream is not running.
      */
@@ -590,6 +600,7 @@ class UsbDacDriver private constructor(private val context: Context) {
     private external fun nativeIsDeviceLost(): Boolean
 
     private external fun nativeGetNegotiatedSampleRate(): Int
+    private external fun nativeGetSupportedSampleRates(): IntArray
 
     private external fun nativeGetBufferedSamples(): Int
 
