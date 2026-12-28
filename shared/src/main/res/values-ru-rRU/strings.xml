@@ -504,8 +504,7 @@
     <string name="mixes_blacklist_excluded_by_parent">Уже исключено родительской папкой</string>
     <string name="mixes_blacklist_no_folders">Пока нет папок с музыкой. Добавьте её в «Управление папками с музыкой».</string>
     <string name="mixes_blacklist_cleared">Чёрный список Mixes очищен</string>
-    <string name="fidelity_score">Точность</string>
-    <string name="dsp_score">Обработка сигнала</string>
+    <string name="fidelity_score">Точность: %1$d</string>
     <string name="fidelity_score_details">Оценка точности: отражает точность звука в цепочке воспроизведения, включая исходный звук, обработку, устройство и выходное оборудование.</string>
     <string name="dsp_score_details">Оценка обработки сигнала: отражает объём звуковой обработки, используемой для формирования, улучшения и персонализации звука.</string>
     <string name="score_item_no_resampling">Без ресемплинга</string>

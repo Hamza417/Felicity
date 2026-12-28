@@ -345,6 +345,15 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
             formattedItems.forEachIndexed { index, (points, pointsStr, labelStr) ->
                 if (index > 0) append("\n")
 
+                if (index == 0) {
+                    when (expandedScoreType) {
+                        1 -> append(getString(R.string.fidelity_score_details))
+                        2 -> append(getString(R.string.dsp_score_details))
+                    }
+
+                    append("\n\n")
+                }
+
                 val paddedPoints = pointsStr.padStart(maxPointsLength)
 
                 val tintColor = when {

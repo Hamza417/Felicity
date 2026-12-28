@@ -513,8 +513,7 @@
     <string name="mixes_blacklist_excluded_by_parent">Déjà exclu par un dossier parent</string>
     <string name="mixes_blacklist_no_folders">Aucun dossier de musique. Ajoutez-en un depuis Gérer les dossiers de musique.</string>
     <string name="mixes_blacklist_cleared">Liste noire des Mixes effacée</string>
-    <string name="fidelity_score">Fidélité</string>
-    <string name="dsp_score">Traitement du signal</string>
+    <string name="fidelity_score">Fidélité : %1$d</string>
     <string name="fidelity_score_details">Score de fidélité : reflète la fidélité audio de la chaîne de lecture, y compris l\'audio source, le traitement, l\'appareil et le matériel de sortie.</string>
     <string name="dsp_score_details">Score de traitement du signal : reflète la quantité de traitement audio appliquée pour façonner, améliorer et personnaliser l\'audio.</string>
     <string name="score_item_no_resampling">Aucun rééchantillonnage</string>

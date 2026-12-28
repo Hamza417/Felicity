@@ -49,6 +49,7 @@
     <string name="format_bit_depth_io" translatable="false">In: %1$d-bit  Out: %2$d-bit</string>
     <string name="telegram_channel" translatable="false">Telegram Channel</string>
     <string name="dsp" translatable="false">DSP</string>
+    <string name="dsp_score" translatable="false">DSP: %1$d</string>
 
     <!-- GRID -->
     <string name="_2x" translatable="false">2x</string>

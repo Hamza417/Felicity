@@ -517,8 +517,7 @@
     <string name="mixes_blacklist_excluded_by_parent">Już wykluczone przez folder nadrzędny</string>
     <string name="mixes_blacklist_no_folders">Nie ma jeszcze folderów z muzyką. Dodaj jeden w opcji Zarządzaj folderami z muzyką.</string>
     <string name="mixes_blacklist_cleared">Wyczyszczono czarną listę Mixes</string>
-    <string name="fidelity_score">Wierność</string>
-    <string name="dsp_score">Przetwarzanie sygnału</string>
+    <string name="fidelity_score">Wierność: %1$d</string>
     <string name="fidelity_score_details">Wynik wierności: odzwierciedla wierność audio toru odtwarzania, w tym dźwięk źródłowy, przetwarzanie, urządzenie i sprzęt wyjściowy.</string>
     <string name="dsp_score_details">Wynik przetwarzania sygnału: odzwierciedla ilość przetwarzania audio użytego do kształtowania, ulepszania i personalizacji dźwięku.</string>
     <string name="score_item_no_resampling">Bez resamplingu</string>

@@ -502,8 +502,7 @@
     <string name="mixes_blacklist_excluded_by_parent">قبلاً توسط پوشه والد مستثنی شده است</string>
     <string name="mixes_blacklist_no_folders">هنوز پوشه موسیقی وجود ندارد. یکی را از مدیریت پوشه‌های موسیقی اضافه کنید.</string>
     <string name="mixes_blacklist_cleared">لیست سیاه Mixes پاک شد</string>
-    <string name="fidelity_score">وفاداری</string>
-    <string name="dsp_score">پردازش سیگنال</string>
+    <string name="fidelity_score">وفاداری: %1$d</string>
     <string name="fidelity_score_details">امتیاز وفاداری: میزان وفاداری صوتی زنجیره پخش را نشان می‌دهد، شامل صدای منبع، پردازش، دستگاه و سخت‌افزار خروجی.</string>
     <string name="dsp_score_details">امتیاز پردازش سیگنال: میزان پردازش صوتی اعمال‌شده برای شکل‌دهی، بهبود و شخصی‌سازی صدا را نشان می‌دهد.</string>
     <string name="score_item_no_resampling">بدون بازنمونه‌برداری</string>

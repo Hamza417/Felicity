@@ -489,8 +489,7 @@
     <string name="mixes_blacklist_excluded_by_parent">已被父文件夹排除</string>
     <string name="mixes_blacklist_no_folders">尚无音乐文件夹，请从“管理音乐文件夹”添加。</string>
     <string name="mixes_blacklist_cleared">已清除 Mixes 黑名单</string>
-    <string name="fidelity_score">保真度</string>
-    <string name="dsp_score">信号处理</string>
+    <string name="fidelity_score">保真度：%1$d</string>
     <string name="fidelity_score_details">保真度评分：表示播放链路的音频保真度，包括源音频、处理、设备和输出硬件。</string>
     <string name="dsp_score_details">信号处理分数：表示用于塑造、增强和个性化音频的音频处理量。</string>
     <string name="score_item_no_resampling">无重采样</string>
