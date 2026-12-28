@@ -612,4 +612,6 @@
     <string name="drag_lock">Drag Lock</string>
     <string name="add_band">Add Band</string>
     <string name="total_duration">Total Duration</string>
+    <string name="fidelity_score">Fidelity: %1$d</string>
+    <string name="dsp_score">DSP: %1$d</string>
 </resources>
