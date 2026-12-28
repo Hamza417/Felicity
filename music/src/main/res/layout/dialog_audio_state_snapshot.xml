@@ -478,18 +478,6 @@
 
                         </LinearLayout>
 
-                        <app.simple.felicity.decorations.highlight.HighlightTextView
-                            android:id="@+id/score_breakdown_text"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:textSize="@dimen/text_size_12"
-                            android:layout_marginTop="@dimen/padding_5"
-                            android:visibility="gone"
-                            android:padding="@dimen/padding_10"
-                            app:appFontStyle="regular"
-                            app:highlightMode="flat"
-                            app:textColorStyle="secondary" />
-
                     </LinearLayout>
 
                 </LinearLayout>

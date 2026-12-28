@@ -18,7 +18,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import androidx.annotation.ColorInt
 import androidx.core.view.isVisible
-import androidx.core.widget.NestedScrollView
 import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 
 object ViewUtils {
@@ -403,14 +402,5 @@ object ViewUtils {
                             .start()
                     }.start()
             }.start()
-    }
-
-    fun NestedScrollView.scrollToEndImmediate() {
-        post {
-            val lastChild = getChildAt(childCount - 1)
-            val bottom = lastChild.bottom + paddingBottom
-            val delta = bottom - (scrollY + height)
-            smoothScrollBy(0, delta)
-        }
     }
 }

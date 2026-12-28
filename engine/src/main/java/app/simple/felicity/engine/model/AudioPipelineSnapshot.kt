@@ -58,18 +58,7 @@ data class AudioPipelineSnapshot(
         val deviceName: String,         // e.g., "realme Buds T310"
         val deviceBitDepthIn: Int,      // e.g., 16
         val deviceBitDepthOut: Int,     // e.g., 24
-        val deviceSampleRate: Int,
-
-        // Pipeline Scoring Additions
-        val sourceBitDepth: Int,
-        val isLossless: Boolean,
-        val isAlac: Boolean,
-        val outputDeviceType: OutputDeviceType,
-        val halFormat: String,
-        val isDirectBitPerfect: Boolean,
-        val usbSupportedRates: List<Int>?,
-        val fidelityScore: PipelineScore? = null,
-        val dspScore: PipelineScore? = null
+        val deviceSampleRate: Int
 ) {
     override fun toString(): String {
         return "AudioPipelineSnapshot(trackFormat='$trackFormat'," +
