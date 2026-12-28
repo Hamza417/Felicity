@@ -612,8 +612,8 @@
     <string name="drag_lock">Drag Lock</string>
     <string name="add_band">Add Band</string>
     <string name="total_duration">Total Duration</string>
-    <string name="fidelity_score">Fidelity</string>
-    <string name="dsp_score">DSP</string>
+    <string name="fidelity_score">Fidelity: %1$d</string>
+    <string name="dsp_score">DSP: %1$d</string>
     <string name="fidelity_score_details">Fidelity score: reflects the audio fidelity of the playback chain, including the source audio, processing, device and output hardware.</string>
     <string name="dsp_score_details">Signal processing score: reflects the amount of audio processing applied to shape, enhance and personalize the audio.</string>
     <string name="score_item_no_resampling">No resampling</string>
