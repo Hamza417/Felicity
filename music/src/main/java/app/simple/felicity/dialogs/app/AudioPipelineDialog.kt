@@ -9,8 +9,10 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.graphics.toColorInt
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
+import androidx.core.text.color
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
 import app.simple.felicity.R
@@ -327,22 +329,40 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
         // Using monospace font family for digits to align correctly
         binding.scoreBreakdownText.typeface = Typeface.MONOSPACE
 
+        val positiveColor = "#1F7A55".toColorInt()
+        val negativeColor = "#C71D36".toColorInt()
+
         val formattedItems = items.map { (key, points) ->
             val labelRes = scoreItemLabelRes(key)
             val labelStr = if (labelRes != 0) getString(labelRes) else key
             val pointsStr = getString(R.string.score_item_points, points)
-            pointsStr to labelStr
+            Triple(points, pointsStr, labelStr)
         }
 
-        val maxPointsLength = formattedItems.maxOfOrNull { it.first.length } ?: 0
+        val maxPointsLength = formattedItems.maxOfOrNull { it.second.length } ?: 0
 
         binding.scoreBreakdownText.text = buildSpannedString {
-            formattedItems.forEachIndexed { index, (pointsStr, labelStr) ->
+            formattedItems.forEachIndexed { index, (points, pointsStr, labelStr) ->
                 if (index > 0) append("\n")
 
-                bold {
-                    append(pointsStr.padStart(maxPointsLength))
+                val paddedPoints = pointsStr.padStart(maxPointsLength)
+
+                val tintColor = when {
+                    points > 0 -> positiveColor
+                    points < 0 -> negativeColor
+                    else -> null
                 }
+
+                bold {
+                    if (tintColor != null) {
+                        color(tintColor) {
+                            append(paddedPoints)
+                        }
+                    } else {
+                        append(paddedPoints)
+                    }
+                }
+
                 append(": $labelStr")
             }
         }
