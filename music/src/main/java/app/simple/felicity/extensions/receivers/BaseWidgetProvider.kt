@@ -15,6 +15,7 @@ import app.simple.felicity.preferences.AlbumArtPreferences
 import app.simple.felicity.preferences.WidgetStatePreferences
 import app.simple.felicity.receivers.WidgetActionReceiver
 import app.simple.felicity.repository.database.instances.AudioDatabase
+import app.simple.felicity.shared.constants.WidgetExtras
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -119,10 +120,10 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
                 // The playback service sent us fresh song info — save it and redraw.
                 SharedPreferences.init(context)
                 WidgetStatePreferences.save(
-                        title = intent.getStringExtra(EXTRA_TITLE) ?: "",
-                        artist = intent.getStringExtra(EXTRA_ARTIST) ?: "",
-                        isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false),
-                        songId = intent.getLongExtra(EXTRA_SONG_ID, -1L)
+                        title = intent.getStringExtra(WidgetExtras.EXTRA_TITLE) ?: "",
+                        artist = intent.getStringExtra(WidgetExtras.EXTRA_ARTIST) ?: "",
+                        isPlaying = intent.getBooleanExtra(WidgetExtras.EXTRA_IS_PLAYING, false),
+                        songId = intent.getLongExtra(WidgetExtras.EXTRA_SONG_ID, -1L)
                 )
                 val ids = manager.getAppWidgetIds(ComponentName(context, this::class.java))
                 ids.forEach { id -> pushUpdate(context, manager, id) }
@@ -308,11 +309,6 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
     companion object {
         /** Sent by FelicityPlayerService whenever the song or playback state changes. */
         const val ACTION_WIDGET_UPDATE = "app.simple.felicity.ACTION_WIDGET_UPDATE"
-
-        const val EXTRA_TITLE = "extra_title"
-        const val EXTRA_ARTIST = "extra_artist"
-        const val EXTRA_IS_PLAYING = "extra_is_playing"
-        const val EXTRA_SONG_ID = "extra_song_id"
     }
 }
 

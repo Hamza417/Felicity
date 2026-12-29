@@ -88,13 +88,14 @@ class GumroadLicenceAuthenticatorViewModel(application: Application) : WrappedVi
     private fun processSuccessfulResponse(responseBody: String) {
         Log.d("GumroadLicenceAuthenticatorViewModel", responseBody)
         val jsonObject = JSONObject(responseBody)
-        val success = jsonObject.getBoolean("success")
-        val refunded = jsonObject.getJSONObject("purchase").getBoolean("refunded")
-        val disputed = jsonObject.getJSONObject("purchase").getBoolean("disputed")
-        val chargebacked = jsonObject.getJSONObject("purchase").getBoolean("chargebacked")
+        val success = jsonObject.getBoolean(KEY_SUCCESS)
+        val purchase = jsonObject.getJSONObject(KEY_PURCHASE)
+        val refunded = purchase.getBoolean(KEY_REFUNDED)
+        val disputed = purchase.getBoolean(KEY_DISPUTED)
+        val chargebacked = purchase.getBoolean(KEY_CHARGEBACKED)
         // Returns date in format: 2021-01-05T19:38:56Z
-        val createdAt = jsonObject.getJSONObject("purchase").getString("created_at")
-        val variant = jsonObject.getJSONObject("purchase").getString("variants")
+        val createdAt = purchase.getString(KEY_CREATED_AT)
+        val variant = purchase.getString(KEY_VARIANTS)
 
         if (success && !refunded && !disputed && !chargebacked) {
             if (createdAt.isNotEmpty()) { // TODO : Set limit after release here
@@ -121,7 +122,7 @@ class GumroadLicenceAuthenticatorViewModel(application: Application) : WrappedVi
         updateTrialPreferences(false)
         licenseStatus.postValue(false)
         val jsonObject = JSONObject(responseBody)
-        message.postValue(jsonObject.getString("message"))
+        message.postValue(jsonObject.getString(KEY_MESSAGE))
     }
 
     private fun updateTrialPreferences(isValid: Boolean) {
@@ -173,5 +174,14 @@ class GumroadLicenceAuthenticatorViewModel(application: Application) : WrappedVi
 
     companion object {
         private const val GUMROAD_NETWORK_TAG = 0x1004
+
+        private const val KEY_SUCCESS = "success"
+        private const val KEY_PURCHASE = "purchase"
+        private const val KEY_REFUNDED = "refunded"
+        private const val KEY_DISPUTED = "disputed"
+        private const val KEY_CHARGEBACKED = "chargebacked"
+        private const val KEY_CREATED_AT = "created_at"
+        private const val KEY_VARIANTS = "variants"
+        private const val KEY_MESSAGE = "message"
     }
 }

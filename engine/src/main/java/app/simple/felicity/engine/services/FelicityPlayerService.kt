@@ -83,6 +83,7 @@ import app.simple.felicity.repository.repositories.SongStatRepository
 import app.simple.felicity.repository.utils.AudioUtils.getProperAlbum
 import app.simple.felicity.repository.utils.AudioUtils.getProperArtists
 import app.simple.felicity.repository.utils.AudioUtils.getProperTitle
+import app.simple.felicity.shared.constants.WidgetExtras
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -1922,10 +1923,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
 
         val intent = Intent("app.simple.felicity.ACTION_WIDGET_UPDATE").apply {
             setPackage(applicationContext.packageName)
-            putExtra("extra_title", title)
-            putExtra("extra_artist", artist)
-            putExtra("extra_is_playing", isPlaying)
-            putExtra("extra_song_id", songId)
+            putExtra(WidgetExtras.EXTRA_TITLE, title)
+            putExtra(WidgetExtras.EXTRA_ARTIST, artist)
+            putExtra(WidgetExtras.EXTRA_IS_PLAYING, isPlaying)
+            putExtra(WidgetExtras.EXTRA_SONG_ID, songId)
         }
 
         sendBroadcast(intent)
