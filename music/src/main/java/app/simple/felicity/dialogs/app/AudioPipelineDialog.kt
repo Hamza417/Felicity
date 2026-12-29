@@ -71,7 +71,7 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
         }
     }
 
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         binding = DialogAudioStateSnapshotBinding.inflate(LayoutInflater.from(context), null, false)
         return binding.root
     }
@@ -355,7 +355,6 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                 }
 
                 val paddedPoints = pointsStr.padStart(maxPointsLength)
-
                 val tintColor = when {
                     points > 0 -> positiveColor
                     points < 0 -> negativeColor
@@ -364,14 +363,11 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
 
                 bold {
                     if (tintColor != null) {
-                        color(tintColor) {
-                            append(paddedPoints)
-                        }
+                        color(tintColor) { append(paddedPoints) }
                     } else {
                         append(paddedPoints)
                     }
                 }
-
                 append(": $labelStr")
             }
         }
