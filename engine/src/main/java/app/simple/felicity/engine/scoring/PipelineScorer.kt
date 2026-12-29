@@ -115,19 +115,19 @@ object PipelineScorer {
                 sourceRate == outputRate &&
                 (finalRate <= 0 || sourceRate == finalRate)
         if (noResampling) {
-            add("no_resampling", 11)
+            add(PipelineScoreItem.KEY_NO_RESAMPLING, 11)
         }
 
         if (sourceRate > 0 && snapshot.dspSampleRate > 0 && sourceRate == snapshot.dspSampleRate) {
-            add("rate_matches_processing", 11)
+            add(PipelineScoreItem.KEY_RATE_MATCHES_PROCESSING, 11)
         }
 
         if (snapshot.isLossless || format in LOSSLESS_FORMATS) {
-            add("lossless_codec", 11)
+            add(PipelineScoreItem.KEY_LOSSLESS_CODEC, 11)
         }
 
         if (snapshot.isAlac) {
-            add("alac_in_mp4", 11)
+            add(PipelineScoreItem.KEY_ALAC_IN_MP4, 11)
         }
 
         // The decoder's identity is not scored: FFmpeg vs MediaCodec only changes Fidelity
@@ -139,7 +139,7 @@ object PipelineScorer {
         // resolved output depth carry at least the source depth. A decoder that truncates
         // 24-bit to 16-bit before a 32-bit output can no longer pass this check.
         if (sourceDepth > 0 && pipelineDepth >= sourceDepth && resolvedDepth >= sourceDepth) {
-            add("output_depth_ge_source", 10)
+            add(PipelineScoreItem.KEY_OUTPUT_DEPTH_GE_SOURCE, 10)
         }
 
         // Rate tier follows the lower of source and final rate so upsampling a 44.1 kHz
@@ -150,21 +150,21 @@ object PipelineScorer {
         } else 0
         val tierPoints = sampleRateTierPoints(tierRate)
         if (tierPoints > 0) {
-            add("sample_rate_tier", tierPoints)
+            add(PipelineScoreItem.KEY_SAMPLE_RATE_TIER, tierPoints)
         }
 
         if (sourceDepth > 0) {
-            add("source_depth", (sourceDepth / 8).coerceIn(0, 4))
+            add(PipelineScoreItem.KEY_SOURCE_DEPTH, (sourceDepth / 8).coerceIn(0, 4))
         }
 
         if (snapshot.outputDeviceType == "HEADSET") {
-            add("wired_headset", 5)
+            add(PipelineScoreItem.KEY_WIRED_HEADSET, 5)
         }
 
         when (snapshot.audioOutputMode) {
-            "USB DAC (Direct)" -> add("output_plugin_class", 5)
-            "AAudio", "Oboe" -> add("output_plugin_class", 5)
-            "AudioTrack" -> add("output_plugin_class", 3)
+            "USB DAC (Direct)" -> add(PipelineScoreItem.KEY_OUTPUT_PLUGIN_CLASS, 5)
+            "AAudio", "Oboe" -> add(PipelineScoreItem.KEY_OUTPUT_PLUGIN_CLASS, 5)
+            "AudioTrack" -> add(PipelineScoreItem.KEY_OUTPUT_PLUGIN_CLASS, 3)
         }
 
         // USB device-specific path: reward how many standard sample-rate tiers the DAC
@@ -172,12 +172,12 @@ object PipelineScorer {
         if (snapshot.audioOutputMode == "USB DAC (Direct)" && snapshot.usbSupportedSampleRates.isNotEmpty()) {
             val tiers = usbRateTierCount(snapshot.usbSupportedSampleRates)
             val points = minOf(USB_TIER_MAX_POINTS, tiers * USB_TIER_POINTS_EACH)
-            if (points > 0) add("usb_rate_tiers", points)
+            if (points > 0) add(PipelineScoreItem.KEY_USB_RATE_TIERS, points)
         }
 
         if (snapshot.platformAdvancedOutput &&
                 snapshot.audioOutputMode in setOf("USB DAC (Direct)", "AAudio", "Oboe")) {
-            add("advanced_output", 6)
+            add(PipelineScoreItem.KEY_ADVANCED_OUTPUT, 6)
         }
 
         // No headroom attenuation is intentionally omitted: in Felicity headroom is governed
@@ -187,11 +187,11 @@ object PipelineScorer {
         // "Prefer base rate": only when the output actually stays at the source rate.
         // Downsampling is a rate change too and must not collect the untouched-rate bonus.
         if (sourceRate > 0 && finalRate > 0 && finalRate == sourceRate) {
-            add("prefer_base_rate", 3)
+            add(PipelineScoreItem.KEY_PREFER_BASE_RATE, 3)
         }
 
         if (prefs.gaplessEnabled) {
-            add("gapless", 3)
+            add(PipelineScoreItem.KEY_GAPLESS, 3)
         }
 
         // --- Penalties (only when the output rate is known) ---
@@ -202,7 +202,7 @@ object PipelineScorer {
             if (sourceRate > 0 && sourceRate < effectiveOutRate) {
                 // -min(24, ceil(out ÷ decoded × 3))
                 val ratio = (effectiveOutRate * 3 + sourceRate - 1) / sourceRate
-                add("decoded_rate_below_output", -ratio.coerceAtMost(24))
+                add(PipelineScoreItem.KEY_DECODED_RATE_BELOW_OUTPUT, -ratio.coerceAtMost(24))
             }
 
             val families = listOf(sourceRate, outputRate, finalRate)
@@ -211,7 +211,7 @@ object PipelineScorer {
                     .filter { it != 0 }
                     .toSet()
             if (families.size > 1) {
-                add("cross_family_resample", -8)
+                add(PipelineScoreItem.KEY_CROSS_FAMILY_RESAMPLE, -8)
             }
 
             // Bit-depth chain truncation is one event (-6 max), while an unmet Hi-Res request
@@ -224,15 +224,15 @@ object PipelineScorer {
             val decoderTruncated = pipelineDepth > 0 && sourceDepth > 0 &&
                     pipelineDepth < sourceDepth
             if (hiresDepthUnavailable) {
-                add("hires_depth_unavailable", -6)
+                add(PipelineScoreItem.KEY_HIRES_DEPTH_UNAVAILABLE, -6)
             }
             if (decoderTruncated) {
-                add("decoded_depth_below_source", -6)
+                add(PipelineScoreItem.KEY_DECODED_DEPTH_BELOW_SOURCE, -6)
             } else if (!hiresDepthUnavailable) {
                 if (resolvedDepth > 0 && sourceDepth > 0 && resolvedDepth < sourceDepth) {
-                    add("resolved_depth_below_source", -6)
+                    add(PipelineScoreItem.KEY_RESOLVED_DEPTH_BELOW_SOURCE, -6)
                 } else if (resolvedDepth > 0 && pipelineDepth > 0 && resolvedDepth < pipelineDepth) {
-                    add("resolved_depth_below_pipeline", -6)
+                    add(PipelineScoreItem.KEY_RESOLVED_DEPTH_BELOW_PIPELINE, -6)
                 }
             }
         }
@@ -348,81 +348,81 @@ object PipelineScorer {
         if (tempoActive) depth += 2
         if (replayGainActive) depth += 1
         if (prefs.crossfadeEnabled) depth += 1
-        add("dsp_chain_depth", minOf(MAX_CHAIN_DEPTH_POINTS, depth) * SCALE)
+        add(PipelineScoreItem.KEY_DSP_CHAIN_DEPTH, minOf(MAX_CHAIN_DEPTH_POINTS, depth) * SCALE)
 
         // Equalizer
-        add("eq_active_bands", eq.activeBands * 180)
+        add(PipelineScoreItem.KEY_EQ_ACTIVE_BANDS, eq.activeBands * 180)
         if (prefs.parametricEq) {
-            add("eq_parametric_q", eq.qChangedBands * 150)
-            add("eq_parametric_filter_type", eq.typeChangedBands * 225)
+            add(PipelineScoreItem.KEY_EQ_PARAMETRIC_Q, eq.qChangedBands * 150)
+            add(PipelineScoreItem.KEY_EQ_PARAMETRIC_FILTER_TYPE, eq.typeChangedBands * 225)
         }
 
         // Hi-res float output path ("Float extended dynamic range"). This axis measures what
         // the user switched on, so it follows the preference only; whether the output device
         // can carry 32-bit is judged on the fidelity axis (see hires_depth_unavailable).
         if (prefs.hiresOutputEnabled) {
-            add("hires_float_output", 5 * SCALE)
+            add(PipelineScoreItem.KEY_HIRES_FLOAT_OUTPUT, 5 * SCALE)
         }
 
         // Tone
-        if (bassPoints > 0) add("tone_bass", bassPoints * SCALE)
-        if (treblePoints > 0) add("tone_treble", treblePoints * SCALE)
+        if (bassPoints > 0) add(PipelineScoreItem.KEY_TONE_BASS, bassPoints * SCALE)
+        if (treblePoints > 0) add(PipelineScoreItem.KEY_TONE_TREBLE, treblePoints * SCALE)
 
         // Reverb
-        if (reverbPoints > 0) add("reverb", reverbPoints * SCALE)
+        if (reverbPoints > 0) add(PipelineScoreItem.KEY_REVERB, reverbPoints * SCALE)
 
         // Stereo width: +1..+4, nothing at natural 1.0
-        if (widthPoints > 0) add("stereo_width", widthPoints * SCALE)
+        if (widthPoints > 0) add(PipelineScoreItem.KEY_STEREO_WIDTH, widthPoints * SCALE)
 
         // Compressor / limiter
         if (prefs.nightModeEnabled) {
-            add("limiter", 3 * SCALE)
+            add(PipelineScoreItem.KEY_LIMITER, 3 * SCALE)
         }
 
         // ReplayGain: tied to the preference so enabling it counts consistently on every
         // track, including tracks whose applied gain happens to land on 0 dB.
         if (replayGainActive) {
-            add("replay_gain", 3 * SCALE)
+            add(PipelineScoreItem.KEY_REPLAY_GAIN, 3 * SCALE)
         }
 
         // Resampling performed inside the app's own DSP chain. Hardware/HAL resampling is a
         // fidelity loss (penalised on the other axis), not something the user switched on,
         // so it must not move the DSP score when the output device changes.
         if (snapshot.resamplerType.contains("Software", ignoreCase = true)) {
-            add("resampling", 6 * SCALE)
+            add(PipelineScoreItem.KEY_RESAMPLING, 6 * SCALE)
         }
 
         // Tempo / speed / pitch
         if (tempoActive) {
-            add("playback_speed", 2 * SCALE)
+            add(PipelineScoreItem.KEY_PLAYBACK_SPEED, 2 * SCALE)
         }
 
         // Preamp
         if (preampActive) {
-            add("preamp", 2 * SCALE)
+            add(PipelineScoreItem.KEY_PREAMP, 2 * SCALE)
         }
 
         // Fades
         if (prefs.crossfadeEnabled) {
-            add("fade_crossfade", 2 * SCALE)
+            add(PipelineScoreItem.KEY_FADE_CROSSFADE, 2 * SCALE)
         }
         if (prefs.crossfadeEnabled && prefs.crossfadeManualSkip) {
-            add("fade_manual_skip", 2 * SCALE)
+            add(PipelineScoreItem.KEY_FADE_MANUAL_SKIP, 2 * SCALE)
         }
 
         // Mono downmix
         if (monoDownmixActive) {
-            add("mono_downmix", 1 * SCALE)
+            add(PipelineScoreItem.KEY_MONO_DOWNMIX, 1 * SCALE)
         }
 
         // Balance off-centre
         if (balanceActive) {
-            add("balance", 1 * SCALE)
+            add(PipelineScoreItem.KEY_BALANCE, 1 * SCALE)
         }
 
         // Tape saturation (Felicity-specific stage, outside the reference rubric)
         if (saturationPoints > 0) {
-            add("tape_saturation", saturationPoints * SCALE)
+            add(PipelineScoreItem.KEY_TAPE_SATURATION, saturationPoints * SCALE)
         }
 
         return PipelineScore(items.sumOf { it.points }, items)
