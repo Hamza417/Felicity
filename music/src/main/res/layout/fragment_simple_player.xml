@@ -23,29 +23,23 @@
         app:navigationPaddingRequired="true"
         app:statusPaddingRequired="true">
 
-        <!-- Top Context Bar: Queue & Shuffle -->
+        <!-- Top Utility Bar: Search, Sleep Timer & Menu -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="@dimen/padding_20"
-            android:layout_marginTop="@dimen/padding_10"
+            android:layout_marginHorizontal="@dimen/padding_10"
+            android:layout_marginTop="@dimen/padding_5"
             android:clipChildren="false"
+            android:clipToPadding="false"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <app.simple.felicity.decorations.highlight.HighlightTextView
-                android:id="@+id/count"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:drawablePadding="@dimen/padding_5"
-                android:paddingHorizontal="@dimen/padding_10"
-                android:paddingVertical="@dimen/padding_5"
-                android:textSize="@dimen/text_size_12"
-                app:appFontStyle="bold"
-                app:drawableStartCompat="@drawable/ic_queue_16dp"
-                app:drawableTintStyle="accent"
-                app:highlightMode="auto"
-                app:textColorStyle="primary" />
+            <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
+                android:id="@+id/search"
+                android:layout_width="@dimen/button_size"
+                android:layout_height="@dimen/button_size"
+                android:src="@drawable/ic_search"
+                app:buttonTintType="regular" />
 
             <Space
                 android:layout_width="0dp"
@@ -53,17 +47,20 @@
                 android:layout_weight="1"
                 android:minWidth="@dimen/padding_5" />
 
-            <app.simple.felicity.decorations.highlight.HighlightTextView
-                android:id="@+id/shuffle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="@dimen/padding_10"
-                android:paddingVertical="@dimen/padding_5"
-                android:text="@string/shuffle"
-                android:textSize="@dimen/text_size_12"
-                app:appFontStyle="bold"
-                app:highlightMode="auto"
-                app:textColorStyle="primary" />
+            <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
+                android:id="@+id/sleepTimer"
+                android:layout_width="@dimen/button_size"
+                android:layout_height="@dimen/button_size"
+                android:layout_marginEnd="@dimen/padding_5"
+                android:src="@drawable/ic_timer"
+                app:buttonTintType="regular" />
+
+            <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
+                android:id="@+id/menu"
+                android:layout_width="@dimen/button_size"
+                android:layout_height="@dimen/button_size"
+                android:src="@drawable/ic_more_vert"
+                app:buttonTintType="regular" />
 
         </LinearLayout>
 
@@ -86,10 +83,11 @@
 
         </app.simple.felicity.decorations.square.SquareFrameLayout>
 
-        <!-- Lower Stack: Metadata, Pipeline Trigger, Waveform & Transport -->
+        <!-- Lower Stack: Metadata, Pipeline Trigger, Lyrics, Waveform & Transport -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="0dp"
+            android:layout_weight="1"
             android:layout_gravity="bottom"
             android:clipChildren="false"
             android:orientation="vertical">
@@ -98,7 +96,8 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="@dimen/padding_20"
+                android:layout_marginStart="@dimen/padding_20"
+                android:layout_marginEnd="@dimen/padding_10"
                 android:clipChildren="false"
                 android:gravity="top"
                 android:orientation="horizontal">
@@ -162,22 +161,33 @@
 
             </LinearLayout>
 
+            <!-- Synced Lyrics Strip -->
+            <app.simple.felicity.decorations.lrc.view.LrcLineView
+                android:id="@+id/lrc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/padding_20"
+                android:padding="@dimen/padding_5"
+                android:layout_marginTop="@dimen/padding_5"
+                app:lrcEllipsize="marquee"
+                app:lrcShowQuoteLine="true"
+                app:lrcSingleLine="true"
+                app:lrcTextAlignment="normal" />
+
             <!-- Inline Audio Pipeline Trigger -->
             <app.simple.felicity.decorations.ripple.DynamicRippleTextView
                 android:id="@+id/pcm_info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/padding_20"
-                android:layout_marginTop="@dimen/padding_10"
-                android:layout_marginBottom="@dimen/padding_5"
+                android:layout_marginTop="@dimen/padding_5"
                 android:drawablePadding="@dimen/padding_5"
                 android:ellipsize="marquee"
                 android:gravity="center_vertical"
                 android:letterSpacing="0.06"
                 android:marqueeRepeatLimit="marquee_forever"
                 android:maxLines="1"
-                android:paddingStart="0dp"
-                android:paddingEnd="@dimen/padding_10"
+                android:paddingEnd="@dimen/padding_5"
                 android:paddingVertical="@dimen/padding_5"
                 android:singleLine="true"
                 android:textAllCaps="true"
@@ -186,36 +196,25 @@
                 app:drawableEndCompat="@drawable/ic_arrow_right_16dp"
                 app:drawableStartCompat="@drawable/ic_dot_12dp"
                 app:drawableTintStyle="accent"
+                app:highlightMode="outline"
                 app:textColorStyle="secondary" />
-
-            <!-- Synced Lyrics Strip (sits off the cover art) -->
-            <app.simple.felicity.decorations.lrc.view.LrcLineView
-                android:id="@+id/lrc"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="@dimen/padding_20"
-                android:layout_marginBottom="@dimen/padding_10"
-                android:padding="@dimen/padding_5"
-                app:lrcEllipsize="marquee"
-                app:lrcShowQuoteLine="true"
-                app:lrcSingleLine="true"
-                app:lrcTextAlignment="normal" />
 
             <!-- Waveform + Transport -->
             <app.simple.felicity.decorations.views.FlexStackLayout
                 android:id="@+id/seekbar_container"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                app:justifyMode="spaceAround">
 
                 <app.simple.felicity.decorations.seekbars.WaveformSeekbar
                     android:id="@+id/seekbar"
                     android:layout_width="match_parent"
-                    android:layout_height="100dp"
-                    android:layout_gravity="bottom"
-                    app:wsbBarWidth="4dp"
+                    android:layout_height="150dp"
+                    app:wsbBarWidth="7dp"
                     app:wsbLabelEdgeMargin="@dimen/padding_20"
                     app:wsbLabelGravity="center"
-                    app:wsbLabelHighlightMode="none"
+                    app:wsbLabelHighlightMode="flat"
                     app:wsbWaveformMode="full" />
 
                 <LinearLayout
@@ -223,7 +222,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="@dimen/padding_10"
-                    android:layout_marginTop="@dimen/padding_10"
                     android:clipChildren="false"
                     android:clipToPadding="false"
                     android:gravity="center_vertical"
@@ -244,7 +242,6 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:clipChildren="false"
-                        android:clipToOutline="false"
                         android:clipToPadding="false" />
 
                     <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
@@ -262,64 +259,67 @@
 
         </LinearLayout>
 
-        <!-- Bottom Utility Dock (Carousel Spacing) -->
+        <!-- Bottom Thumb-Zone Dock: Queue, Shuffle, Visualizer & EQ -->
         <LinearLayout
             android:id="@+id/strip_container"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:layout_marginHorizontal="@dimen/padding_25"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/padding_20"
+            android:layout_marginEnd="@dimen/padding_20"
             android:layout_marginTop="@dimen/padding_10"
-            android:layout_marginBottom="@dimen/padding_25"
+            android:layout_marginBottom="@dimen/padding_20"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/button_size"
             android:orientation="horizontal">
+
+            <app.simple.felicity.decorations.highlight.HighlightTextView
+                android:id="@+id/count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:drawablePadding="@dimen/padding_5"
+                android:paddingHorizontal="@dimen/padding_10"
+                android:paddingVertical="@dimen/padding_5"
+                android:textSize="@dimen/text_size_12"
+                app:appFontStyle="bold"
+                app:drawableStartCompat="@drawable/ic_queue_16dp"
+                app:drawableTintStyle="accent"
+                app:highlightMode="auto"
+                app:textColorStyle="primary" />
+
+            <app.simple.felicity.decorations.highlight.HighlightTextView
+                android:id="@+id/shuffle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/padding_10"
+                android:paddingHorizontal="@dimen/padding_10"
+                android:paddingVertical="@dimen/padding_5"
+                android:text="@string/shuffle"
+                android:textSize="@dimen/text_size_12"
+                app:appFontStyle="bold"
+                app:highlightMode="auto"
+                app:textColorStyle="primary" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:minWidth="@dimen/padding_5" />
 
             <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
                 android:id="@+id/visualizer_button"
-                android:layout_width="0dp"
+                android:layout_width="@dimen/button_size"
                 android:layout_height="@dimen/button_size"
-                android:layout_gravity="center_vertical"
-                android:layout_marginEnd="@dimen/padding_1"
-                android:layout_weight="1"
+                android:layout_marginEnd="@dimen/padding_5"
                 android:src="@drawable/ic_graphic_eq"
                 app:buttonTintType="regular" />
 
             <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
                 android:id="@+id/equalizer"
-                android:layout_width="0dp"
+                android:layout_width="@dimen/button_size"
                 android:layout_height="@dimen/button_size"
-                android:layout_marginEnd="@dimen/padding_1"
-                android:layout_weight="1"
-                android:layout_gravity="center_vertical"
                 android:src="@drawable/ic_tune"
-                app:buttonTintType="regular" />
-
-            <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
-                android:id="@+id/search"
-                android:layout_width="0dp"
-                android:layout_height="@dimen/button_size"
-                android:layout_marginEnd="@dimen/padding_1"
-                android:layout_weight="1"
-                android:layout_gravity="center_vertical"
-                android:src="@drawable/ic_search"
-                app:buttonTintType="regular" />
-
-            <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
-                android:id="@+id/sleepTimer"
-                android:layout_width="0dp"
-                android:layout_height="@dimen/button_size"
-                android:layout_marginEnd="@dimen/padding_1"
-                android:layout_weight="1"
-                android:layout_gravity="center_vertical"
-                android:src="@drawable/ic_timer"
-                app:buttonTintType="regular" />
-
-            <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
-                android:id="@+id/menu"
-                android:layout_width="0dp"
-                android:layout_height="@dimen/button_size"
-                android:layout_weight="1"
-                android:layout_gravity="center_vertical"
-                android:src="@drawable/ic_more_vert"
                 app:buttonTintType="regular" />
 
         </LinearLayout>

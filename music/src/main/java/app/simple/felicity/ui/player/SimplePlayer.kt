@@ -106,11 +106,16 @@ class SimplePlayer : BasePlayerFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         binding.pcmInfo.typeface = Typeface.MONOSPACE
-        binding.lrc.setShowBackground(false)
-        binding.lrc.setTextSizeSp(12F)
-        binding.lrc.isSingleLine = true
+
+        if (PlayerPreferences.isShowLyrics()) {
+            binding.lrc.setShowBackground(false)
+            binding.lrc.setTextSizeSp(12F)
+            binding.lrc.isSingleLine = true
+        }
 
         binding.pager.setCarouselSidePagesVisible(visible = true)
+
+        binding.seekbarContainer.justifyMode = FlexStackLayout.JustifyMode.SPACE_EVENLY
 
         binding.pager.carouselPageTransformer = when (PlayerPreferences.getCarouselAnimation()) {
             PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> CarouselTransformers.DEPTH
