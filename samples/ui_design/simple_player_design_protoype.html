@@ -1,0 +1,1666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Felicity Music Player — Ergonomic Placement Workbench</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com"/>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+          rel="stylesheet"/>
+
+    <style>
+        :root {
+          --wb-bg: #EAEAE6;
+          --wb-panel: #FFFFFF;
+          --wb-border: #DFDFD9;
+          --wb-ink: #18181B;
+          --wb-muted: #71717A;
+        }
+
+        * {
+          box-sizing: border-box;
+          -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+          margin: 0;
+          font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+          background-color: var(--wb-bg);
+          background-image: radial-gradient(#D2D2CC 1px, transparent 1px);
+          background-size: 20px 20px;
+          color: var(--wb-ink);
+          overflow-x: hidden;
+        }
+
+        .font-display {
+          font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+        }
+
+        .font-mono-tech {
+          font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+          font-variant-numeric: tabular-nums;
+        }
+
+        .tabular-nums {
+          font-variant-numeric: tabular-nums;
+        }
+
+        /* Stage & Realistic 370x800 Android Frame */
+        .phone-stage {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          min-height: 100vh;
+          padding: 1.5rem 1rem;
+        }
+
+        .phone-bezel {
+          position: relative;
+          width: 370px;
+          height: 800px;
+          max-width: 100%;
+          border-radius: 46px;
+          padding: 9px;
+          background: linear-gradient(145deg, #27272A 0%, #141417 50%, #222226 100%);
+          box-shadow:
+            0 34px 70px -16px rgba(0, 0, 0, 0.28),
+            0 12px 28px -8px rgba(0, 0, 0, 0.16),
+            inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+          flex-shrink: 0;
+          transition: transform 0.25s ease;
+        }
+
+        @media (max-height: 850px) and (min-width: 1024px) {
+          .phone-bezel {
+            transform: scale(0.92);
+          }
+        }
+
+        @media (max-width: 420px) {
+          .phone-stage {
+            padding: 1rem 0.5rem 2rem;
+            min-height: auto;
+          }
+          .phone-bezel {
+            width: 100%;
+            max-width: 370px;
+            height: 760px;
+            border-radius: 38px;
+            padding: 8px;
+          }
+        }
+
+        /* Inner Phone Screen */
+        .phone-screen {
+          position: relative;
+          width: 100%;
+          height: 100%;
+          border-radius: 37px;
+          overflow: hidden;
+          background-color: var(--p-bg);
+          color: var(--p-ink);
+          transition: background-color 0.35s ease, color 0.3s ease;
+          display: flex;
+          flex-direction: column;
+          user-select: none;
+        }
+
+        .punch-hole {
+          position: absolute;
+          top: 10px;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 11px;
+          height: 11px;
+          border-radius: 50%;
+          background: #09090B;
+          z-index: 60;
+          box-shadow: inset 0 0 2px rgba(255, 255, 255, 0.2);
+          pointer-events: none;
+        }
+
+        /* Ambient Bottom Visualizer Canvas */
+        #ambientVisualizer {
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          width: 100%;
+          height: 220px;
+          pointer-events: none;
+          z-index: 1;
+          opacity: 0.28;
+        }
+
+        /* Foreground UI Stack */
+        .screen-content {
+          position: relative;
+          z-index: 10;
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          min-height: 0;
+        }
+
+        /* Felicity Pill Style (Queue & Shuffle) */
+        .felicity-pill {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          height: 32px;
+          padding: 0 12px;
+          border-radius: 999px;
+          background-color: var(--p-pill-bg);
+          color: var(--p-ink);
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: -0.01em;
+          transition:
+            background-color 0.2s ease,
+            color 0.2s ease,
+            transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1),
+            box-shadow 0.2s ease;
+          cursor: pointer;
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
+
+        .felicity-pill:active {
+          transform: scale(0.93);
+        }
+
+        .felicity-pill.compact-icon {
+          width: 34px;
+          padding: 0;
+        }
+
+        .felicity-pill.is-active {
+          background-color: var(--p-accent-soft);
+          color: var(--p-accent);
+          box-shadow: inset 0 0 0 1px var(--p-accent-border);
+        }
+
+        /* Framed Album Art */
+        .artwork-stage {
+          flex: 1;
+          min-height: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: padding 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .artwork-stage.grid-flush {
+          padding: 6px 20px;
+        }
+
+        .artwork-stage.grid-narrow {
+          padding: 10px 44px;
+        }
+
+        .artwork-card {
+          height: 100%;
+          max-height: 100%;
+          max-width: 100%;
+          aspect-ratio: 1 / 1;
+          border-radius: 20px;
+          overflow: hidden;
+          position: relative;
+          box-shadow:
+            0 20px 38px -14px rgba(80, 18, 18, 0.32),
+            0 6px 14px -4px rgba(0, 0, 0, 0.12);
+          border: 1px solid var(--p-cover-border);
+          transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        /* Icon Buttons */
+        .icon-btn {
+          width: 38px;
+          height: 38px;
+          border-radius: 999px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--p-ink);
+          transition: opacity 0.2s ease, transform 0.15s ease, background-color 0.2s ease, color 0.2s ease;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+
+        .icon-btn:hover {
+          background-color: var(--p-hover);
+        }
+
+        .icon-btn:active {
+          transform: scale(0.9);
+        }
+
+        .utility-icon {
+          opacity: var(--p-utility-alpha, 0.62);
+        }
+
+        .utility-icon:hover {
+          opacity: 1;
+        }
+
+        /* Soft Circular Play/Pause Button (58px) */
+        .play-circle-btn {
+          width: 58px;
+          height: 58px;
+          border-radius: 999px;
+          background-color: var(--p-play-bg);
+          color: var(--p-ink);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.12);
+          transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.25s ease;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+
+        .play-circle-btn:active {
+          transform: scale(0.92);
+        }
+
+        .transport-sub-btn {
+          width: 36px;
+          height: 36px;
+          border-radius: 999px;
+          background-color: var(--p-transport-sub-bg);
+          color: var(--p-ink);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: transform 0.15s ease, background-color 0.2s ease;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+
+        .transport-sub-btn:active {
+          transform: scale(0.9);
+        }
+
+        /* Heart Pop */
+        @keyframes heartPop {
+          0% { transform: scale(1); }
+          45% { transform: scale(1.26); }
+          100% { transform: scale(1); }
+        }
+        .heart-pop {
+          animation: heartPop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* Ergonomic Thumb Reach Overlay */
+        #thumbReachOverlay {
+          position: absolute;
+          inset: 0;
+          z-index: 45;
+          pointer-events: none;
+          opacity: 0;
+          transition: opacity 0.28s ease;
+        }
+
+        #thumbReachOverlay.visible {
+          opacity: 1;
+        }
+
+        /* Slide-up Bottom Sheets inside Phone */
+        .sheet-backdrop {
+          position: absolute;
+          inset: 0;
+          background: rgba(0, 0, 0, 0.38);
+          backdrop-filter: blur(3px);
+          z-index: 70;
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.25s ease;
+        }
+        .sheet-backdrop.open {
+          opacity: 1;
+          pointer-events: auto;
+        }
+
+        .phone-sheet {
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          max-height: 70%;
+          background: var(--p-sheet-bg);
+          color: var(--p-ink);
+          border-top-left-radius: 24px;
+          border-top-right-radius: 24px;
+          border-top: 1px solid var(--p-border);
+          z-index: 80;
+          transform: translateY(105%);
+          transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+          display: flex;
+          flex-direction: column;
+          box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.18);
+        }
+        .phone-sheet.open {
+          transform: translateY(0);
+        }
+
+        /* Phone Toast */
+        .phone-toast {
+          position: absolute;
+          top: 46px;
+          left: 50%;
+          transform: translateX(-50%) translateY(-10px);
+          background: rgba(20, 20, 22, 0.88);
+          color: #FFFFFF;
+          font-size: 11px;
+          font-weight: 500;
+          padding: 5px 12px;
+          border-radius: 999px;
+          backdrop-filter: blur(8px);
+          z-index: 95;
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.2s ease, transform 0.2s ease;
+          white-space: nowrap;
+        }
+        .phone-toast.show {
+          opacity: 1;
+          transform: translateX(-50%) translateY(0);
+        }
+
+        /* Side Panel Controls */
+        .sample-card {
+          width: 100%;
+          text-align: left;
+          padding: 10px 12px;
+          border-radius: 12px;
+          border: 1px solid #E4E4E7;
+          background: #FFFFFF;
+          transition: all 0.18s ease;
+          cursor: pointer;
+        }
+
+        .sample-card:hover {
+          border-color: #D4D4D8;
+          background: #FAFAFA;
+        }
+
+        .sample-card.active {
+          border-color: #18181B;
+          background: #18181B;
+          color: #FFFFFF;
+          box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.2);
+        }
+
+        .seg-btn {
+          font-size: 11.5px;
+          font-weight: 500;
+          padding: 6px 8px;
+          border-radius: 8px;
+          color: #52525B;
+          transition: all 0.16s ease;
+          text-align: center;
+          cursor: pointer;
+          border: 1px solid transparent;
+        }
+        .seg-btn:hover {
+          color: #18181B;
+        }
+        .seg-btn.active {
+          background: #FFFFFF;
+          color: #18181B;
+          font-weight: 600;
+          border-color: #E4E4E7;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row">
+
+<!-- ===================================================================== -->
+<!-- SIDE WORKBENCH PANEL                                                  -->
+<!-- ===================================================================== -->
+<aside class="w-full lg:w-[360px] xl:w-[388px] bg-white border-b lg:border-b-0 lg:border-r border-[#DFDFD9] flex-shrink-0 lg:h-screen lg:sticky lg:top-0 overflow-y-auto z-40">
+    <div class="p-4 lg:p-5 space-y-5">
+
+        <!-- Header -->
+        <div class="flex items-center justify-between pb-3 border-b border-[#EFEFEB]">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-[#9E2A2B]"></span>
+                    <h1 class="font-display text-sm font-bold tracking-tight text-zinc-900">Felicity
+                                                                                            Ergonomic
+                                                                                            Lab</h1>
+                </div>
+                <p class="text-[11px] text-zinc-500 mt-0.5">Queue &amp; Shuffle Reachability
+                                                            Workbench · 370×800</p>
+            </div>
+            <label for="customCoverInput"
+                   class="text-[11px] font-semibold text-zinc-700 hover:text-zinc-950 bg-zinc-100 hover:bg-zinc-200/80 px-2.5 py-1.5 rounded-lg cursor-pointer transition flex items-center gap-1.5">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+                Cover Art
+            </label>
+            <input type="file" id="customCoverInput" accept="image/*" class="hidden"/>
+        </div>
+
+        <!-- 4 Layout Samples Switcher -->
+        <div>
+            <label class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">Layout
+                                                                                                       Sample</label>
+            <div class="space-y-1.5" id="sampleSwitcher">
+                <button class="sample-card active" data-sample="sampleA">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold">Sample A · Flip by Tap Frequency</span>
+                        <span class="font-mono-tech text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400">REC</span>
+                    </div>
+                    <p class="text-[11px] opacity-75 mt-0.5 leading-snug">Utilities move up top;
+                                                                          Queue &amp; Shuffle drop
+                                                                          into the bottom thumb
+                                                                          dock.</p>
+                </button>
+
+                <button class="sample-card" data-sample="sampleB">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold">Sample B · Zero Top Bar</span>
+                        <span class="font-mono-tech text-[9.5px] px-1.5 py-0.5 rounded bg-zinc-500/15 opacity-80">MAX ART</span>
+                    </div>
+                    <p class="text-[11px] opacity-75 mt-0.5 leading-snug">No top bar at all; Search
+                                                                          &amp; Timer tuck one tap
+                                                                          inside the bottom
+                                                                          Menu.</p>
+                </button>
+
+                <button class="sample-card" data-sample="sampleC">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold">Sample C · Mid-Screen Bar</span>
+                        <span class="font-mono-tech text-[9.5px] px-1.5 py-0.5 rounded bg-zinc-500/15 opacity-80">HYBRID</span>
+                    </div>
+                    <p class="text-[11px] opacity-75 mt-0.5 leading-snug">Queue &amp; Shuffle sit
+                                                                          below album art; full
+                                                                          5-icon utility dock stays
+                                                                          at bottom.</p>
+                </button>
+
+                <button class="sample-card" data-sample="current">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold">Current Layout (Before)</span>
+                        <span class="font-mono-tech text-[9.5px] px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500">HARD REACH</span>
+                    </div>
+                    <p class="text-[11px] opacity-75 mt-0.5 leading-snug">Queue &amp; Shuffle
+                                                                          stranded at the top edge;
+                                                                          5 utility icons occupy the
+                                                                          thumb zone.</p>
+                </button>
+            </div>
+        </div>
+
+        <!-- Thumb-Reach Overlay Controls -->
+        <div class="p-3 rounded-xl bg-zinc-50 border border-zinc-200/80 space-y-2.5">
+            <div class="flex items-center justify-between">
+                <div>
+                    <div class="text-xs font-semibold text-zinc-800">Show Thumb Reach Zone</div>
+                    <div class="text-[11px] text-zinc-500">One-handed ergonomic arc overlay</div>
+                </div>
+                <button id="reachToggleBtn" role="switch" aria-checked="true"
+                        class="relative inline-flex h-5 w-9 items-center rounded-full bg-zinc-900 transition-colors cursor-pointer">
+                    <span id="reachToggleKnob"
+                          class="inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform"
+                          style="transform: translateX(18px);"></span>
+                </button>
+            </div>
+
+            <div id="handSelectorRow" class="grid grid-cols-2 gap-1 p-1 bg-zinc-200/70 rounded-lg">
+                <button class="seg-btn active" data-hand="right">Right-Hand</button>
+                <button class="seg-btn" data-hand="left">Left-Hand</button>
+            </div>
+
+            <div class="flex items-center justify-between text-[10.5px] text-zinc-600 pt-0.5">
+                <span class="flex items-center gap-1.5"><span
+                        class="w-2.5 h-2.5 rounded-full bg-emerald-500/70"></span>Natural</span>
+                <span class="flex items-center gap-1.5"><span
+                        class="w-2.5 h-2.5 rounded-full bg-amber-400/80"></span>Stretch</span>
+                <span class="flex items-center gap-1.5"><span
+                        class="w-2.5 h-2.5 rounded-full bg-rose-500/70"></span>Unreachable</span>
+            </div>
+        </div>
+
+        <!-- Polish Controls Grid -->
+        <div class="space-y-3">
+            <!-- Shuffle Pill Style (Samples A & B) -->
+            <div id="shuffleStyleGroup">
+                <div class="flex items-center justify-between mb-1">
+                    <label class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Shuffle
+                                                                                                    Pill
+                                                                                                    Style</label>
+                    <span class="text-[10px] text-zinc-400">Samples A &amp; B</span>
+                </div>
+                <div class="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-xl"
+                     id="shuffleStyleControl">
+                    <button class="seg-btn active" data-shufflestyle="text">Text Pill (Shuffle)
+                    </button>
+                    <button class="seg-btn" data-shufflestyle="icon">Compact Icon</button>
+                </div>
+            </div>
+
+            <!-- Cover Art Width -->
+            <div>
+                <label class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Cover
+                                                                                                           Art
+                                                                                                           Width</label>
+                <div class="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-xl"
+                     id="coverWidthControl">
+                    <button class="seg-btn active" data-coverwidth="flush">Flush 20dp Grid</button>
+                    <button class="seg-btn" data-coverwidth="narrow">Narrow Inset</button>
+                </div>
+            </div>
+
+            <!-- Utility Hierarchy & Surface Theme -->
+            <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Utility
+                                                                                                               Icons</label>
+                    <div class="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-xl"
+                         id="utilityAlphaControl">
+                        <button class="seg-btn active" data-alpha="0.62">0.62</button>
+                        <button class="seg-btn" data-alpha="1">1.0</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Surface</label>
+                    <div class="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-xl"
+                         id="themeControl">
+                        <button class="seg-btn active" data-theme="light">Light</button>
+                        <button class="seg-btn" data-theme="dark">Obsidian</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Live Reachability Breakdown Card -->
+        <div class="p-3.5 rounded-xl bg-zinc-900 text-zinc-100 space-y-2.5">
+            <div class="flex items-center justify-between">
+                <span class="font-display text-xs font-bold tracking-tight">Reachability Breakdown</span>
+                <span id="breakdownScore"
+                      class="font-mono-tech text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">OPTIMAL</span>
+            </div>
+            <div class="space-y-1.5 text-[11.5px]" id="breakdownRows">
+                <!-- Populated dynamically -->
+            </div>
+        </div>
+
+    </div>
+</aside>
+
+<!-- ===================================================================== -->
+<!-- MAIN PHONE PREVIEW STAGE                                              -->
+<!-- ===================================================================== -->
+<main class="flex-1 phone-stage">
+    <div class="phone-bezel">
+        <div class="punch-hole"></div>
+
+        <div id="phoneScreen" class="phone-screen">
+            <!-- Toast -->
+            <div id="phoneToast" class="phone-toast"></div>
+
+            <!-- Subtle Ambient Bottom Visualizer -->
+            <canvas id="ambientVisualizer" width="352" height="220"></canvas>
+
+            <!-- Ergonomic Thumb-Reach Arc SVG Overlay -->
+            <div id="thumbReachOverlay" class="visible">
+                <svg id="thumbReachSvg" viewBox="0 0 352 782" class="w-full h-full block"
+                     preserveAspectRatio="none"></svg>
+            </div>
+
+            <!-- Main Foreground Screen Content -->
+            <div class="screen-content">
+
+                <!-- Android Status Bar (8:46, 0.31 KB/s, BT, Signal, Wi-Fi, 19%) -->
+                <div class="flex items-center justify-between px-6 pt-3 pb-1 text-[11.5px] font-semibold tracking-tight flex-shrink-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="tabular-nums">8:46</span>
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" class="opacity-70">
+                            <rect x="4" y="4" width="16" height="16" rx="3"
+                                  transform="rotate(45 12 12)"/>
+                        </svg>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[8.5px] leading-none text-right opacity-80 font-mono-tech">0.31<br/>KB/s</span>
+                        <!-- Bluetooth -->
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+                             stroke-linejoin="round">
+                            <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/>
+                        </svg>
+                        <!-- Signal -->
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M2 20h3v-4H2v4zm5 0h3v-8H7v8zm5 0h3v-12h-3v12zm5 0h3V4h-3v16z"/>
+                        </svg>
+                        <!-- Wi-Fi -->
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2.3" stroke-linecap="round"
+                             stroke-linejoin="round">
+                            <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+                            <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+                            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                            <line x1="12" y1="20" x2="12.01" y2="20"/>
+                        </svg>
+                        <!-- Battery 19% -->
+                        <div class="flex items-center gap-0.5 px-1.5 py-0.5 rounded-[4px] bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-mono-tech text-[9.5px] font-bold">
+                            19
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DYNAMIC TOP BAR SLOT (Populated per Sample) -->
+                <div id="topBarSlot"
+                     class="px-5 pt-1 pb-1 flex items-center justify-between flex-shrink-0 transition-all duration-300"></div>
+
+                <!-- FRAMED ALBUM ARTWORK STAGE -->
+                <div id="artworkStage" class="artwork-stage grid-flush">
+                    <div class="artwork-card">
+                        <canvas id="coverCanvas" width="640" height="640"
+                                class="w-full h-full object-cover block"></canvas>
+                    </div>
+                </div>
+
+                <!-- DYNAMIC MID-SCREEN SLOT (Used in Sample C) -->
+                <div id="midBarSlot"
+                     class="px-5 pt-1 pb-1.5 flex items-center justify-between flex-shrink-0 hidden"></div>
+
+                <!-- METADATA BLOCK (Title + Heart, Artist, Album) -->
+                <div class="px-5 pt-2 flex-shrink-0">
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="font-display text-[23px] font-extrabold tracking-tight leading-tight truncate flex-1">
+                            'Till I Collapse (Feat. Nate Dogg)</h2>
+                        <button id="favBtn" class="icon-btn -mr-1.5" aria-label="Favorite">
+                            <svg id="favIcon" width="21" height="21" viewBox="0 0 24 24" fill="none"
+                                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                                 stroke-linejoin="round">
+                                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                            </svg>
+                        </button>
+                    </div>
+                    <p class="text-[14px] font-medium leading-snug truncate"
+                       style="color: var(--p-ink-muted);">Eminem</p>
+                    <p class="text-[13.5px] leading-snug truncate mt-0.5"
+                       style="color: var(--p-ink-muted); opacity: 0.72;">The Eminem Show</p>
+                </div>
+
+                <!-- INLINE AUDIO PIPELINE TRIGGER -->
+                <div class="px-5 pt-3 flex-shrink-0">
+                    <button id="pcmInfoBtn"
+                            class="inline-flex items-center gap-2 font-mono-tech text-[10.5px] font-semibold tracking-[0.06em] uppercase py-1 pr-2 rounded-md hover:bg-black/5 transition cursor-pointer"
+                            style="color: var(--p-ink-muted);" title="Inspect Audio Pipeline">
+                        <span class="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                              style="background-color: var(--p-accent);"></span>
+                        <span>FLAC · 16-BIT · 44.1 KHZ · 942 KBPS</span>
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+                             stroke-linejoin="round" class="opacity-55">
+                            <polyline points="9 18 15 12 9 6"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- SYNCED LYRICS STRIP -->
+                <div class="px-5 pt-2 pb-1.5 flex-shrink-0">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-[3px] h-[16px] rounded-full flex-shrink-0"
+                              style="background-color: var(--p-accent);"></span>
+                        <p id="syncedLyricText" class="text-[12.5px] font-semibold truncate"
+                           style="color: var(--p-ink); opacity: 0.86;">Women are caught in webs spin
+                                                                       and hock venom</p>
+                    </div>
+                </div>
+
+                <!-- WAVEFORM SEEKBAR + TABULAR TIMESTAMPS -->
+                <div class="px-5 pt-1.5 flex-shrink-0">
+                    <div id="waveformContainer"
+                         class="w-full h-[54px] relative cursor-pointer touch-none">
+                        <canvas id="waveformCanvas" class="w-full h-full block"></canvas>
+                    </div>
+                    <div class="flex items-center justify-between mt-1 font-mono-tech text-[11px] font-semibold"
+                         style="color: var(--p-ink-muted);">
+                        <span id="currentTimeLabel">01:11</span>
+                        <span id="totalTimeLabel">04:57</span>
+                    </div>
+                </div>
+
+                <!-- TRANSPORT CONTROLS ROW -->
+                <div class="px-3 pt-2 pb-1 flex items-center justify-between flex-shrink-0">
+                    <!-- Repeat -->
+                    <button id="repeatBtn" class="icon-btn relative" aria-label="Repeat">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                             stroke-linejoin="round">
+                            <polyline points="17 1 21 5 17 9"/>
+                            <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+                            <polyline points="7 23 3 19 7 15"/>
+                            <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+                        </svg>
+                        <span id="repeatDot"
+                              class="w-1 h-1 rounded-full absolute bottom-1 opacity-0 transition-opacity"
+                              style="background-color: var(--p-accent);"></span>
+                    </button>
+
+                    <!-- Center Cluster: Rewind, Prev, Play/Pause, Next, Fast-Forward -->
+                    <div class="flex items-center gap-1.5">
+                        <button id="rewBtn" class="transport-sub-btn" aria-label="Rewind 10s">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/>
+                            </svg>
+                        </button>
+                        <button id="prevBtn" class="transport-sub-btn" aria-label="Previous">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/>
+                            </svg>
+                        </button>
+                        <button id="playPauseBtn" class="play-circle-btn"
+                                aria-label="Play or Pause">
+                            <svg id="playIcon" width="25" height="25" viewBox="0 0 24 24"
+                                 fill="currentColor" class="ml-0.5">
+                                <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.2-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/>
+                            </svg>
+                            <svg id="pauseIcon" width="22" height="22" viewBox="0 0 24 24"
+                                 fill="currentColor" class="hidden">
+                                <rect x="6" y="4" width="4.5" height="16" rx="1.5"/>
+                                <rect x="13.5" y="4" width="4.5" height="16" rx="1.5"/>
+                            </svg>
+                        </button>
+                        <button id="nextBtn" class="transport-sub-btn" aria-label="Next">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
+                            </svg>
+                        </button>
+                        <button id="ffBtn" class="transport-sub-btn" aria-label="Fast Forward 10s">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <!-- Lyrics Button -->
+                    <button id="lyricsBtn" class="icon-btn" aria-label="Lyrics">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                             stroke-linejoin="round">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                            <line x1="8" y1="9" x2="16" y2="9"/>
+                            <line x1="8" y1="13" x2="13" y2="13"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- DYNAMIC BOTTOM DOCK SLOT (Populated per Sample) -->
+                <div id="bottomDockSlot"
+                     class="px-5 pt-1.5 pb-3 flex items-center justify-between flex-shrink-0"></div>
+
+                <!-- Android Gesture Indicator -->
+                <div class="w-28 h-1 rounded-full mx-auto mb-2 opacity-20 flex-shrink-0"
+                     style="background-color: var(--p-ink);"></div>
+            </div>
+
+            <!-- =============================================================== -->
+            <!-- INTERACTIVE BOTTOM SHEETS INSIDE PHONE                          -->
+            <!-- =============================================================== -->
+            <div id="sheetBackdrop" class="sheet-backdrop"></div>
+
+            <!-- 1. Queue Sheet -->
+            <div id="queueSheet" class="phone-sheet">
+                <div class="w-9 h-1 rounded-full mx-auto mt-2.5 mb-2 opacity-25"
+                     style="background-color: var(--p-ink);"></div>
+                <div class="px-5 pb-5 pt-1">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h3 class="font-display text-sm font-bold">Up Next · Queue</h3>
+                            <p class="font-mono-tech text-[10px] opacity-60">2 / 1863 · THE EMINEM
+                                                                             SHOW</p>
+                        </div>
+                        <span class="font-mono-tech text-[10px] px-2 py-0.5 rounded-full"
+                              style="background: var(--p-accent-soft); color: var(--p-accent);">LOCAL FLAC</span>
+                    </div>
+                    <div class="space-y-1.5 text-xs">
+                        <div class="flex items-center justify-between p-2 rounded-xl opacity-55">
+                            <div class="truncate pr-2"><span
+                                    class="font-mono-tech text-[10px] mr-2">01</span>Business
+                            </div>
+                            <span class="font-mono-tech text-[10px]">04:11</span>
+                        </div>
+                        <div class="flex items-center justify-between p-2.5 rounded-xl font-semibold"
+                             style="background: var(--p-accent-soft); color: var(--p-accent);">
+                            <div class="truncate pr-2"><span
+                                    class="font-mono-tech text-[10px] mr-2">02</span>'Till I
+                                                                                     Collapse (Feat.
+                                                                                     Nate Dogg)
+                            </div>
+                            <span class="font-mono-tech text-[10px]">04:57</span>
+                        </div>
+                        <div class="flex items-center justify-between p-2 rounded-xl opacity-80">
+                            <div class="truncate pr-2"><span
+                                    class="font-mono-tech text-[10px] mr-2">03</span>Cleanin' Out My
+                                                                                     Closet
+                            </div>
+                            <span class="font-mono-tech text-[10px]">04:57</span>
+                        </div>
+                        <div class="flex items-center justify-between p-2 rounded-xl opacity-80">
+                            <div class="truncate pr-2"><span
+                                    class="font-mono-tech text-[10px] mr-2">04</span>Without Me
+                            </div>
+                            <span class="font-mono-tech text-[10px]">04:50</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. Audio Pipeline Sheet -->
+            <div id="pipelineSheet" class="phone-sheet">
+                <div class="w-9 h-1 rounded-full mx-auto mt-2.5 mb-2 opacity-25"
+                     style="background-color: var(--p-ink);"></div>
+                <div class="px-5 pb-5 pt-1 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-display text-sm font-bold">Audio Signal Pipeline</h3>
+                        <span class="font-mono-tech text-[10px] px-2 py-0.5 rounded-full"
+                              style="background: var(--p-accent-soft); color: var(--p-accent);">BIT-PERFECT</span>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="p-2.5 rounded-xl border flex items-center justify-between"
+                             style="border-color: var(--p-border);">
+                            <div>
+                                <div class="font-mono-tech text-[9.5px] uppercase opacity-55">01 ·
+                                                                                              Decoder
+                                </div>
+                                <div class="text-xs font-semibold mt-0.5">FLAC · 16-bit / 44.1 kHz ·
+                                                                          942 kbps
+                                </div>
+                            </div>
+                            <span class="w-2 h-2 rounded-full"
+                                  style="background-color: var(--p-accent);"></span>
+                        </div>
+                        <div class="p-2.5 rounded-xl border flex items-center justify-between"
+                             style="border-color: var(--p-border);">
+                            <div>
+                                <div class="font-mono-tech text-[9.5px] uppercase opacity-55">02 ·
+                                                                                              Native
+                                                                                              C++
+                                                                                              DSP
+                                </div>
+                                <div class="text-xs font-semibold mt-0.5">32-bit Float Engine ·
+                                                                          ReplayGain Active
+                                </div>
+                            </div>
+                            <span class="font-mono-tech text-[10px] opacity-60">32-BIT</span>
+                        </div>
+                        <div class="p-2.5 rounded-xl border flex items-center justify-between"
+                             style="border-color: var(--p-border);">
+                            <div>
+                                <div class="font-mono-tech text-[9.5px] uppercase opacity-55">03 ·
+                                                                                              Output
+                                </div>
+                                <div class="text-xs font-semibold mt-0.5">AAudio Direct · 44.1 kHz
+                                                                          Hardware Clock
+                                </div>
+                            </div>
+                            <span class="font-mono-tech text-[10px] opacity-60">DIRECT</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Menu Action Sheet (Highlights Search & Sleep Timer in Sample B) -->
+            <div id="menuSheet" class="phone-sheet">
+                <div class="w-9 h-1 rounded-full mx-auto mt-2.5 mb-2 opacity-25"
+                     style="background-color: var(--p-ink);"></div>
+                <div class="px-5 pb-5 pt-1 space-y-2">
+                    <div class="flex items-center justify-between mb-1">
+                        <h3 class="font-display text-sm font-bold">Track &amp; Player Actions</h3>
+                        <span id="menuSheetBadge"
+                              class="font-mono-tech text-[9.5px] px-2 py-0.5 rounded-full hidden"
+                              style="background: var(--p-accent-soft); color: var(--p-accent);">1-TAP UTILITIES</span>
+                    </div>
+                    <button id="sheetSearchAction"
+                            class="w-full flex items-center gap-3 p-2.5 rounded-xl border text-left text-xs font-semibold transition cursor-pointer"
+                            style="border-color: var(--p-border);">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                             stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"/>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                        </svg>
+                        <span>Search Library &amp; Queue</span>
+                    </button>
+                    <button id="sheetTimerAction"
+                            class="w-full flex items-center gap-3 p-2.5 rounded-xl border text-left text-xs font-semibold transition cursor-pointer"
+                            style="border-color: var(--p-border);">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                             stroke-linejoin="round">
+                            <circle cx="12" cy="13" r="8"/>
+                            <path d="M12 9v4l2 2"/>
+                            <path d="M5 3 2 6"/>
+                            <path d="m22 6-3-3"/>
+                        </svg>
+                        <span>Sleep Timer (Off)</span>
+                    </button>
+                    <button class="w-full flex items-center gap-3 p-2.5 rounded-xl text-left text-xs font-medium opacity-75 hover:opacity-100 cursor-pointer"
+                            onclick="closeAllSheets(); showToast('Track Tags & Info');">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                             stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/>
+                            <line x1="12" y1="16" x2="12" y2="12"/>
+                            <line x1="12" y1="8" x2="12.01" y2="8"/>
+                        </svg>
+                        <span>Tag Editor &amp; File Properties</span>
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</main>
+
+<script>
+    /**
+     * Felicity Music Player — Ergonomic Placement Workbench
+     * Compares 4 Now Playing layouts with interactive playback, waveform scrubbing,
+     * Right/Left-hand thumb-reach arc overlay, and native-feeling bottom sheets.
+     */
+
+    const DURATION = 297; // 04:57
+    const LYRICS = [
+      { time: 0,   text: "Cause sometimes you just feel tired, feel weak..." },
+      { time: 28,  text: "And when you feel weak, you feel like you wanna just give up" },
+      { time: 52,  text: "'Til the roof comes off, 'til the lights go out" },
+      { time: 68,  text: "Women are caught in webs spin and hock venom" },
+      { time: 86,  text: "Adrenaline shots of penicillin could not get the illin' to stop" },
+      { time: 112, text: "Amoxicillin's just not real enough" },
+      { time: 145, text: "Music is like magic, there's a certain feelin' you get" },
+      { time: 188, text: "'Til I collapse I'm spillin' these raps long as you feel 'em" },
+      { time: 235, text: "Soon as a verse starts, I eat at an MC's heart" }
+    ];
+
+    const state = {
+      sample: 'sampleA',        // 'sampleA' | 'sampleB' | 'sampleC' | 'current'
+      showReach: true,
+      hand: 'right',            // 'right' | 'left'
+      shuffleStyle: 'text',     // 'text' | 'icon'
+      coverWidth: 'flush',      // 'flush' | 'narrow'
+      utilityAlpha: '0.62',     // '0.62' | '1'
+      theme: 'light',           // 'light' | 'dark'
+      isPlaying: false,
+      currentTime: 71,          // 01:11
+      shuffleActive: true,
+      repeatActive: false,
+      favorite: false,
+      customCoverImg: null,
+      isDraggingSeek: false,
+      waveformBars: []
+    };
+
+    // Deterministic 58-bar waveform matching the Eminem Show track profile
+    function buildWaveformBars(count = 58) {
+      const bars = [];
+      for (let i = 0; i < count; i++) {
+        const x = i / count;
+        const env = Math.sin(x * Math.PI) * 0.58 + 0.42;
+        const w1 = Math.sin(i * 0.52) * 0.22;
+        const w2 = Math.cos(i * 1.15) * 0.16;
+        const pseudo = Math.abs((Math.sin(i * 19.37 + 4.2) * 43758.5453) % 1);
+        bars.push(Math.max(0.16, Math.min(0.96, env * 0.65 + w1 + w2 + pseudo * 0.28)));
+      }
+      return bars;
+    }
+    state.waveformBars = buildWaveformBars(58);
+
+    // DOM References
+    const phoneScreen = document.getElementById('phoneScreen');
+    const topBarSlot = document.getElementById('topBarSlot');
+    const midBarSlot = document.getElementById('midBarSlot');
+    const bottomDockSlot = document.getElementById('bottomDockSlot');
+    const artworkStage = document.getElementById('artworkStage');
+    const coverCanvas = document.getElementById('coverCanvas');
+    const coverCtx = coverCanvas.getContext('2d');
+    const waveformContainer = document.getElementById('waveformContainer');
+    const waveformCanvas = document.getElementById('waveformCanvas');
+    const waveCtx = waveformCanvas.getContext('2d');
+    const ambientCanvas = document.getElementById('ambientVisualizer');
+    const ambientCtx = ambientCanvas.getContext('2d');
+    const currentTimeLabel = document.getElementById('currentTimeLabel');
+    const syncedLyricText = document.getElementById('syncedLyricText');
+    const playIcon = document.getElementById('playIcon');
+    const pauseIcon = document.getElementById('pauseIcon');
+    const thumbReachOverlay = document.getElementById('thumbReachOverlay');
+    const thumbReachSvg = document.getElementById('thumbReachSvg');
+    const sheetBackdrop = document.getElementById('sheetBackdrop');
+    const phoneToast = document.getElementById('phoneToast');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      phoneToast.textContent = msg;
+      phoneToast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => phoneToast.classList.remove('show'), 1600);
+    }
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    // =========================================================================
+    // 1. PROCEDURAL CRIMSON STAGE CURTAIN ALBUM ART
+    // =========================================================================
+    function renderCoverArt() {
+      const w = coverCanvas.width;
+      const h = coverCanvas.height;
+      coverCtx.clearRect(0, 0, w, h);
+
+      if (state.customCoverImg) {
+        const img = state.customCoverImg;
+        const scale = Math.max(w / img.width, h / img.height);
+        const dw = img.width * scale;
+        const dh = img.height * scale;
+        coverCtx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        return;
+      }
+
+      // Dark stage background
+      coverCtx.fillStyle = '#090707';
+      coverCtx.fillRect(0, 0, w, h);
+
+      // Warm wood stage floor
+      const floorGrad = coverCtx.createLinearGradient(0, h * 0.78, 0, h);
+      floorGrad.addColorStop(0, '#36180E');
+      floorGrad.addColorStop(0.5, '#592917');
+      floorGrad.addColorStop(1, '#1E0D07');
+      coverCtx.fillStyle = floorGrad;
+      coverCtx.fillRect(0, h * 0.78, w, h * 0.22);
+
+      // Left & Right Velvet Stage Curtains
+      const drawCurtain = (side) => {
+        coverCtx.save();
+        coverCtx.beginPath();
+        if (side === 'left') {
+          coverCtx.moveTo(0, 0);
+          coverCtx.lineTo(w * 0.48, 0);
+          coverCtx.quadraticCurveTo(w * 0.34, h * 0.45, w * 0.16, h * 0.80);
+          coverCtx.lineTo(0, h * 0.80);
+        } else {
+          coverCtx.moveTo(w, 0);
+          coverCtx.lineTo(w * 0.52, 0);
+          coverCtx.quadraticCurveTo(w * 0.66, h * 0.45, w * 0.84, h * 0.80);
+          coverCtx.lineTo(w, h * 0.80);
+        }
+        coverCtx.closePath();
+
+        const cGrad = coverCtx.createLinearGradient(0, 0, w, 0);
+        cGrad.addColorStop(0, '#4A0D10');
+        cGrad.addColorStop(0.25, '#8A191E');
+        cGrad.addColorStop(0.5, '#520E12');
+        cGrad.addColorStop(0.75, '#8A191E');
+        cGrad.addColorStop(1, '#3E0A0D');
+        coverCtx.fillStyle = cGrad;
+        coverCtx.fill();
+
+        // Curtain vertical velvet folds
+        coverCtx.clip();
+        for (let i = 0; i < 18; i++) {
+          const fx = (i / 18) * w;
+          coverCtx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.28)' : 'rgba(255,120,100,0.08)';
+          coverCtx.fillRect(fx, 0, w / 28, h * 0.82);
+        }
+        coverCtx.restore();
+      };
+      drawCurtain('left');
+      drawCurtain('right');
+
+      // Gold curtain fringe along bottom edge
+      coverCtx.fillStyle = '#C89B3C';
+      coverCtx.fillRect(0, h * 0.785, w * 0.18, 9);
+      coverCtx.fillRect(w * 0.82, h * 0.785, w * 0.18, 9);
+
+      // Warm stage spotlight glow
+      const spot = coverCtx.createRadialGradient(w * 0.36, h * 0.44, 10, w * 0.36, h * 0.44, w * 0.24);
+      spot.addColorStop(0, 'rgba(220, 72, 58, 0.32)');
+      spot.addColorStop(1, 'rgba(220, 72, 58, 0)');
+      coverCtx.fillStyle = spot;
+      coverCtx.fillRect(0, 0, w, h);
+
+      // Vintage Microphone Stand
+      coverCtx.strokeStyle = '#191414';
+      coverCtx.lineWidth = 6;
+      coverCtx.beginPath();
+      coverCtx.moveTo(w * 0.32, h * 0.44);
+      coverCtx.lineTo(w * 0.32, h * 0.86);
+      coverCtx.stroke();
+
+      // Mic stand base
+      coverCtx.fillStyle = '#151010';
+      coverCtx.beginPath();
+      coverCtx.ellipse(w * 0.32, h * 0.865, 36, 9, 0, 0, Math.PI * 2);
+      coverCtx.fill();
+
+      // Angled mic head
+      coverCtx.strokeStyle = '#D4D0CC';
+      coverCtx.lineWidth = 5;
+      coverCtx.beginPath();
+      coverCtx.moveTo(w * 0.30, h * 0.45);
+      coverCtx.lineTo(w * 0.36, h * 0.41);
+      coverCtx.stroke();
+
+      // Bold Stage Typography
+      coverCtx.textAlign = 'center';
+      coverCtx.fillStyle = 'rgba(250, 248, 245, 0.94)';
+      coverCtx.font = '800 66px "Plus Jakarta Sans", sans-serif';
+      coverCtx.fillText('EMINEM', w * 0.5, h * 0.20);
+
+      coverCtx.fillStyle = 'rgba(235, 224, 212, 0.82)';
+      coverCtx.font = '700 18px "JetBrains Mono", monospace';
+      coverCtx.fillText('THE  EMINEM  SHOW', w * 0.5, h * 0.255);
+    }
+
+    // =========================================================================
+    // 2. THEME & ERGONOMIC OVERLAY
+    // =========================================================================
+    function applyTheme() {
+      const isDark = state.theme === 'dark';
+      const s = phoneScreen.style;
+
+      s.setProperty('--p-bg', isDark ? '#0E1012' : '#F7F8F6');
+      s.setProperty('--p-sheet-bg', isDark ? '#181A1E' : '#FFFFFF');
+      s.setProperty('--p-ink', isDark ? '#F4F4F5' : '#18181B');
+      s.setProperty('--p-ink-muted', isDark ? '#A1A1AA' : '#5E5E66');
+      s.setProperty('--p-pill-bg', isDark ? 'rgba(255,255,255,0.09)' : '#EAEAE6');
+      s.setProperty('--p-play-bg', isDark ? 'rgba(255,255,255,0.12)' : '#EFEFED');
+      s.setProperty('--p-transport-sub-bg', isDark ? 'rgba(255,255,255,0.06)' : '#F1F1EE');
+      s.setProperty('--p-hover', isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)');
+      s.setProperty('--p-border', isDark ? 'rgba(255,255,255,0.10)' : 'rgba(24,24,27,0.09)');
+      s.setProperty('--p-cover-border', isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)');
+      s.setProperty('--p-accent', isDark ? '#E06D5B' : '#9E382D');
+      s.setProperty('--p-accent-soft', isDark ? 'rgba(224,109,91,0.18)' : 'rgba(158,56,45,0.12)');
+      s.setProperty('--p-accent-border', isDark ? 'rgba(224,109,91,0.38)' : 'rgba(158,56,45,0.28)');
+      s.setProperty('--p-wave-unplayed', isDark ? 'rgba(255,255,255,0.18)' : '#DDDCD8');
+      s.setProperty('--p-utility-alpha', state.utilityAlpha);
+
+      artworkStage.classList.toggle('grid-flush', state.coverWidth === 'flush');
+      artworkStage.classList.toggle('grid-narrow', state.coverWidth === 'narrow');
+
+      drawWaveform();
+    }
+
+    function renderThumbReachOverlay() {
+      thumbReachOverlay.classList.toggle('visible', state.showReach);
+      if (!state.showReach) return;
+
+      // Origin at bottom-right (Right-Hand) or bottom-left (Left-Hand)
+      const cx = state.hand === 'right' ? 352 : 0;
+      const cy = 740;
+
+      thumbReachSvg.innerHTML = `
+        <defs>
+          <radialGradient id="reachGrad" cx="${cx}" cy="${cy}" r="760" gradientUnits="userSpaceOnUse">
+            <stop offset="0%"   stop-color="#10B981" stop-opacity="0.22" />
+            <stop offset="38%"  stop-color="#10B981" stop-opacity="0.16" />
+            <stop offset="44%"  stop-color="#F59E0B" stop-opacity="0.16" />
+            <stop offset="68%"  stop-color="#F59E0B" stop-opacity="0.12" />
+            <stop offset="74%"  stop-color="#F43F5E" stop-opacity="0.16" />
+            <stop offset="100%" stop-color="#F43F5E" stop-opacity="0.24" />
+          </radialGradient>
+        </defs>
+        <rect x="0" y="0" width="352" height="782" fill="url(#reachGrad)" />
+        <!-- Natural Sweep Boundary -->
+        <circle cx="${cx}" cy="${cy}" r="310" fill="none" stroke="#10B981" stroke-width="1.5" stroke-dasharray="5 5" opacity="0.7" />
+        <!-- Stretch Boundary -->
+        <circle cx="${cx}" cy="${cy}" r="535" fill="none" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="5 5" opacity="0.65" />
+      `;
+    }
+
+    // =========================================================================
+    // 3. DYNAMIC LAYOUT SAMPLE BUILDER (4 SAMPLES)
+    // =========================================================================
+    const ICONS = {
+      queue: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>`,
+      shuffle: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>`,
+      search: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+      timer: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/></svg>`,
+      menu: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>`,
+      viz: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="7" x2="8" y2="17"/><line x1="12" y1="4" x2="12" y2="20"/><line x1="16" y1="8" x2="16" y2="16"/><line x1="20" y1="11" x2="20" y2="13"/></svg>`,
+      eq: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`
+    };
+
+    function queuePillHtml() {
+      return `<button class="felicity-pill" data-action="queue"><span style="color: var(--p-accent);">${ICONS.queue}</span><span class="tabular-nums">2/1863</span></button>`;
+    }
+
+    function shufflePillHtml(allowCompact) {
+      const compact = allowCompact && state.shuffleStyle === 'icon';
+      const activeCls = state.shuffleActive ? 'is-active' : '';
+      return `<button class="felicity-pill ${compact ? 'compact-icon' : ''} ${activeCls}" data-action="shuffle" title="Toggle Shuffle">${compact ? ICONS.shuffle : 'Shuffle'}</button>`;
+    }
+
+    function utilBtnHtml(action, icon, title) {
+      return `<button class="icon-btn utility-icon" data-action="${action}" title="${title}">${icon}</button>`;
+    }
+
+    function renderActiveSample() {
+      const isA = state.sample === 'sampleA';
+      const isB = state.sample === 'sampleB';
+      const isC = state.sample === 'sampleC';
+      const isCur = state.sample === 'current';
+
+      // Show/hide Shuffle Pill Style control relevance
+      document.getElementById('shuffleStyleGroup').style.opacity = (isA || isB) ? '1' : '0.45';
+
+      // 1. Top Bar
+      if (isA) {
+        topBarSlot.classList.remove('hidden');
+        topBarSlot.innerHTML = `
+          ${utilBtnHtml('search', ICONS.search, 'Search')}
+          <div class="flex items-center gap-1">
+            ${utilBtnHtml('timer', ICONS.timer, 'Sleep Timer')}
+            ${utilBtnHtml('menu', ICONS.menu, 'More Options')}
+          </div>
+        `;
+      } else if (isCur) {
+        topBarSlot.classList.remove('hidden');
+        topBarSlot.innerHTML = `
+          ${queuePillHtml()}
+          ${shufflePillHtml(false)}
+        `;
+      } else {
+        topBarSlot.classList.add('hidden');
+        topBarSlot.innerHTML = '';
+      }
+
+      // 2. Mid-Screen Bar (Sample C only)
+      if (isC) {
+        midBarSlot.classList.remove('hidden');
+        midBarSlot.innerHTML = `
+          ${queuePillHtml()}
+          ${shufflePillHtml(false)}
+        `;
+      } else {
+        midBarSlot.classList.add('hidden');
+        midBarSlot.innerHTML = '';
+      }
+
+      // 3. Bottom Dock
+      if (isA) {
+        bottomDockSlot.innerHTML = `
+          <div class="flex items-center gap-2">
+            ${queuePillHtml()}
+            ${shufflePillHtml(true)}
+          </div>
+          <div class="flex items-center gap-1">
+            ${utilBtnHtml('viz', ICONS.viz, 'Visualizer')}
+            ${utilBtnHtml('eq', ICONS.eq, 'Equalizer')}
+          </div>
+        `;
+      } else if (isB) {
+        bottomDockSlot.innerHTML = `
+          <div class="flex items-center gap-1.5">
+            ${queuePillHtml()}
+            ${shufflePillHtml(true)}
+          </div>
+          <div class="flex items-center gap-0.5">
+            ${utilBtnHtml('viz', ICONS.viz, 'Visualizer')}
+            ${utilBtnHtml('eq', ICONS.eq, 'Equalizer')}
+            ${utilBtnHtml('menu', ICONS.menu, 'Menu (Search & Timer)')}
+          </div>
+        `;
+      } else {
+        // Sample C & Current: Full 5-icon utility row
+        bottomDockSlot.innerHTML = `
+          ${utilBtnHtml('viz', ICONS.viz, 'Visualizer')}
+          ${utilBtnHtml('eq', ICONS.eq, 'Equalizer')}
+          ${utilBtnHtml('search', ICONS.search, 'Search')}
+          ${utilBtnHtml('timer', ICONS.timer, 'Sleep Timer')}
+          ${utilBtnHtml('menu', ICONS.menu, 'Menu')}
+        `;
+      }
+
+      // Bind dynamic actions inside phone
+      phoneScreen.querySelectorAll('[data-action]').forEach(el => {
+        el.onclick = () => handlePhoneAction(el.dataset.action);
+      });
+
+      renderBreakdownCard();
+    }
+
+    function handlePhoneAction(action) {
+      if (action === 'queue') openSheet('queue');
+      else if (action === 'shuffle') {
+        state.shuffleActive = !state.shuffleActive;
+        renderActiveSample();
+        showToast(state.shuffleActive ? 'Shuffle On' : 'Shuffle Off');
+      }
+      else if (action === 'menu') openSheet('menu');
+      else if (action === 'search') showToast('Opens Library Search');
+      else if (action === 'timer') showToast('Opens Sleep Timer');
+      else if (action === 'viz') showToast('Toggles Ambient Visualizer');
+      else if (action === 'eq') showToast('Opens Parametric EQ');
+    }
+
+    function renderBreakdownCard() {
+      const data = {
+        sampleA: {
+          score: 'OPTIMAL',
+          scoreClass: 'bg-emerald-500/20 text-emerald-300',
+          rows: [
+            ['Queue (2/1863)', 'Bottom Dock · Natural', 'text-emerald-400'],
+            ['Shuffle', 'Bottom Dock · Natural', 'text-emerald-400'],
+            ['Transport', 'Lower Third · Natural', 'text-emerald-400'],
+            ['Search / Timer', 'Top Bar · Low-Freq OK', 'text-zinc-400']
+          ]
+        },
+        sampleB: {
+          score: 'MAX CANVAS',
+          scoreClass: 'bg-emerald-500/20 text-emerald-300',
+          rows: [
+            ['Queue (2/1863)', 'Bottom Dock · Natural', 'text-emerald-400'],
+            ['Shuffle', 'Bottom Dock · Natural', 'text-emerald-400'],
+            ['Album Art', 'Zero Top Bar · Largest', 'text-emerald-400'],
+            ['Search / Timer', '1 Tap inside Menu (⋮)', 'text-amber-300']
+          ]
+        },
+        sampleC: {
+          score: 'STRETCH',
+          scoreClass: 'bg-amber-500/20 text-amber-300',
+          rows: [
+            ['Queue (2/1863)', 'Mid-Screen · Stretch', 'text-amber-300'],
+            ['Shuffle', 'Mid-Screen · Stretch', 'text-amber-300'],
+            ['Transport', 'Lower Third · Natural', 'text-emerald-400'],
+            ['5 Utility Icons', 'Bottom Dock · Natural', 'text-zinc-400']
+          ]
+        },
+        current: {
+          score: 'INVERTED',
+          scoreClass: 'bg-rose-500/20 text-rose-300',
+          rows: [
+            ['Queue (2/1863)', 'Top Edge · Unreachable', 'text-rose-400'],
+            ['Shuffle', 'Top Edge · Unreachable', 'text-rose-400'],
+            ['Transport', 'Lower Third · Natural', 'text-emerald-400'],
+            ['5 Utility Icons', 'Bottom Dock · Natural', 'text-zinc-400']
+          ]
+        }
+      }[state.sample];
+
+      const badge = document.getElementById('breakdownScore');
+      badge.textContent = data.score;
+      badge.className = `font-mono-tech text-[10px] px-2 py-0.5 rounded-full ${data.scoreClass}`;
+
+      document.getElementById('breakdownRows').innerHTML = data.rows.map(([k, v, cls]) => `
+        <div class="flex items-center justify-between">
+          <span class="text-zinc-400">${k}</span>
+          <span class="font-medium ${cls}">${v}</span>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // 4. WAVEFORM CANVAS & SCRUBBING
+    // =========================================================================
+    function drawWaveform() {
+      const rect = waveformContainer.getBoundingClientRect();
+      if (rect.width === 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      if (waveformCanvas.width !== Math.round(rect.width * dpr)) {
+        waveformCanvas.width = Math.round(rect.width * dpr);
+        waveformCanvas.height = Math.round(rect.height * dpr);
+      }
+      waveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      waveCtx.clearRect(0, 0, rect.width, rect.height);
+
+      const style = getComputedStyle(phoneScreen);
+      const activeColor = style.getPropertyValue('--p-accent').trim();
+      const unplayedColor = style.getPropertyValue('--p-wave-unplayed').trim();
+
+      const progress = Math.max(0, Math.min(1, state.currentTime / DURATION));
+      const bars = state.waveformBars;
+      const count = bars.length;
+      const barW = 3;
+      const gap = (rect.width - barW * count) / (count - 1);
+      const now = performance.now() * 0.005;
+
+      for (let i = 0; i < count; i++) {
+        const played = (i / count) <= progress;
+        let amp = bars[i];
+        if (state.isPlaying && played) {
+          amp = Math.max(0.16, Math.min(0.96, amp + Math.sin(now + i * 0.6) * 0.05));
+        }
+        const barH = Math.max(5, amp * (rect.height - 6));
+        const x = i * (barW + gap);
+        const y = (rect.height - barH) / 2;
+
+        waveCtx.fillStyle = played ? activeColor : unplayedColor;
+        waveCtx.beginPath();
+        waveCtx.roundRect(x, y, barW, barH, 1.5);
+        waveCtx.fill();
+      }
+    }
+
+    function drawAmbientVisualizer(now) {
+      const w = ambientCanvas.width;
+      const h = ambientCanvas.height;
+      ambientCtx.clearRect(0, 0, w, h);
+
+      const style = getComputedStyle(phoneScreen);
+      const accent = style.getPropertyValue('--p-accent').trim();
+      const bars = 28;
+      const step = w / bars;
+
+      ambientCtx.fillStyle = accent;
+      for (let i = 0; i < bars; i++) {
+        const base = state.isPlaying
+          ? (Math.sin(now * 0.004 + i * 0.45) * 0.5 + 0.5) * 65 + 14
+          : 12 + Math.sin(i * 0.5) * 6;
+        ambientCtx.globalAlpha = 0.22;
+        ambientCtx.beginPath();
+        ambientCtx.roundRect(i * step + 3, h - base, step - 6, base, 4);
+        ambientCtx.fill();
+      }
+      ambientCtx.globalAlpha = 1;
+    }
+
+    function updatePlaybackUI() {
+      currentTimeLabel.textContent = formatTime(state.currentTime);
+      drawWaveform();
+
+      // Update synced lyric
+      let activeLine = LYRICS[0].text;
+      for (const l of LYRICS) {
+        if (state.currentTime >= l.time) activeLine = l.text;
+        else break;
+      }
+      syncedLyricText.textContent = activeLine;
+    }
+
+    // Scrubber Pointer Events
+    const seekFromEvent = (e) => {
+      const rect = waveformContainer.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      state.currentTime = ratio * DURATION;
+      updatePlaybackUI();
+    };
+    waveformContainer.addEventListener('pointerdown', (e) => {
+      state.isDraggingSeek = true;
+      waveformContainer.setPointerCapture(e.pointerId);
+      seekFromEvent(e);
+    });
+    waveformContainer.addEventListener('pointermove', (e) => {
+      if (state.isDraggingSeek) seekFromEvent(e);
+    });
+    waveformContainer.addEventListener('pointerup', () => state.isDraggingSeek = false);
+    waveformContainer.addEventListener('pointercancel', () => state.isDraggingSeek = false);
+
+    // =========================================================================
+    // 5. SHEETS & INTERACTIONS
+    // =========================================================================
+    function openSheet(name) {
+      closeAllSheets();
+      sheetBackdrop.classList.add('open');
+      if (name === 'queue') document.getElementById('queueSheet').classList.add('open');
+      if (name === 'pipeline') document.getElementById('pipelineSheet').classList.add('open');
+      if (name === 'menu') {
+        document.getElementById('menuSheet').classList.add('open');
+        const highlight = state.sample === 'sampleB';
+        document.getElementById('menuSheetBadge').classList.toggle('hidden', !highlight);
+        ['sheetSearchAction', 'sheetTimerAction'].forEach(id => {
+          const el = document.getElementById(id);
+          el.style.background = highlight ? 'var(--p-accent-soft)' : 'transparent';
+          el.style.borderColor = highlight ? 'var(--p-accent-border)' : 'var(--p-border)';
+        });
+      }
+    }
+
+    function closeAllSheets() {
+      sheetBackdrop.classList.remove('open');
+      ['queueSheet', 'pipelineSheet', 'menuSheet'].forEach(id => {
+        document.getElementById(id).classList.remove('open');
+      });
+    }
+    sheetBackdrop.addEventListener('click', closeAllSheets);
+    document.getElementById('sheetSearchAction').addEventListener('click', () => { closeAllSheets(); showToast('Opens Library Search'); });
+    document.getElementById('sheetTimerAction').addEventListener('click', () => { closeAllSheets(); showToast('Opens Sleep Timer'); });
+
+    // Transport & Metadata Listeners
+    document.getElementById('pcmInfoBtn').addEventListener('click', () => openSheet('pipeline'));
+    document.getElementById('playPauseBtn').addEventListener('click', () => {
+      state.isPlaying = !state.isPlaying;
+      playIcon.classList.toggle('hidden', state.isPlaying);
+      pauseIcon.classList.toggle('hidden', !state.isPlaying);
+    });
+    document.getElementById('rewBtn').addEventListener('click', () => {
+      state.currentTime = Math.max(0, state.currentTime - 10);
+      updatePlaybackUI();
+    });
+    document.getElementById('ffBtn').addEventListener('click', () => {
+      state.currentTime = Math.min(DURATION, state.currentTime + 10);
+      updatePlaybackUI();
+    });
+    document.getElementById('prevBtn').addEventListener('click', () => {
+      state.currentTime = 0;
+      updatePlaybackUI();
+      showToast('Restarted Track');
+    });
+    document.getElementById('nextBtn').addEventListener('click', () => {
+      state.currentTime = 0;
+      updatePlaybackUI();
+      showToast('Next Track in Queue');
+    });
+    document.getElementById('repeatBtn').addEventListener('click', () => {
+      state.repeatActive = !state.repeatActive;
+      document.getElementById('repeatBtn').style.color = state.repeatActive ? 'var(--p-accent)' : 'var(--p-ink)';
+      document.getElementById('repeatDot').style.opacity = state.repeatActive ? '1' : '0';
+      showToast(state.repeatActive ? 'Repeat All' : 'Repeat Off');
+    });
+    document.getElementById('lyricsBtn').addEventListener('click', () => showToast('Full-Screen Synced Lyrics'));
+    document.getElementById('favBtn').addEventListener('click', () => {
+      state.favorite = !state.favorite;
+      const icon = document.getElementById('favIcon');
+      icon.setAttribute('fill', state.favorite ? 'currentColor' : 'none');
+      document.getElementById('favBtn').style.color = state.favorite ? 'var(--p-accent)' : 'var(--p-ink)';
+      if (state.favorite) {
+        icon.classList.remove('heart-pop');
+        void icon.offsetWidth;
+        icon.classList.add('heart-pop');
+      }
+    });
+
+    // Side Panel Controls
+    document.querySelectorAll('#sampleSwitcher .sample-card').forEach(card => {
+      card.addEventListener('click', () => {
+        document.querySelectorAll('#sampleSwitcher .sample-card').forEach(c => c.classList.remove('active'));
+        card.classList.add('active');
+        state.sample = card.dataset.sample;
+        renderActiveSample();
+      });
+    });
+
+    const reachToggleBtn = document.getElementById('reachToggleBtn');
+    const reachToggleKnob = document.getElementById('reachToggleKnob');
+    reachToggleBtn.addEventListener('click', () => {
+      state.showReach = !state.showReach;
+      reachToggleBtn.setAttribute('aria-checked', String(state.showReach));
+      reachToggleBtn.style.backgroundColor = state.showReach ? '#18181B' : '#D4D4D8';
+      reachToggleKnob.style.transform = state.showReach ? 'translateX(18px)' : 'translateX(3px)';
+      renderThumbReachOverlay();
+    });
+
+    function bindSegmented(containerId, attr, cb) {
+      const container = document.getElementById(containerId);
+      container.querySelectorAll('.seg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          container.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          cb(btn.dataset[attr]);
+        });
+      });
+    }
+
+    bindSegmented('handSelectorRow', 'hand', val => { state.hand = val; renderThumbReachOverlay(); });
+    bindSegmented('shuffleStyleControl', 'shufflestyle', val => { state.shuffleStyle = val; renderActiveSample(); });
+    bindSegmented('coverWidthControl', 'coverwidth', val => { state.coverWidth = val; applyTheme(); });
+    bindSegmented('utilityAlphaControl', 'alpha', val => { state.utilityAlpha = val; applyTheme(); });
+    bindSegmented('themeControl', 'theme', val => { state.theme = val; applyTheme(); });
+
+    // Custom Cover Upload
+    document.getElementById('customCoverInput').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          state.customCoverImg = img;
+          renderCoverArt();
+          showToast('Custom cover loaded');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // Animation Loop
+    let lastTs = performance.now();
+    function loop(now) {
+      const dt = (now - lastTs) / 1000;
+      lastTs = now;
+      if (state.isPlaying && !state.isDraggingSeek) {
+        state.currentTime += dt;
+        if (state.currentTime >= DURATION) state.currentTime = 0;
+        updatePlaybackUI();
+      }
+      drawAmbientVisualizer(now);
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('resize', drawWaveform);
+
+    window.onload = () => {
+      renderCoverArt();
+      applyTheme();
+      renderActiveSample();
+      renderThumbReachOverlay();
+      updatePlaybackUI();
+      requestAnimationFrame(loop);
+    };
+</script>
+</body>
+</html>
