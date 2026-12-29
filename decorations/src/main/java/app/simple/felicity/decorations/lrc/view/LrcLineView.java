@@ -1,6 +1,7 @@
 package app.simple.felicity.decorations.lrc.view;
 
 import android.content.Context;
+import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -77,6 +78,9 @@ public class LrcLineView extends View implements ThemeChangedListener {
     private final RectF pillRect = new RectF();
     private final Paint pillFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pillStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint quoteLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float quoteLineWidth;
+    private float quoteLineMargin;
     // The loaded lyrics data — null means "nothing to show"
     private LrcData lrcData;
     // Which line we're on right now (-1 = before the first line)
@@ -88,6 +92,11 @@ public class LrcLineView extends View implements ThemeChangedListener {
     // The line index and word index that produced the cached layout
     private int cachedLineIndex = Integer.MIN_VALUE;
     private int cachedWordIndex = Integer.MIN_VALUE;
+    
+    private boolean singleLine = false;
+    private TextUtils.TruncateAt ellipsize = TextUtils.TruncateAt.END;
+    private Layout.Alignment textAlignment = Layout.Alignment.ALIGN_CENTER;
+    private boolean showQuoteLine = false;
     
     /**
      * The color for words that haven't been sung yet. Pulled from the theme's secondary
@@ -129,14 +138,36 @@ public class LrcLineView extends View implements ThemeChangedListener {
     
     public LrcLineView(@NonNull Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        init(context);
+        init(context, attrs);
     }
     
     /**
      * Sets up the paint with sensible defaults. We do this once so the rest of the
      * lifecycle is as cheap as possible.
      */
-    private void init(Context context) {
+    private void init(Context context, @Nullable AttributeSet attrs) {
+        if (attrs != null) {
+            TypedArray a = context.obtainStyledAttributes(attrs, app.simple.felicity.decoration.R.styleable.LrcLineView);
+            singleLine = a.getBoolean(app.simple.felicity.decoration.R.styleable.LrcLineView_lrcSingleLine, singleLine);
+            
+            int ellipsizeValue = a.getInt(app.simple.felicity.decoration.R.styleable.LrcLineView_lrcEllipsize, 3);
+            switch (ellipsizeValue) {
+                case 1: ellipsize = TextUtils.TruncateAt.START; break;
+                case 2: ellipsize = TextUtils.TruncateAt.MIDDLE; break;
+                case 3: ellipsize = TextUtils.TruncateAt.END; break;
+                case 4: ellipsize = TextUtils.TruncateAt.MARQUEE; break;
+            }
+            
+            int alignmentValue = a.getInt(app.simple.felicity.decoration.R.styleable.LrcLineView_lrcTextAlignment, 1);
+            switch (alignmentValue) {
+                case 0: textAlignment = Layout.Alignment.ALIGN_NORMAL; break;
+                case 1: textAlignment = Layout.Alignment.ALIGN_CENTER; break;
+                case 2: textAlignment = Layout.Alignment.ALIGN_OPPOSITE; break;
+            }
+            showQuoteLine = a.getBoolean(app.simple.felicity.decoration.R.styleable.LrcLineView_lrcShowQuoteLine, showQuoteLine);
+            a.recycle();
+        }
+        
         float textSizePx = TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP,
                 DEFAULT_TEXT_SIZE_SP,
@@ -154,6 +185,10 @@ public class LrcLineView extends View implements ThemeChangedListener {
                 context.getResources().getDisplayMetrics()));
         pillStrokePaint.setStrokeJoin(Paint.Join.ROUND);
         pillStrokePaint.setStrokeCap(Paint.Cap.ROUND);
+        
+        quoteLineWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4f, context.getResources().getDisplayMetrics());
+        quoteLineMargin = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 12f, context.getResources().getDisplayMetrics());
+        quoteLinePaint.setStyle(Paint.Style.FILL);
     }
     
     @Override
@@ -276,13 +311,17 @@ public class LrcLineView extends View implements ThemeChangedListener {
         reset();
     }
     
+    private float getStartOffset() {
+        return showQuoteLine ? (quoteLineWidth + quoteLineMargin) : 0f;
+    }
+    
     /**
      * Scans the lyric entries to find which line is active at {@code positionMs}.
      * We stop as soon as we find an entry that's in the future — since the list is
      * sorted, everything after that point can be skipped.
      */
     private int findCurrentLineIndex(long positionMs) {
-        List <LrcEntry> entries = lrcData.getEntries();
+        List<LrcEntry> entries = lrcData.getEntries();
         int result = -1;
         for (int i = 0; i < entries.size(); i++) {
             LrcEntry entry = entries.get(i);
@@ -292,7 +331,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
                 if (result >= 0 && !entry.hasWordSync()) {
                     LrcEntry prevEntry = entries.get(result);
                     if (prevEntry.hasWordSync()) {
-                        List <WordEntry> prevWords = prevEntry.getWords();
+                        List<WordEntry> prevWords = prevEntry.getWords();
                         if (!prevWords.isEmpty()) {
                             long prevEndMs = prevWords.get(prevWords.size() - 1).getEndMs();
                             if (entry.getTimeInMillis() < prevEndMs) {
@@ -314,7 +353,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
      * Returns -1 if no word has started yet.
      */
     private int findCurrentWordIndex(@NonNull LrcEntry entry, long positionMs) {
-        List <WordEntry> words = entry.getWords();
+        List<WordEntry> words = entry.getWords();
         int result = -1;
         for (int i = 0; i < words.size(); i++) {
             if (words.get(i).getStartMs() <= positionMs) {
@@ -330,24 +369,20 @@ public class LrcLineView extends View implements ThemeChangedListener {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int resolvedWidth = resolveSize(width, widthMeasureSpec);
+        int contentWidth = resolvedWidth - getPaddingLeft() - getPaddingRight();
+        contentWidth -= (int) getStartOffset();
         
         // We need to know how tall the actual text will be, so we build a temporary
         // layout using the resolved width. This accounts for line wrapping properly —
         // a two-line lyric really does need twice the height, no surprises.
         int textHeight;
-        if (resolvedWidth > 0) {
+        if (contentWidth > 0) {
             CharSequence text = buildDisplayText();
             if (TextUtils.isEmpty(text)) {
                 text = TextUtils.isEmpty(emptyText) ? " " : emptyText;
             }
-            StaticLayout measureLayout = StaticLayout.Builder
-                    .obtain(text, 0, text.length(), textPaint, resolvedWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
-                    .setMaxLines(2)
-                    .setEllipsize(TextUtils.TruncateAt.END)
-                    .setIncludePad(false)
-                    .build();
+            
+            StaticLayout measureLayout = createStaticLayout(text, contentWidth);
             textHeight = measureLayout.getHeight();
         } else {
             // No width yet — fall back to a single-line estimate so we're not zero-height
@@ -363,14 +398,17 @@ public class LrcLineView extends View implements ThemeChangedListener {
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         super.onDraw(canvas);
-
+        
         StaticLayout layout = getOrBuildLayout();
         if (layout == null) {
             return; // Nothing to draw — stay invisible
         }
-
+        
         int width = getWidth();
         int height = getHeight();
+        int contentWidth = width - getPaddingLeft() - getPaddingRight();
+        float leftOffset = getStartOffset();
+        boolean isRtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
         
         // Draw the background rectangle sized to match only the actual text width,
         // not the full screen. Nobody wants a thick colored bar stretching edge-to-edge
@@ -388,12 +426,31 @@ public class LrcLineView extends View implements ThemeChangedListener {
             }
             
             // Clamp to the available content width so it never overflows the view
-            int contentWidth = width - getPaddingLeft() - getPaddingRight();
-            float bgWidth = Math.min(maxLineWidth, contentWidth);
+            float availableWidth = contentWidth - leftOffset;
+            float bgWidth = Math.min(maxLineWidth, availableWidth);
             
             // Center the background horizontally within the padded area
-            float centerX = getPaddingLeft() + contentWidth / 2f;
-            float halfBgWidth = bgWidth / 2f;
+            float left;
+            float right;
+            boolean isLeftAligned = (textAlignment == Layout.Alignment.ALIGN_NORMAL && !isRtl) ||
+                    (textAlignment == Layout.Alignment.ALIGN_OPPOSITE && isRtl);
+            boolean isRightAligned = (textAlignment == Layout.Alignment.ALIGN_NORMAL && isRtl) ||
+                    (textAlignment == Layout.Alignment.ALIGN_OPPOSITE && !isRtl);
+            
+            float startX = getPaddingLeft() + (isRtl ? 0 : leftOffset);
+            
+            if (isLeftAligned) {
+                left = startX;
+                right = left + bgWidth;
+            } else if (isRightAligned) {
+                right = startX + availableWidth;
+                left = right - bgWidth;
+            } else {
+                float centerX = startX + availableWidth / 2f;
+                float halfBgWidth = bgWidth / 2f;
+                left = centerX - halfBgWidth;
+                right = centerX + halfBgWidth;
+            }
             
             // Add a little extra padding so the background box doesn't tightly hug the text
             float horizontalPadding = TypedValue.applyDimension(
@@ -402,11 +459,11 @@ public class LrcLineView extends View implements ThemeChangedListener {
             float verticalPadding = TypedValue.applyDimension(
                     TypedValue.COMPLEX_UNIT_DIP, 3f,
                     getResources().getDisplayMetrics());
-
+            
             pillRect.set(
-                    centerX - halfBgWidth - horizontalPadding,
+                    left - horizontalPadding,
                     getPaddingTop() - verticalPadding,
-                    centerX + halfBgWidth + horizontalPadding,
+                    right + horizontalPadding,
                     height - getPaddingBottom() + verticalPadding);
             
             canvas.drawRoundRect(pillRect, themeRadius, themeRadius, pillFillPaint);
@@ -417,11 +474,28 @@ public class LrcLineView extends View implements ThemeChangedListener {
         float contentHeight = height - getPaddingTop() - getPaddingBottom();
         float textHeight = layout.getHeight();
         float textTop = getPaddingTop() + (contentHeight - textHeight) / 2f;
-
+        
+        // Draw Quote Line
+        if (showQuoteLine) {
+            quoteLinePaint.setColor(accentColor);
+            float lineTop = textTop;
+            float lineBottom = textTop + textHeight;
+            float lineLeft;
+            if (isRtl) {
+                lineLeft = width - getPaddingRight() - quoteLineWidth;
+            } else {
+                lineLeft = getPaddingLeft();
+            }
+            float lineRight = lineLeft + quoteLineWidth;
+            float cornerRadius = quoteLineWidth / 2f;
+            canvas.drawRoundRect(lineLeft, lineTop, lineRight, lineBottom, cornerRadius, cornerRadius, quoteLinePaint);
+        }
+        
         // The layout handles horizontal alignment internally (including RTL),
         // so we just need to drop down to the right vertical position.
         canvas.save();
-        canvas.translate(0, textTop);
+        float textTranslateX = getPaddingLeft() + (isRtl ? 0 : leftOffset);
+        canvas.translate(textTranslateX, textTop);
         layout.draw(canvas);
         canvas.restore();
     }
@@ -453,7 +527,9 @@ public class LrcLineView extends View implements ThemeChangedListener {
     @Nullable
     private StaticLayout buildLayout() {
         int width = getWidth();
-        if (width <= 0) {
+        int contentWidth = width - getPaddingLeft() - getPaddingRight();
+        contentWidth -= (int) getStartOffset();
+        if (contentWidth <= 0) {
             return null; // We'll be called again once the view is properly laid out
         }
         
@@ -469,18 +545,69 @@ public class LrcLineView extends View implements ThemeChangedListener {
             text = emptyText;
         }
         
+        return createStaticLayout(text, contentWidth);
+    }
+    
+    /**
+     * Builds a {@link StaticLayout} with consistent single-line, newline-flattening,
+     * and ellipsize handling across both {@link #onMeasure} and {@link #onDraw}.
+     */
+    private StaticLayout createStaticLayout(@NonNull CharSequence text, int contentWidth) {
+        CharSequence layoutText = singleLine ? flattenToSingleLine(text) : text;
+        TextUtils.TruncateAt effectiveEllipsize = null;
+        
+        if (singleLine) {
+            // StaticLayout ignores setMaxLines(1) within a paragraph if ellipsize is null or MARQUEE.
+            effectiveEllipsize = (ellipsize == null || ellipsize == TextUtils.TruncateAt.MARQUEE)
+                    ? TextUtils.TruncateAt.END
+                    : ellipsize;
+            layoutText = TextUtils.ellipsize(layoutText, textPaint, contentWidth, effectiveEllipsize);
+        }
+        
         // Let Android detect the text direction automatically. It handles Arabic, Hebrew,
         // mixed scripts, and everything in between — we just stay out of the way.
         TextDirectionHeuristic directionHeuristic = TextDirectionHeuristics.FIRSTSTRONG_LTR;
         
-        return StaticLayout.Builder
-                .obtain(text, 0, text.length(), textPaint, width)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+        StaticLayout.Builder builder = StaticLayout.Builder
+                .obtain(layoutText, 0, layoutText.length(), textPaint, contentWidth)
+                .setAlignment(textAlignment)
                 .setTextDirection(directionHeuristic)
-                .setMaxLines(2)
-                .setEllipsize(TextUtils.TruncateAt.END)
-                .setIncludePad(false)
-                .build();
+                .setIncludePad(false);
+        
+        if (singleLine) {
+            builder.setMaxLines(1);
+            builder.setEllipsizedWidth(contentWidth);
+            builder.setEllipsize(effectiveEllipsize);
+        } else {
+            builder.setMaxLines(Integer.MAX_VALUE);
+            builder.setEllipsize(null);
+        }
+        
+        return builder.build();
+    }
+    
+    /**
+     * Replaces embedded line breaks with spaces so multi-line LRC entries stay on
+     * a single line without stripping word-sync color spans.
+     */
+    private CharSequence flattenToSingleLine(@NonNull CharSequence text) {
+        if (TextUtils.indexOf(text, '\n') < 0 && TextUtils.indexOf(text, '\r') < 0) {
+            return text;
+        }
+        SpannableStringBuilder ssb = new SpannableStringBuilder(text);
+        for (int i = 0; i < ssb.length(); i++) {
+            char c = ssb.charAt(i);
+            if (c == '\r') {
+                if (i + 1 < ssb.length() && ssb.charAt(i + 1) == '\n') {
+                    ssb.replace(i, i + 2, " ");
+                } else {
+                    ssb.replace(i, i + 1, " ");
+                }
+            } else if (c == '\n') {
+                ssb.replace(i, i + 1, " ");
+            }
+        }
+        return ssb;
     }
     
     /**
@@ -504,7 +631,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
             return entry.getText();
         }
         
-        List <WordEntry> words = entry.getWords();
+        List<WordEntry> words = entry.getWords();
         if (words.isEmpty()) {
             textPaint.setColor(getLineColor());
             return entry.getText();
@@ -638,6 +765,58 @@ public class LrcLineView extends View implements ThemeChangedListener {
         this.showBackground = show;
         invalidateCache();
         invalidate();
+    }
+    
+    public boolean isSingleLine() {
+        return singleLine;
+    }
+    
+    public void setShowQuoteLine(boolean showQuoteLine) {
+        if (this.showQuoteLine != showQuoteLine) {
+            this.showQuoteLine = showQuoteLine;
+            invalidateCache();
+            requestLayout();
+            invalidate();
+        }
+    }
+    
+    public boolean isShowQuoteLine() {
+        return showQuoteLine;
+    }
+    
+    public void setSingleLine(boolean singleLine) {
+        if (this.singleLine != singleLine) {
+            this.singleLine = singleLine;
+            invalidateCache();
+            requestLayout();
+            invalidate();
+        }
+    }
+    
+    public TextUtils.TruncateAt getEllipsize() {
+        return ellipsize;
+    }
+    
+    public void setEllipsize(TextUtils.TruncateAt ellipsize) {
+        if (this.ellipsize != ellipsize) {
+            this.ellipsize = ellipsize;
+            invalidateCache();
+            requestLayout();
+            invalidate();
+        }
+    }
+    
+    public Layout.Alignment getLrcTextAlignment() {
+        return textAlignment;
+    }
+    
+    public void setLrcTextAlignment(Layout.Alignment textAlignment) {
+        if (this.textAlignment != textAlignment) {
+            this.textAlignment = textAlignment;
+            invalidateCache();
+            requestLayout();
+            invalidate();
+        }
     }
     
     /**
