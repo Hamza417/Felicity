@@ -102,8 +102,6 @@ class CarouselPlayer : BasePlayerFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-
-        binding.pager.setCarouselSidePagesVisible(visible = true)
         
         binding.pager.carouselPageTransformer = when (PlayerPreferences.getCarouselAnimation()) {
             PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> CarouselTransformers.DEPTH

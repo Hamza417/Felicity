@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
  * **Modes:** Use [pagerMode] to switch between:
  *  - [PagerMode.NORMAL] — the original behavior; each page fills the full pager size.
  *  - [PagerMode.CAROUSEL] — a square card is centered in the view; neighboring pages peek
- *    in from both sides with a gap controlled by [carouselPageSpacingPx]. The natural
+ *    in from both sides. The natural
  *    `clipChildren` clipping creates the peek effect automatically.
  *
  * **Direction:** Use [slideDirection] to choose the scroll axis:
@@ -298,64 +298,6 @@ class FelicityPager @JvmOverloads constructor(
         }
 
     /**
-     * Fixed size in pixels of each carousel card (both width and height, so it is a square).
-     * When set to 0 (the default) the pager auto-computes the card size as
-     * `min(pagerWidth, pagerHeight)` to guarantee a perfect square that fits the view.
-     */
-    var carouselCardSizePx: Int = 0
-        set(v) {
-            field = v.coerceAtLeast(0)
-            if (pagerMode == PagerMode.CAROUSEL) reAnchorScrollToCurrentPage()
-        }
-
-    /**
-     * Pixel gap between adjacent cards in carousel mode.
-     * A sensible default of 16 dp is applied automatically after construction if you
-     * never set this explicitly. Set to 0 to have cards touch edge to edge.
-     */
-    var carouselPageSpacingPx: Float = 0f
-        set(v) {
-            field = v.coerceAtLeast(0f)
-            if (pagerMode == PagerMode.CAROUSEL) reAnchorScrollToCurrentPage()
-        }
-
-    /**
-     * How many pixels of the neighboring card are visible on each side of the pager in
-     * carousel mode. This "peek" margin is subtracted from both sides of the pager width
-     * when auto-sizing the square card, so you always see a sliver of the left and right
-     * neighbors even before a swipe begins.
-     *
-     * A sensible default of 48 dp is applied automatically after construction. Set to 0
-     * to have the card fill as much space as the pager height allows.
-     *
-     * This only has an effect when [carouselCardSizePx] is 0 (auto-size mode).
-     */
-    var carouselPeekPx: Float = 0f
-        set(v) {
-            field = v.coerceAtLeast(0f)
-            if (pagerMode == PagerMode.CAROUSEL) reAnchorScrollToCurrentPage()
-        }
-
-    /**
-     * How many dp to shrink side cards relative to the center card in carousel mode.
-     * The center card always stays at full size (scale 1.0). As a card moves toward
-     * position ±1 (one full step from center), its scale is gradually reduced so that
-     * at exactly ±1 the card is `(cardSizePx − carouselSideScaleDp × density) / cardSizePx`
-     * in both width and height.
-     *
-     * A value of 0 (the default) disables the built-in scaling entirely, so only a
-     * [carouselPageTransformer] (if set) governs size changes.
-     *
-     * Good starting values are 24 dp (subtle) through 64 dp (prominent). The actual
-     * pixel reduction is clamped so the side-card scale never drops below 10 %.
-     */
-    var carouselSideScaleDp: Float = 0f
-        set(v) {
-            field = v.coerceAtLeast(0f)
-            if (pagerMode == PagerMode.CAROUSEL && width > 0) applyTranslations()
-        }
-
-    /**
      * Which axis the pager scrolls along. Switching this at runtime cancels any running
      * animation, clears the current scroll position, and forces a full re-layout so every
      * page lands on the correct axis right away.
@@ -414,21 +356,6 @@ class FelicityPager @JvmOverloads constructor(
     }
 
     /**
-     * Whether the left and right neighbor cards are visible in carousel mode.
-     * `true` by default — neighbor cards peek in from both sides. Set to `false`
-     * to show only the center card (useful for a spotlight / focus style).
-     *
-     * You can also toggle this at any time via [setCarouselSidePagesVisible].
-     */
-    var carouselShowSidePages: Boolean = true
-        set(v) {
-            field = v
-            // Guard: width is 0 during construction, which means activePages hasn't been
-            // initialized yet. Skip the update here; applyTranslations handles it after layout.
-            if (pagerMode == PagerMode.CAROUSEL && width > 0) updateSidePageVisibility()
-        }
-
-    /**
      * An optional callback that receives a normalized position value for each visible
      * card every frame while in carousel mode. Assign a [CarouselPageTransformer] here
      * to inject your own scale, alpha, elevation, or rotation animations.
@@ -453,32 +380,10 @@ class FelicityPager @JvmOverloads constructor(
                         getInt(R.styleable.FelicityPager_fadeDirection, 0)
                 )
                 pagerMode = PagerMode.fromInt(getInt(R.styleable.FelicityPager_pagerMode, 0))
-                if (hasValue(R.styleable.FelicityPager_carouselPageSpacing)) {
-                    carouselPageSpacingPx = getDimension(R.styleable.FelicityPager_carouselPageSpacing, 0f)
-                }
-                if (hasValue(R.styleable.FelicityPager_carouselPeekMargin)) {
-                    carouselPeekPx = getDimension(R.styleable.FelicityPager_carouselPeekMargin, 0f)
-                }
-                carouselCardSizePx = getDimensionPixelSize(R.styleable.FelicityPager_carouselCardSize, 0)
-                carouselShowSidePages = getBoolean(R.styleable.FelicityPager_carouselShowSidePages, true)
-                if (hasValue(R.styleable.FelicityPager_carouselSideScaleDp)) {
-                    // Convert the raw dimension back to dp so the math in applyCarouselTransform
-                    // stays in density-independent units regardless of screen density.
-                    val rawPx = getDimension(R.styleable.FelicityPager_carouselSideScaleDp, 0f)
-                    carouselSideScaleDp = rawPx / resources.displayMetrics.density
-                }
                 slideDirection = SlideDirection.fromInt(
                         getInt(R.styleable.FelicityPager_slideDirection, 0)
                 )
             }
-        }
-        // Fall back to 16 dp spacing if none was given via XML.
-        if (carouselPageSpacingPx == 0f) {
-            carouselPageSpacingPx = 16f * resources.displayMetrics.density
-        }
-        // Fall back to 48 dp peek margin if none was given via XML.
-        if (carouselPeekPx == 0f) {
-            carouselPeekPx = 48f * resources.displayMetrics.density
         }
     }
 
@@ -729,31 +634,16 @@ class FelicityPager @JvmOverloads constructor(
 
     /** The total pixel distance between the leading edges of two adjacent carousel cards. */
     private fun carouselStepPx(): Float =
-        resolvedCarouselCardSize().toFloat() + carouselPageSpacingPx
+        resolvedCarouselCardSize().toFloat()
 
     /**
      * Resolves the pixel size for carousel cards. The card is always square, so this single
      * value is used for both width and height.
      *
-     * When [carouselCardSizePx] is 0 (the default), the card is auto-sized: in horizontal
-     * mode it subtracts [carouselPeekPx] from both sides of the pager width, then caps at
-     * the pager height to stay square. In vertical mode the same logic applies along the
-     * vertical axis — peek is subtracted from the top and bottom, then capped at the pager
-     * width. You can pass explicit parent dimensions when calling from [onMeasure] before
-     * the layout pass has finished.
+     * It uses the full width of the pager to create a full width square.
      */
-    private fun resolvedCarouselCardSize(parentWidth: Int = width, parentHeight: Int = height): Int {
-        if (carouselCardSizePx > 0) return carouselCardSizePx
-        val peekEachSide = carouselPeekPx.toInt().coerceAtLeast(0)
-        return if (slideDirection == SlideDirection.HORIZONTAL) {
-            // Shrink the card so neighbors peek from the left and right.
-            val maxWidthAfterPeek = (parentWidth - 2 * peekEachSide).coerceAtLeast(1)
-            minOf(maxWidthAfterPeek, parentHeight).coerceAtLeast(1)
-        } else {
-            // Shrink the card so neighbors peek from the top and bottom.
-            val maxHeightAfterPeek = (parentHeight - 2 * peekEachSide).coerceAtLeast(1)
-            minOf(maxHeightAfterPeek, parentWidth).coerceAtLeast(1)
-        }
+    private fun resolvedCarouselCardSize(parentWidth: Int = width): Int {
+        return parentWidth.coerceAtLeast(1)
     }
 
     /**
@@ -876,7 +766,7 @@ class FelicityPager @JvmOverloads constructor(
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         // Carousel cards are always square. Normal-mode pages fill the entire pager.
         val cardSize = if (pagerMode == PagerMode.CAROUSEL) {
-            resolvedCarouselCardSize(measuredWidth, measuredHeight)
+            resolvedCarouselCardSize(measuredWidth)
         } else 0
         val cardW = if (pagerMode == PagerMode.CAROUSEL) cardSize else measuredWidth
         val cardH = if (pagerMode == PagerMode.CAROUSEL) cardSize else measuredHeight
@@ -888,7 +778,7 @@ class FelicityPager @JvmOverloads constructor(
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = r - l
         val h = b - t
-        val cardSize = if (pagerMode == PagerMode.CAROUSEL) resolvedCarouselCardSize(w, h) else 0
+        val cardSize = if (pagerMode == PagerMode.CAROUSEL) resolvedCarouselCardSize(w) else 0
         val cardW = if (pagerMode == PagerMode.CAROUSEL) cardSize else w
         val cardH = if (pagerMode == PagerMode.CAROUSEL) cardSize else h
 
@@ -974,8 +864,7 @@ class FelicityPager @JvmOverloads constructor(
      * Before handing off to the transformer this method:
      *   1. Resets scaleX, scaleY, alpha, and rotationY to their neutral values so a
      *      transformer that was removed mid-scroll never leaves stale visual artifacts.
-     *   2. Applies the built-in [carouselSideScaleDp] shrink effect (if non-zero).
-     * The external transformer runs last and can override anything set in step 2.
+     * The external transformer runs last.
      */
     private fun applyCarouselTransform(view: View) {
         val step = carouselStepPx().takeIf { it > 0f } ?: return
@@ -984,7 +873,6 @@ class FelicityPager @JvmOverloads constructor(
         // regardless of whether we are scrolling horizontally or vertically.
         val axisTranslation = if (slideDirection == SlideDirection.VERTICAL) view.translationY else view.translationX
         val normalizedPos = (axisTranslation - inset) / step
-        val absPos = abs(normalizedPos).coerceIn(0f, 1f)
 
         // Always start from a clean slate so removing a transformer never leaves
         // a card frozen at a non-default scale, alpha, or rotation.
@@ -992,16 +880,6 @@ class FelicityPager @JvmOverloads constructor(
         view.scaleY = 1f
         view.alpha = 1f
         view.rotationY = 0f
-
-        // Built-in center-prominent scale: the card shrinks as it slides away from center.
-        if (carouselSideScaleDp > 0f) {
-            val cardSize = resolvedCarouselCardSize().toFloat().coerceAtLeast(1f)
-            val reductionPx = carouselSideScaleDp * resources.displayMetrics.density
-            val sideScale = ((cardSize - reductionPx) / cardSize).coerceIn(0.1f, 1f)
-            val scale = 1f - (1f - sideScale) * absPos
-            view.scaleX = scale
-            view.scaleY = scale
-        }
 
         // The custom transformer runs last so it can stack on top of, or fully
         // replace, whatever the built-in scale just set.
@@ -1023,7 +901,7 @@ class FelicityPager @JvmOverloads constructor(
     }
 
     /**
-     * Hides or shows the left and right neighbor cards depending on [carouselShowSidePages].
+     * Hides or shows the left and right neighbor cards.
      * The card closest to the current scroll center is always kept visible regardless of the toggle.
      * This is called every frame from [applyTranslations] while in carousel mode.
      */
@@ -1032,15 +910,9 @@ class FelicityPager @JvmOverloads constructor(
         // be called before the backing field is ready during construction. Bail out early;
         // applyTranslations will call us again once the view is properly laid out.
         if (width == 0) return
-        // Compare against the virtual center so infinite-mode keys match correctly.
-        val centerPage = scrollVirtualCenter()
         for ((pos, view) in activePages) {
             if (pos == WRAP_PAGE_KEY) continue
-            view.visibility = if (carouselShowSidePages || pos == centerPage) {
-                VISIBLE
-            } else {
-                INVISIBLE
-            }
+            view.visibility = VISIBLE
         }
     }
 
@@ -1138,21 +1010,6 @@ class FelicityPager @JvmOverloads constructor(
      */
     fun setOnVerticalDragListener(listener: OnVerticalDragListener?) {
         verticalDragListener = listener
-    }
-
-    /**
-     * Toggles the visibility of the left and right neighbor cards in [PagerMode.CAROUSEL].
-     *
-     * When [visible] is `true` (the default) the cards on both sides peek in, creating the
-     * classic carousel effect. When `false`, only the center card is shown — handy for a
-     * focused/spotlight layout. This is a convenience wrapper around [carouselShowSidePages].
-     *
-     * Has no visual effect outside of carousel mode.
-     *
-     * @param visible `true` to show neighboring cards, `false` to hide them.
-     */
-    fun setCarouselSidePagesVisible(visible: Boolean) {
-        carouselShowSidePages = visible
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {

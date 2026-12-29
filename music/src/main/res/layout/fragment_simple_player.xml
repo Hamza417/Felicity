@@ -75,9 +75,6 @@
                 android:id="@+id/pager"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                app:carouselPageSpacing="4dp"
-                app:carouselShowSidePages="true"
-                app:carouselSideScaleDp="0dp"
                 app:fadeEnabled="false"
                 app:pagerMode="carousel" />
 

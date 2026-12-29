@@ -113,8 +113,6 @@ class SimplePlayer : BasePlayerFragment() {
             binding.lrc.isSingleLine = true
         }
 
-        binding.pager.setCarouselSidePagesVisible(visible = true)
-
         binding.seekbarContainer.justifyMode = FlexStackLayout.JustifyMode.SPACE_EVENLY
 
         binding.pager.carouselPageTransformer = when (PlayerPreferences.getCarouselAnimation()) {
