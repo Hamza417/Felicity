@@ -37,6 +37,14 @@ class UsbDacDriver private constructor(private val context: Context) {
     /** The USB device that is currently connected and initialized. */
     private var activeDevice: UsbDevice? = null
 
+    /**
+     * Bit depth granted by the most recent successful [negotiateFormat] call, or 0 when no
+     * negotiation has succeeded. Reported to the pipeline snapshot as the format the USB
+     * endpoint actually runs, as opposed to what the app asked for.
+     */
+    @Volatile
+    private var negotiatedBitDepth: Int = 0
+
     /** Guards against double-registration of [permissionReceiver]. */
     private var isAttached = false
 
@@ -292,6 +300,7 @@ class UsbDacDriver private constructor(private val context: Context) {
         connection?.close()
         connection = null
         activeDevice = null
+        negotiatedBitDepth = 0
     }
 
     /**
@@ -319,11 +328,13 @@ class UsbDacDriver private constructor(private val context: Context) {
 
         val ok = nativeNegotiateFormat(sampleRate, bitDepth, channels)
         if (ok) {
+            negotiatedBitDepth = bitDepth
             Log.i(TAG, "Format negotiation succeeded — call startStream() to begin playback")
             // The native negotiator resets volume to unity (0 dB). Re-apply the
             // current system volume so the DAC does not suddenly blast at 100%.
             syncSystemVolumeToDac()
         } else {
+            negotiatedBitDepth = 0
             Log.w(TAG, "Format negotiation failed — DAC may use a fallback format")
         }
     }
@@ -421,6 +432,25 @@ class UsbDacDriver private constructor(private val context: Context) {
     fun getNegotiatedSampleRate(): Int {
         if (connection == null) return 0
         return nativeGetNegotiatedSampleRate()
+    }
+
+    /**
+     * The bit depth the DAC was actually programmed to by the last successful
+     * [negotiateFormat] call, or 0 when no negotiation has succeeded.
+     */
+    fun getNegotiatedBitDepth(): Int {
+        if (connection == null) return 0
+        return negotiatedBitDepth
+    }
+
+    /**
+     * Every sample rate the connected DAC advertises for playback, sorted ascending.
+     * Empty when no DAC is connected or the descriptor did not list rates (some UAC2
+     * devices manage rates on a Clock Source and expose no list).
+     */
+    fun getSupportedSampleRates(): IntArray {
+        if (connection == null) return IntArray(0)
+        return nativeGetSupportedSampleRates() ?: IntArray(0)
     }
 
     /**
@@ -570,6 +600,7 @@ class UsbDacDriver private constructor(private val context: Context) {
     private external fun nativeIsDeviceLost(): Boolean
 
     private external fun nativeGetNegotiatedSampleRate(): Int
+    private external fun nativeGetSupportedSampleRates(): IntArray
 
     private external fun nativeGetBufferedSamples(): Int
 

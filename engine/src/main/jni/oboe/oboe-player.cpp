@@ -179,6 +179,7 @@ namespace {
             ctx->actualApiName = apiName((*outStream)->getAudioApi());
 
             const int32_t actualSr = (*outStream)->getSampleRate();
+            ctx->actualSampleRate = actualSr;
             const int32_t burstFrames = (*outStream)->getFramesPerBurst();
             const int32_t targetMs = ctx->safeBufferMode ? 80 : 40;
             const int32_t targetFrames = (actualSr * targetMs) / 1000;
@@ -289,6 +290,7 @@ Java_app_simple_felicity_engine_processors_OboeOutputProcessor_nativeOboeCreate(
     }
 
     ctx->sampleRate = static_cast<int32_t>(sampleRate);
+    ctx->actualSampleRate = ctx->sampleRate;
     ctx->channelCount = static_cast<int32_t>(channelCount);
     ctx->safeBufferMode = (useSafeBuffers == JNI_TRUE);
     ctx->actualFormat = oboe::AudioFormat::Float; // overwritten after open
@@ -500,6 +502,37 @@ Java_app_simple_felicity_engine_processors_OboeOutputProcessor_nativeOboeGetApiN
         return env->NewStringUTF("Unknown");
     }
     return env->NewStringUTF(ctx->actualApiName.c_str());
+}
+
+/**
+ * Returns the audio format the opened Oboe stream actually negotiated
+ * (oboe::AudioFormat: 1 = I16, 2 = Float), or -1 when the stream is closed.
+ */
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_processors_OboeOutputProcessor_nativeOboeGetActualFormat(
+        JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
+
+    auto *ctx = reinterpret_cast<OboeContext *>(handle);
+    if (!ctx) return -1;
+
+    std::unique_lock<std::timed_mutex> lock(ctx->streamMutex, kLockTimeout);
+    if (!lock.owns_lock() || !ctx->stream) return -1;
+    return static_cast<jint>(ctx->actualFormat);
+}
+
+/**
+ * Returns the actual sample rate reported by the opened Oboe stream, or 0 when closed.
+ */
+JNIEXPORT jint JNICALL
+Java_app_simple_felicity_engine_processors_OboeOutputProcessor_nativeOboeGetActualSampleRate(
+        JNIEnv * /*env*/, jobject /*thiz*/, jlong handle) {
+
+    auto *ctx = reinterpret_cast<OboeContext *>(handle);
+    if (!ctx) return 0;
+
+    std::unique_lock<std::timed_mutex> lock(ctx->streamMutex, kLockTimeout);
+    if (!lock.owns_lock() || !ctx->stream) return 0;
+    return static_cast<jint>(ctx->actualSampleRate);
 }
 
 /**
