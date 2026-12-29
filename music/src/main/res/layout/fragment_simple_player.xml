@@ -75,6 +75,7 @@
                 android:id="@+id/pager"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:layout_margin="@dimen/padding_10"
                 app:fadeEnabled="false"
                 app:pagerMode="carousel" />
 
