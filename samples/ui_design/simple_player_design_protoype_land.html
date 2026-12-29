@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Felicity Music Player — Landscape UI Workbench</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --wb-bg: #ECECE8;
+      --wb-panel: #FFFFFF;
+      --wb-border: #DFDFD9;
+      --wb-ink: #18181A;
+      --wb-muted: #6E6D6A;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--wb-bg);
+      background-image: radial-gradient(#D5D4CE 1px, transparent 1px);
+      background-size: 20px 20px;
+      color: var(--wb-ink);
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    .font-display {
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Minimal Workbench Header Controls */
+    .wb-seg {
+      display: inline-flex;
+      align-items: center;
+      background: #F2F2EE;
+      border: 1px solid #E4E3DD;
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .wb-seg-btn {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: #5C5B57;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .wb-seg-btn:hover {
+      color: #18181A;
+    }
+
+    .wb-seg-btn.active {
+      background: #FFFFFF;
+      color: #18181A;
+      font-weight: 600;
+      border-color: #E2E1DC;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    /* Stage & Landscape Phone Bezel */
+    .stage-wrapper {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem 1rem 2rem;
+      width: 100%;
+    }
+
+    .bezel-scale-anchor {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: center center;
+      transition: transform 0.22s ease;
+    }
+
+    .phone-bezel-land {
+      position: relative;
+      border-radius: 44px;
+      padding: 10px;
+      background: linear-gradient(155deg, #2A2A2E 0%, #131316 52%, #232328 100%);
+      box-shadow:
+        0 34px 70px -16px rgba(0, 0, 0, 0.28),
+        0 12px 26px -8px rgba(0, 0, 0, 0.18),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      flex-shrink: 0;
+    }
+
+    /* Left-side landscape camera punch-hole */
+    .punch-hole-land {
+      position: absolute;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #08080A;
+      z-index: 60;
+      box-shadow: inset 0 0 2px rgba(255, 255, 255, 0.22);
+      pointer-events: none;
+    }
+
+    /* Inner Phone Screen */
+    .phone-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 34px;
+      overflow: hidden;
+      background-color: var(--p-bg);
+      color: var(--p-ink);
+      transition: background-color 0.32s ease, color 0.28s ease;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* Bottom Block-Matrix Spectrum Visualizer */
+    #blockVisualizer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      height: 112px;
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0.22;
+    }
+
+    /* Foreground Content Layer */
+    .screen-layer {
+      position: relative;
+      z-index: 10;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding-left: 14px; /* subtle camera-cutout safe inset */
+    }
+
+    /* Two-Hand Thumb Reach Overlay */
+    #thumbReachOverlay {
+      position: absolute;
+      inset: 0;
+      z-index: 45;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+    #thumbReachOverlay.visible {
+      opacity: 1;
+    }
+
+    /* Felicity Context Pills (Queue & Shuffle) */
+    .felicity-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 999px;
+      background-color: var(--p-pill-bg);
+      color: var(--p-ink);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .felicity-pill:active {
+      transform: scale(0.93);
+    }
+
+    .felicity-pill.is-active {
+      background-color: var(--p-accent);
+      color: var(--p-accent-ink);
+    }
+
+    /* Timestamp Pills above Waveform */
+    .time-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 20px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background-color: var(--p-pill-bg);
+      color: var(--p-ink-sec);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    /* Icon Buttons */
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--p-ink);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 0.18s ease, transform 0.14s ease, color 0.18s ease, opacity 0.18s ease;
+    }
+
+    .icon-btn:hover {
+      background-color: var(--p-hover);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.9);
+    }
+
+    .util-icon {
+      opacity: 0.78;
+    }
+
+    .util-icon:hover {
+      opacity: 1;
+    }
+
+    /* Transport Buttons */
+    .transport-sub-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background-color: var(--p-transport-sub);
+      color: var(--p-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.14s ease, background-color 0.18s ease;
+    }
+
+    .transport-sub-btn:active {
+      transform: scale(0.9);
+    }
+
+    .play-circle-btn {
+      width: 50px;
+      height: 50px;
+      border-radius: 999px;
+      background-color: var(--p-play-bg);
+      color: var(--p-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.12);
+      transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease;
+    }
+
+    .play-circle-btn:active {
+      transform: scale(0.92);
+    }
+
+    /* Framed Square Album Art */
+    .cover-frame {
+      aspect-ratio: 1 / 1;
+      border-radius: 20px;
+      overflow: hidden;
+      background: #0A0A0C;
+      box-shadow:
+        0 16px 32px -12px rgba(0, 0, 0, 0.22),
+        0 4px 10px -4px rgba(0, 0, 0, 0.10);
+      border: 1px solid var(--p-cover-border);
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    /* Heart Pop */
+    @keyframes heartPop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.26); }
+      100% { transform: scale(1); }
+    }
+    .heart-pop {
+      animation: heartPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* In-Phone Slide-In Side Sheet (natural for landscape) */
+    .sheet-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.36);
+      backdrop-filter: blur(3px);
+      z-index: 70;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.24s ease;
+    }
+    .sheet-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .phone-side-sheet {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 340px;
+      max-width: 82%;
+      background: var(--p-sheet-bg);
+      color: var(--p-ink);
+      border-top-left-radius: 22px;
+      border-bottom-left-radius: 22px;
+      border-left: 1px solid var(--p-border);
+      z-index: 80;
+      transform: translateX(105%);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+      box-shadow: -12px 0 32px rgba(0, 0, 0, 0.16);
+      overflow-y: auto;
+    }
+    .phone-side-sheet.open {
+      transform: translateX(0);
+    }
+
+    /* Phone Toast */
+    .phone-toast {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: rgba(20, 20, 22, 0.88);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 999px;
+      backdrop-filter: blur(8px);
+      z-index: 95;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      white-space: nowrap;
+    }
+    .phone-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ===================================================================== -->
+  <!-- MINIMAL TOP WORKBENCH TOOLBAR                                         -->
+  <!-- ===================================================================== -->
+  <header class="w-full bg-white/95 backdrop-blur border-b border-[#DFDFD9] sticky top-0 z-50">
+    <div class="max-w-[1280px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+
+      <!-- Brand -->
+      <div class="flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#76645F]"></span>
+        <div>
+          <h1 class="font-display text-sm font-bold tracking-tight text-zinc-900 leading-none">Felicity Landscape Lab</h1>
+          <p class="text-[10.5px] text-zinc-500 mt-0.5">Now Playing · Ergonomic Split Workbench</p>
+        </div>
+      </div>
+
+      <!-- Layout Architecture Selector -->
+      <div class="wb-seg" id="layoutControl" role="group" aria-label="Layout Architecture">
+        <button class="wb-seg-btn active" data-layout="A">A · Split Console</button>
+        <button class="wb-seg-btn" data-layout="B">B · Full Art + Rail</button>
+        <button class="wb-seg-btn" data-layout="C">C · Studio Console</button>
+      </div>
+
+      <!-- Viewport Size Tester -->
+      <div class="wb-seg" id="sizeControl" role="group" aria-label="Viewport Size">
+        <button class="wb-seg-btn" data-size="compact">780×360</button>
+        <button class="wb-seg-btn active" data-size="standard">860×393</button>
+        <button class="wb-seg-btn" data-size="large">915×412</button>
+      </div>
+
+      <!-- Right Controls: Track, Theme, Thumb Reach -->
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="trackSelect" class="text-[11.5px] font-medium bg-[#F2F2EE] border border-[#E4E3DD] rounded-lg px-2.5 py-1.5 text-zinc-800 cursor-pointer focus:outline-none">
+          <option value="0">1. Sunflower (Spider-Verse)</option>
+          <option value="1">2. 'Till I Collapse — Eminem</option>
+          <option value="2">3. Nude — Radiohead (DSD64)</option>
+        </select>
+
+        <div class="wb-seg" id="themeControl">
+          <button class="wb-seg-btn active" data-theme="light">Light</button>
+          <button class="wb-seg-btn" data-theme="dark">Obsidian</button>
+        </div>
+
+        <button id="reachToggleBtn" class="text-[11.5px] font-medium px-2.5 py-1.5 rounded-lg border border-[#E4E3DD] bg-[#F2F2EE] text-zinc-700 hover:text-zinc-950 transition cursor-pointer flex items-center gap-1.5">
+          <span id="reachDot" class="w-2 h-2 rounded-full bg-zinc-400"></span>
+          Thumb Reach
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN LANDSCAPE PHONE STAGE                                            -->
+  <!-- ===================================================================== -->
+  <main class="stage-wrapper" id="stageWrapper">
+
+    <!-- Subtle Context Strip above Phone -->
+    <div class="w-full max-w-[920px] flex flex-wrap items-center justify-between gap-2 mb-3 px-1 text-[11.5px] text-zinc-600">
+      <div class="flex items-center gap-2">
+        <span id="layoutBadge" class="font-mono-tech text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#76645F] text-white">RECOMMENDED</span>
+        <span id="layoutSummary" class="font-medium text-zinc-800">Left thumb owns Queue/Shuffle + Viz/EQ below framed art; right thumb owns Waveform + Transport.</span>
+      </div>
+      <div id="reachLegend" class="hidden items-center gap-3 text-[10.5px] text-zinc-500">
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500/80"></span>Effortless</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400/85"></span>Stretch</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500/75"></span>Top-Center Reach</span>
+      </div>
+    </div>
+
+    <!-- Responsive Scaling Anchor -->
+    <div class="bezel-scale-anchor" id="bezelScaleAnchor">
+      <div class="phone-bezel-land" id="phoneBezel" style="width: 880px; height: 413px;">
+        <div class="punch-hole-land"></div>
+
+        <div id="phoneScreen" class="phone-screen">
+          <!-- Toast -->
+          <div id="phoneToast" class="phone-toast"></div>
+
+          <!-- Minimalist Bottom Block-Matrix Spectrum Visualizer -->
+          <canvas id="blockVisualizer"></canvas>
+
+          <!-- Two-Hand Ergonomic Thumb Reach Overlay -->
+          <div id="thumbReachOverlay">
+            <svg id="thumbReachSvg" class="w-full h-full block" preserveAspectRatio="none"></svg>
+          </div>
+
+          <!-- Foreground Screen Content -->
+          <div class="screen-layer">
+            <!-- Compact Landscape Status Bar -->
+            <div class="flex items-center justify-between px-5 pt-2 pb-0.5 text-[10.5px] font-semibold tracking-tight flex-shrink-0 opacity-85">
+              <div class="flex items-center gap-1.5">
+                <span class="tabular-nums">10:42</span>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="opacity-70"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-[8.5px] font-mono-tech opacity-75">0.19 KB/s</span>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/></svg>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h3v-4H2v4zm5 0h3v-8H7v8zm5 0h3v-12h-3v12zm5 0h3V4h-3v16z"/></svg>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+                <span class="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-700 font-mono-tech text-[9px] font-bold">84</span>
+              </div>
+            </div>
+
+            <!-- Dynamic Landscape Layout Mount -->
+            <div id="layoutMount" class="flex-1 min-h-0 flex"></div>
+
+            <!-- Subtle Landscape Gesture Bar -->
+            <div class="w-24 h-[3px] rounded-full mx-auto mb-1.5 opacity-20 flex-shrink-0" style="background-color: var(--p-ink);"></div>
+          </div>
+
+          <!-- ============================================================= -->
+          <!-- IN-PHONE SIDE SHEETS (Audio Pipeline & Queue)                 -->
+          <!-- ============================================================= -->
+          <div id="sheetBackdrop" class="sheet-backdrop"></div>
+
+          <!-- Audio Pipeline Sheet -->
+          <div id="pipelineSheet" class="phone-side-sheet p-4">
+            <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b" style="border-color: var(--p-border);">
+              <div>
+                <h3 class="font-display text-sm font-bold">Audio Signal Pipeline</h3>
+                <p id="pipeTrackSub" class="font-mono-tech text-[10px] opacity-60 mt-0.5"></p>
+              </div>
+              <button class="icon-btn" onclick="closeAllSheets()" aria-label="Close">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+            <div class="space-y-2 text-xs">
+              <div class="p-2.5 rounded-xl border" style="border-color: var(--p-border);">
+                <div class="font-mono-tech text-[9.5px] uppercase opacity-55">01 · Source</div>
+                <div id="pipeSource" class="font-semibold mt-0.5"></div>
+              </div>
+              <div class="p-2.5 rounded-xl border" style="border-color: var(--p-border);">
+                <div class="font-mono-tech text-[9.5px] uppercase opacity-55">02 · Decoder</div>
+                <div id="pipeDecoder" class="font-semibold mt-0.5"></div>
+              </div>
+              <div class="p-2.5 rounded-xl border" style="border-color: var(--p-border);">
+                <div class="font-mono-tech text-[9.5px] uppercase opacity-55">03 · Native C++ DSP</div>
+                <div class="font-semibold mt-0.5">32-bit Float Engine · ReplayGain Active</div>
+              </div>
+              <div class="p-2.5 rounded-xl border" style="border-color: var(--p-border);">
+                <div class="font-mono-tech text-[9.5px] uppercase opacity-55">04 · Output</div>
+                <div id="pipeOutput" class="font-semibold mt-0.5"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Queue Sheet -->
+          <div id="queueSheet" class="phone-side-sheet p-4">
+            <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b" style="border-color: var(--p-border);">
+              <div>
+                <h3 class="font-display text-sm font-bold">Up Next · Queue</h3>
+                <p class="font-mono-tech text-[10px] opacity-60 mt-0.5">16 / 1863 · LOCAL LIBRARY</p>
+              </div>
+              <button class="icon-btn" onclick="closeAllSheets()" aria-label="Close">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+            <div id="queueList" class="space-y-1.5 text-xs"></div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    /**
+     * Felicity Music Player — Landscape UI Workbench
+     * Models 3 ergonomic landscape architectures (Split Console, Full Art + Side Rail,
+     * Studio Console) across 3 real Android landscape viewports with interactive playback,
+     * waveform scrubbing, block-matrix spectrum visualizer, and two-hand thumb-reach arcs.
+     */
+
+    const TRACKS = [
+      {
+        title: "Sunflower (Spider-Man: Into the Spider-Verse)",
+        artist: "Post Malone & Swae Lee",
+        album: "Spider-Man: Into the Spider-Verse (Soundtrack)",
+        pcm: "FLAC · 16-BIT · 44.1 KHZ · 877 KBPS",
+        source: "Local Storage · FLAC Container",
+        decoder: "libFLAC · 16-bit / 44.1 kHz · 877 kbps",
+        output: "AAudio Direct · 44.1 kHz Hardware Clock",
+        lyric: "She was a bad-bad, nevertheless (yeah)",
+        duration: 157, // 02:37
+        startTime: 31, // 00:31
+        queuePos: "16/1863",
+        artSvg: `
+          <svg viewBox="0 0 300 300" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+            <rect width="300" height="300" fill="#050507"/>
+            <defs>
+              <linearGradient id="spideyEyeL" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#E2ECFF"/>
+                <stop offset="55%" stop-color="#F8FAFF"/>
+                <stop offset="100%" stop-color="#C7D7FF"/>
+              </linearGradient>
+              <linearGradient id="spideyEyeR" x1="100%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#E2ECFF"/>
+                <stop offset="55%" stop-color="#F8FAFF"/>
+                <stop offset="100%" stop-color="#C7D7FF"/>
+              </linearGradient>
+            </defs>
+            <!-- Left Eye: Red Outer + Blue Inner + Glowing White -->
+            <path d="M44 74 C92 98 134 148 128 214 C82 222 44 176 44 74 Z" fill="#D91E2A" stroke="#D91E2A" stroke-width="10" stroke-linejoin="round"/>
+            <path d="M52 86 C92 108 124 150 120 204 C84 210 52 170 52 86 Z" fill="#1E40AF"/>
+            <path d="M58 96 C91 116 117 151 114 196 C85 200 58 166 58 96 Z" fill="url(#spideyEyeL)"/>
+            <!-- Right Eye: Red Outer + Blue Inner + Glowing White -->
+            <path d="M256 74 C208 98 166 148 172 214 C218 222 256 176 256 74 Z" fill="#D91E2A" stroke="#D91E2A" stroke-width="10" stroke-linejoin="round"/>
+            <path d="M248 86 C208 108 176 150 180 204 C216 210 248 170 248 86 Z" fill="#1E40AF"/>
+            <path d="M242 96 C209 116 183 151 186 196 C215 200 242 166 242 96 Z" fill="url(#spideyEyeR)"/>
+            <!-- Subtle Mask Chin Contour -->
+            <path d="M72 232 Q150 286 228 232" fill="none" stroke="#1E3A8A" stroke-width="2" opacity="0.45"/>
+          </svg>`
+      },
+      {
+        title: "'Till I Collapse (Feat. Nate Dogg)",
+        artist: "Eminem",
+        album: "The Eminem Show",
+        pcm: "FLAC · 16-BIT · 44.1 KHZ · 942 KBPS",
+        source: "Local Storage · FLAC Container",
+        decoder: "libFLAC · 16-bit / 44.1 kHz · 942 kbps",
+        output: "AAudio Direct · 44.1 kHz Hardware Clock",
+        lyric: "Women are caught in webs spin and hock venom",
+        duration: 297, // 04:57
+        startTime: 71, // 01:11
+        queuePos: "2/1863",
+        artSvg: `
+          <svg viewBox="0 0 300 300" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+            <rect width="300" height="300" fill="#0B0808"/>
+            <defs>
+              <linearGradient id="curt" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#4A0D10"/>
+                <stop offset="50%" stop-color="#8A191E"/>
+                <stop offset="100%" stop-color="#3E0A0D"/>
+              </linearGradient>
+            </defs>
+            <rect x="0" y="238" width="300" height="62" fill="#3B1A0F"/>
+            <path d="M0 0 H144 Q102 130 48 240 H0 Z" fill="url(#curt)"/>
+            <path d="M300 0 H156 Q198 130 252 240 H300 Z" fill="url(#curt)"/>
+            <rect x="0" y="236" width="52" height="5" fill="#C89B3C"/>
+            <rect x="248" y="236" width="52" height="5" fill="#C89B3C"/>
+            <line x1="100" y1="132" x2="100" y2="258" stroke="#181212" stroke-width="4"/>
+            <ellipse cx="100" cy="260" rx="18" ry="4" fill="#181212"/>
+            <line x1="94" y1="134" x2="112" y2="122" stroke="#D4D0CC" stroke-width="3.5" stroke-linecap="round"/>
+            <text x="150" y="64" text-anchor="middle" fill="#FAF8F5" font-family="Plus Jakarta Sans, sans-serif" font-weight="800" font-size="32">EMINEM</text>
+            <text x="150" y="82" text-anchor="middle" fill="#E5DAD0" font-family="JetBrains Mono, monospace" font-weight="700" font-size="9" letter-spacing="2">THE EMINEM SHOW</text>
+          </svg>`
+      },
+      {
+        title: "Nude",
+        artist: "Radiohead",
+        album: "In Rainbows",
+        pcm: "DSD64 · 2.8 MHZ · 5644 KBPS",
+        source: "Local Storage · DSF (DSD64)",
+        decoder: "Native DSD64 · 1-bit / 2.8224 MHz",
+        output: "USB-DAC Direct · DoP Pass-Through",
+        lyric: "Don't get any big ideas, they're not gonna happen",
+        duration: 255, // 04:15
+        startTime: 54, // 00:54
+        queuePos: "8/1863",
+        artSvg: `
+          <svg viewBox="0 0 300 300" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+            <rect width="300" height="300" fill="#121010"/>
+            <defs>
+              <radialGradient id="rb1" cx="35%" cy="35%" r="65%">
+                <stop offset="0%" stop-color="#F97316" stop-opacity="0.85"/>
+                <stop offset="45%" stop-color="#DC2626" stop-opacity="0.55"/>
+                <stop offset="100%" stop-color="#121010" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="rb2" cx="72%" cy="68%" r="60%">
+                <stop offset="0%" stop-color="#FACC15" stop-opacity="0.75"/>
+                <stop offset="50%" stop-color="#2563EB" stop-opacity="0.45"/>
+                <stop offset="100%" stop-color="#121010" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <rect width="300" height="300" fill="url(#rb1)"/>
+            <rect width="300" height="300" fill="url(#rb2)"/>
+            <text x="150" y="128" text-anchor="middle" fill="#FEF3C7" font-family="JetBrains Mono, monospace" font-weight="700" font-size="20" letter-spacing="5">IN RAINBOWS</text>
+            <text x="150" y="156" text-anchor="middle" fill="#FDBA74" font-family="JetBrains Mono, monospace" font-weight="500" font-size="11" letter-spacing="4" opacity="0.85">RADIOHEAD</text>
+          </svg>`
+      }
+    ];
+
+    const VIEWPORTS = {
+      compact:  { w: 780, h: 360 },
+      standard: { w: 860, h: 393 },
+      large:    { w: 915, h: 412 }
+    };
+
+    const LAYOUT_META = {
+      A: {
+        badge: "RECOMMENDED",
+        summary: "Left thumb owns Queue/Shuffle + Viz/EQ below framed art; right thumb owns Waveform + Transport on a level baseline."
+      },
+      B: {
+        badge: "MAX ARTWORK",
+        summary: "Full-height square art on left, focused playback stack in center, and slim vertical utility rail along the right edge."
+      },
+      C: {
+        badge: "WIDESCREEN WAVE",
+        summary: "Top split pairs compact art with metadata; bottom half spans full landscape width for an ultra-precise waveform console."
+      }
+    };
+
+    const ICONS = {
+      queue: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>`,
+      search: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+      timer: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/></svg>`,
+      menu: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></svg>`,
+      viz: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="7" x2="8" y2="17"/><line x1="12" y1="4" x2="12" y2="20"/><line x1="16" y1="8" x2="16" y2="16"/><line x1="20" y1="11" x2="20" y2="13"/></svg>`,
+      eq: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`,
+      repeat: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`,
+      lyrics: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg>`,
+      rew: `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>`,
+      prev: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>`,
+      play: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" class="ml-0.5"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.2-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></svg>`,
+      pause: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.5"/></svg>`,
+      next: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>`,
+      ff: `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>`,
+      heart: (filled) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`
+    };
+
+    const state = {
+      layout: 'A',          // 'A' | 'B' | 'C'
+      size: 'standard',     // 'compact' | 'standard' | 'large'
+      theme: 'light',       // 'light' | 'dark'
+      trackIndex: 0,
+      showReach: false,
+      isPlaying: false,
+      currentTime: TRACKS[0].startTime,
+      shuffleActive: true,
+      repeatActive: false,
+      favorite: false,
+      isDraggingSeek: false,
+      waveProfile: []
+    };
+
+    function buildWaveProfile(seed) {
+      const arr = [];
+      for (let i = 0; i < 120; i++) {
+        const x = i / 120;
+        const env = Math.sin(x * Math.PI) * 0.56 + 0.44;
+        const w1 = Math.sin(i * 0.48 + seed) * 0.22;
+        const w2 = Math.cos(i * 1.1 + seed * 2) * 0.14;
+        const n = Math.abs((Math.sin(i * 17.31 + seed * 5.7) * 43758.5453) % 1);
+        arr.push(Math.max(0.16, Math.min(0.96, env * 0.62 + w1 + w2 + n * 0.28)));
+      }
+      return arr;
+    }
+    state.waveProfile = buildWaveProfile(1);
+
+    // DOM refs
+    const phoneBezel = document.getElementById('phoneBezel');
+    const bezelScaleAnchor = document.getElementById('bezelScaleAnchor');
+    const phoneScreen = document.getElementById('phoneScreen');
+    const layoutMount = document.getElementById('layoutMount');
+    const blockCanvas = document.getElementById('blockVisualizer');
+    const blockCtx = blockCanvas.getContext('2d');
+    const thumbReachOverlay = document.getElementById('thumbReachOverlay');
+    const thumbReachSvg = document.getElementById('thumbReachSvg');
+    const sheetBackdrop = document.getElementById('sheetBackdrop');
+    const phoneToast = document.getElementById('phoneToast');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      phoneToast.textContent = msg;
+      phoneToast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => phoneToast.classList.remove('show'), 1500);
+    }
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    // =========================================================================
+    // 1. THEME & VIEWPORT SIZING
+    // =========================================================================
+    function applyTheme() {
+      const isDark = state.theme === 'dark';
+      const s = phoneScreen.style;
+
+      s.setProperty('--p-bg', isDark ? '#101012' : '#F7F7F5');
+      s.setProperty('--p-sheet-bg', isDark ? '#18181B' : '#FFFFFF');
+      s.setProperty('--p-ink', isDark ? '#F2F2F0' : '#18181A');
+      s.setProperty('--p-ink-sec', isDark ? '#A5A3A0' : '#666462');
+      s.setProperty('--p-ink-ter', isDark ? '#787673' : '#8C8986');
+      s.setProperty('--p-accent', isDark ? '#C9A89E' : '#76645F');
+      s.setProperty('--p-accent-ink', isDark ? '#141212' : '#FFFFFF');
+      s.setProperty('--p-pill-bg', isDark ? '#222226' : '#EAE8E5');
+      s.setProperty('--p-play-bg', isDark ? '#242429' : '#ECEAE7');
+      s.setProperty('--p-transport-sub', isDark ? '#1C1C20' : '#F0EEEB');
+      s.setProperty('--p-hover', isDark ? 'rgba(255,255,255,0.08)' : 'rgba(24,24,26,0.06)');
+      s.setProperty('--p-border', isDark ? 'rgba(255,255,255,0.10)' : 'rgba(24,24,26,0.09)');
+      s.setProperty('--p-cover-border', isDark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.06)');
+      s.setProperty('--p-wave-unplayed', isDark ? 'rgba(255,255,255,0.18)' : '#DCDAD6');
+
+      drawWaveform();
+    }
+
+    function applyViewportSize() {
+      const vp = VIEWPORTS[state.size];
+      // Add 20px bezel padding around inner screen dimensions
+      const bezelW = vp.w + 20;
+      const bezelH = vp.h + 20;
+      phoneBezel.style.width = `${bezelW}px`;
+      phoneBezel.style.height = `${bezelH}px`;
+
+      // Scale gracefully if browser viewport is narrower than the landscape bezel
+      const availW = Math.max(300, window.innerWidth - 32);
+      const scale = Math.min(1, availW / bezelW);
+      bezelScaleAnchor.style.transform = `scale(${scale})`;
+      bezelScaleAnchor.style.height = `${Math.round(bezelH * scale)}px`;
+
+      renderThumbReachOverlay();
+      requestAnimationFrame(() => drawWaveform());
+    }
+
+    // =========================================================================
+    // 2. TWO-HAND THUMB REACH OVERLAY
+    // =========================================================================
+    function renderThumbReachOverlay() {
+      thumbReachOverlay.classList.toggle('visible', state.showReach);
+      document.getElementById('reachLegend').classList.toggle('hidden', !state.showReach);
+      document.getElementById('reachLegend').classList.toggle('flex', state.showReach);
+      document.getElementById('reachDot').className = state.showReach
+        ? 'w-2 h-2 rounded-full bg-emerald-500'
+        : 'w-2 h-2 rounded-full bg-zinc-400';
+
+      if (!state.showReach) return;
+
+      const vp = VIEWPORTS[state.size];
+      const w = vp.w;
+      const h = vp.h;
+      thumbReachSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+
+      const rNatural = Math.round(h * 0.62);
+      const rStretch = Math.round(h * 0.92);
+
+      thumbReachSvg.innerHTML = `
+        <defs>
+          <radialGradient id="topDeadZone" cx="50%" cy="0%" r="55%">
+            <stop offset="0%" stop-color="#F43F5E" stop-opacity="0.22"/>
+            <stop offset="65%" stop-color="#F43F5E" stop-opacity="0.06"/>
+            <stop offset="100%" stop-color="#F43F5E" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <!-- Top-center unreachable zone -->
+        <rect x="0" y="0" width="${w}" height="${h}" fill="url(#topDeadZone)" />
+        <!-- Left & Right Mild Stretch Arcs -->
+        <circle cx="0" cy="${h}" r="${rStretch}" fill="#F59E0B" fill-opacity="0.08" stroke="#F59E0B" stroke-width="1.3" stroke-dasharray="5 5" stroke-opacity="0.6" />
+        <circle cx="${w}" cy="${h}" r="${rStretch}" fill="#F59E0B" fill-opacity="0.08" stroke="#F59E0B" stroke-width="1.3" stroke-dasharray="5 5" stroke-opacity="0.6" />
+        <!-- Left & Right Effortless Thumb Arcs -->
+        <circle cx="0" cy="${h}" r="${rNatural}" fill="#10B981" fill-opacity="0.13" stroke="#10B981" stroke-width="1.5" stroke-dasharray="5 5" stroke-opacity="0.72" />
+        <circle cx="${w}" cy="${h}" r="${rNatural}" fill="#10B981" fill-opacity="0.13" stroke="#10B981" stroke-width="1.5" stroke-dasharray="5 5" stroke-opacity="0.72" />
+      `;
+    }
+
+    // =========================================================================
+    // 3. REUSABLE COMPONENT FRAGMENTS & LAYOUT RENDERER
+    // =========================================================================
+    function renderLayout() {
+      const t = TRACKS[state.trackIndex];
+      const meta = LAYOUT_META[state.layout];
+      document.getElementById('layoutBadge').textContent = meta.badge;
+      document.getElementById('layoutSummary').textContent = meta.summary;
+
+      const isCompact = state.size === 'compact';
+
+      const artHtml = (extraClass = '') => `
+        <div class="cover-frame ${extraClass}">
+          ${t.artSvg}
+        </div>
+      `;
+
+      const metadataHtml = (tight = false) => `
+        <div class="min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-display ${tight ? 'text-[18px]' : 'text-[20px]'} font-extrabold tracking-tight leading-tight truncate flex-1">${t.title}</h2>
+            <button data-action="fav" class="icon-btn -mr-1.5" style="color: ${state.favorite ? 'var(--p-accent)' : 'var(--p-ink)'};" aria-label="Favorite">
+              ${ICONS.heart(state.favorite)}
+            </button>
+          </div>
+          <p class="text-[12.5px] font-medium leading-tight truncate mt-0.5" style="color: var(--p-ink-sec);">${t.artist}</p>
+          <p class="text-[11.5px] leading-tight truncate mt-0.5" style="color: var(--p-ink-ter);">${t.album}</p>
+        </div>
+      `;
+
+      const lyricHtml = `
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-[3px] h-[16px] rounded-full flex-shrink-0" style="background-color: var(--p-accent);"></span>
+          <p class="text-[12px] font-semibold truncate" style="color: var(--p-ink); opacity: 0.88;">${t.lyric}</p>
+        </div>
+      `;
+
+      const pcmHtml = `
+        <button data-action="pipeline" class="inline-flex items-center gap-1.5 font-mono-tech text-[10px] font-semibold tracking-[0.06em] uppercase py-0.5 pr-1.5 rounded hover:bg-black/5 transition cursor-pointer max-w-full" style="color: var(--p-ink-sec);">
+          <span class="w-1.5 h-1.5 rounded-full flex-shrink-0" style="background-color: var(--p-accent);"></span>
+          <span class="truncate">${t.pcm}</span>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="opacity-60 flex-shrink-0"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      `;
+
+      const waveformHtml = (waveHeight) => `
+        <div class="w-full flex-shrink-0">
+          <div class="flex items-center justify-between mb-1">
+            <span id="curTimePill" class="time-pill">${formatTime(state.currentTime)}</span>
+            <span id="totTimePill" class="time-pill">${formatTime(t.duration)}</span>
+          </div>
+          <div id="waveformContainer" class="w-full relative cursor-pointer touch-none" style="height: ${waveHeight}px;">
+            <canvas id="waveformCanvas" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+      `;
+
+      const transportHtml = `
+        <div class="flex items-center justify-between gap-1 flex-shrink-0">
+          <button data-action="repeat" class="icon-btn relative" style="color: ${state.repeatActive ? 'var(--p-accent)' : 'var(--p-ink)'};" aria-label="Repeat">
+            ${ICONS.repeat}
+            ${state.repeatActive ? `<span class="w-1 h-1 rounded-full absolute bottom-1" style="background-color: var(--p-accent);"></span>` : ''}
+          </button>
+          <div class="flex items-center gap-1.5">
+            <button data-action="rew" class="transport-sub-btn" aria-label="Rewind 10s">${ICONS.rew}</button>
+            <button data-action="prev" class="transport-sub-btn" aria-label="Previous">${ICONS.prev}</button>
+            <button data-action="play" class="play-circle-btn" aria-label="Play or Pause">${state.isPlaying ? ICONS.pause : ICONS.play}</button>
+            <button data-action="next" class="transport-sub-btn" aria-label="Next">${ICONS.next}</button>
+            <button data-action="ff" class="transport-sub-btn" aria-label="Fast Forward 10s">${ICONS.ff}</button>
+          </div>
+          <button data-action="lyrics" class="icon-btn" aria-label="Lyrics">${ICONS.lyrics}</button>
+        </div>
+      `;
+
+      const dockPillsAndIconsHtml = `
+        <div class="flex items-center justify-between gap-2 w-full">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <button data-action="queue" class="felicity-pill">
+              <span style="color: var(--p-accent);">${ICONS.queue}</span>
+              <span class="tabular-nums">${t.queuePos}</span>
+            </button>
+            <button data-action="shuffle" class="felicity-pill ${state.shuffleActive ? 'is-active' : ''}">Shuffle</button>
+          </div>
+          <div class="flex items-center gap-0.5 flex-shrink-0">
+            <button data-action="viz" class="icon-btn util-icon" aria-label="Visualizer">${ICONS.viz}</button>
+            <button data-action="eq" class="icon-btn util-icon" aria-label="Equalizer">${ICONS.eq}</button>
+          </div>
+        </div>
+      `;
+
+      // Assemble chosen Landscape Architecture
+      if (state.layout === 'A') {
+        // A · Split Console (Recommended): Left 39% (Art + Bottom Dock), Right 61% (Top Util + Meta + Lrc + PCM + Wave + Transport)
+        const waveH = isCompact ? 38 : 44;
+        layoutMount.innerHTML = `
+          <div class="w-full h-full flex px-5 pb-2 pt-1 gap-5 min-h-0">
+            <!-- Left Column (~39%) -->
+            <div class="w-[39%] h-full flex flex-col justify-between min-h-0">
+              <div class="flex-1 min-h-0 flex items-center justify-center py-1">
+                ${artHtml('h-full max-w-full')}
+              </div>
+              <div class="h-[50px] flex items-center flex-shrink-0">
+                ${dockPillsAndIconsHtml}
+              </div>
+            </div>
+
+            <!-- Right Column (~61%) -->
+            <div class="w-[61%] h-full flex flex-col justify-between min-h-0">
+              <!-- Top Utility Bar -->
+              <div class="flex items-center justify-between flex-shrink-0 -mx-1.5">
+                <button data-action="search" class="icon-btn util-icon" aria-label="Search">${ICONS.search}</button>
+                <div class="flex items-center gap-0.5">
+                  <button data-action="timer" class="icon-btn util-icon" aria-label="Sleep Timer">${ICONS.timer}</button>
+                  <button data-action="menu" class="icon-btn util-icon" aria-label="Menu">${ICONS.menu}</button>
+                </div>
+              </div>
+
+              <!-- Metadata + Lyric + PCM -->
+              <div class="space-y-1.5 min-w-0">
+                ${metadataHtml(isCompact)}
+                ${lyricHtml}
+                <div>${pcmHtml}</div>
+              </div>
+
+              <!-- Waveform + Transport -->
+              <div class="space-y-1.5">
+                ${waveformHtml(waveH)}
+                ${transportHtml}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.layout === 'B') {
+        // B · Full Art + Side Rail: Left 40% (100% Art), Center 52% (Meta + Lrc + PCM + Wave + Transport + Dock), Right 48px Rail
+        const waveH = isCompact ? 32 : 38;
+        layoutMount.innerHTML = `
+          <div class="w-full h-full flex pl-5 pr-2 pb-2 pt-1 gap-4 min-h-0">
+            <!-- Left 40%: Maximum-height Full Square Cover Art -->
+            <div class="w-[40%] h-full flex items-center justify-center py-1 min-h-0">
+              ${artHtml('h-full max-w-full')}
+            </div>
+
+            <!-- Center ~52%: Playback Stack -->
+            <div class="flex-1 h-full flex flex-col justify-between min-w-0 min-h-0 py-0.5">
+              <div class="space-y-1 min-w-0">
+                ${metadataHtml(true)}
+                ${lyricHtml}
+                <div>${pcmHtml}</div>
+              </div>
+              <div class="space-y-1">
+                ${waveformHtml(waveH)}
+                ${transportHtml}
+              </div>
+              <div class="flex items-center pt-0.5">
+                ${dockPillsAndIconsHtml}
+              </div>
+            </div>
+
+            <!-- Far-Right Slim Vertical Utility Rail (~44px) -->
+            <div class="w-[44px] h-full flex flex-col items-center justify-center gap-3 flex-shrink-0 border-l pl-1" style="border-color: var(--p-border);">
+              <button data-action="menu" class="icon-btn util-icon" aria-label="Menu">${ICONS.menu}</button>
+              <button data-action="search" class="icon-btn util-icon" aria-label="Search">${ICONS.search}</button>
+              <button data-action="timer" class="icon-btn util-icon" aria-label="Sleep Timer">${ICONS.timer}</button>
+            </div>
+          </div>
+        `;
+      } else {
+        // C · Studio Console (Wide Waveform): Top Split (Compact Art + Meta/Lrc/PCM + Top-right Util), Bottom Full-Width Wave + Console
+        const artSize = isCompact ? 'w-[144px] h-[144px]' : 'w-[168px] h-[168px]';
+        const waveH = isCompact ? 46 : 54;
+        layoutMount.innerHTML = `
+          <div class="w-full h-full flex flex-col justify-between px-5 pb-2 pt-1 min-h-0">
+            <!-- Top Half -->
+            <div class="flex items-center gap-5 min-h-0">
+              ${artHtml(artSize)}
+              <div class="flex-1 min-w-0 flex flex-col justify-between self-stretch py-0.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex-1 min-w-0">
+                    ${metadataHtml(isCompact)}
+                  </div>
+                  <div class="flex items-center gap-0.5 flex-shrink-0 -mt-0.5 -mr-1.5">
+                    <button data-action="search" class="icon-btn util-icon" aria-label="Search">${ICONS.search}</button>
+                    <button data-action="timer" class="icon-btn util-icon" aria-label="Sleep Timer">${ICONS.timer}</button>
+                    <button data-action="menu" class="icon-btn util-icon" aria-label="Menu">${ICONS.menu}</button>
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  ${lyricHtml}
+                  <div>${pcmHtml}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Half: Full-Width Widescreen Waveform + Console Row -->
+            <div class="space-y-1.5 pt-1">
+              ${waveformHtml(waveH)}
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-1.5">
+                  <button data-action="queue" class="felicity-pill">
+                    <span style="color: var(--p-accent);">${ICONS.queue}</span>
+                    <span class="tabular-nums">${t.queuePos}</span>
+                  </button>
+                  <button data-action="shuffle" class="felicity-pill ${state.shuffleActive ? 'is-active' : ''}">Shuffle</button>
+                </div>
+                <div class="flex-1 max-w-[330px]">
+                  ${transportHtml}
+                </div>
+                <div class="flex items-center gap-0.5">
+                  <button data-action="viz" class="icon-btn util-icon" aria-label="Visualizer">${ICONS.viz}</button>
+                  <button data-action="eq" class="icon-btn util-icon" aria-label="Equalizer">${ICONS.eq}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      bindPhoneActions();
+      bindWaveformScrubbing();
+      requestAnimationFrame(() => drawWaveform());
+    }
+
+    // =========================================================================
+    // 4. INTERACTIONS, WAVEFORM SCRUBBING & SHEETS
+    // =========================================================================
+    function bindPhoneActions() {
+      layoutMount.querySelectorAll('[data-action]').forEach(btn => {
+        btn.onclick = () => {
+          const act = btn.dataset.action;
+          const t = TRACKS[state.trackIndex];
+          if (act === 'play') {
+            state.isPlaying = !state.isPlaying;
+            btn.innerHTML = state.isPlaying ? ICONS.pause : ICONS.play;
+          } else if (act === 'rew') {
+            state.currentTime = Math.max(0, state.currentTime - 10);
+            syncTimeUI();
+          } else if (act === 'ff') {
+            state.currentTime = Math.min(t.duration, state.currentTime + 10);
+            syncTimeUI();
+          } else if (act === 'prev') {
+            state.trackIndex = (state.trackIndex - 1 + TRACKS.length) % TRACKS.length;
+            loadTrack(state.trackIndex);
+          } else if (act === 'next') {
+            state.trackIndex = (state.trackIndex + 1) % TRACKS.length;
+            loadTrack(state.trackIndex);
+          } else if (act === 'shuffle') {
+            state.shuffleActive = !state.shuffleActive;
+            renderLayout();
+            showToast(state.shuffleActive ? 'Shuffle On' : 'Shuffle Off');
+          } else if (act === 'repeat') {
+            state.repeatActive = !state.repeatActive;
+            renderLayout();
+            showToast(state.repeatActive ? 'Repeat All' : 'Repeat Off');
+          } else if (act === 'fav') {
+            state.favorite = !state.favorite;
+            renderLayout();
+            showToast(state.favorite ? 'Added to Favorites' : 'Removed from Favorites');
+          } else if (act === 'pipeline') {
+            openSheet('pipeline');
+          } else if (act === 'queue') {
+            openSheet('queue');
+          } else if (act === 'search') showToast('Search Library');
+          else if (act === 'timer') showToast('Sleep Timer');
+          else if (act === 'menu') showToast('Track Options');
+          else if (act === 'viz') showToast('Visualizer Style');
+          else if (act === 'eq') showToast('Parametric EQ');
+          else if (act === 'lyrics') showToast('Synced Lyrics View');
+        };
+      });
+    }
+
+    function loadTrack(idx) {
+      state.trackIndex = idx;
+      state.currentTime = TRACKS[idx].startTime;
+      state.waveProfile = buildWaveProfile(idx + 1);
+      document.getElementById('trackSelect').value = String(idx);
+      renderLayout();
+    }
+
+    function syncTimeUI() {
+      const el = document.getElementById('curTimePill');
+      if (el) el.textContent = formatTime(state.currentTime);
+      drawWaveform();
+    }
+
+    function bindWaveformScrubbing() {
+      const container = document.getElementById('waveformContainer');
+      if (!container) return;
+
+      const scrub = (e) => {
+        const rect = container.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        state.currentTime = ratio * TRACKS[state.trackIndex].duration;
+        syncTimeUI();
+      };
+
+      container.onpointerdown = (e) => {
+        state.isDraggingSeek = true;
+        container.setPointerCapture(e.pointerId);
+        scrub(e);
+      };
+      container.onpointermove = (e) => { if (state.isDraggingSeek) scrub(e); };
+      container.onpointerup = () => state.isDraggingSeek = false;
+      container.onpointercancel = () => state.isDraggingSeek = false;
+    }
+
+    function drawWaveform() {
+      const container = document.getElementById('waveformContainer');
+      const canvas = document.getElementById('waveformCanvas');
+      if (!container || !canvas) return;
+
+      const rect = container.getBoundingClientRect();
+      if (rect.width < 10) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const cw = Math.round(rect.width * dpr);
+      const ch = Math.round(rect.height * dpr);
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      const style = getComputedStyle(phoneScreen);
+      const playedColor = style.getPropertyValue('--p-accent').trim();
+      const unplayedColor = style.getPropertyValue('--p-wave-unplayed').trim();
+
+      const barW = 4;
+      const gap = 3;
+      const count = Math.max(20, Math.floor((rect.width + gap) / (barW + gap)));
+      const totalW = count * barW + (count - 1) * gap;
+      const offsetX = (rect.width - totalW) / 2;
+      const progress = Math.max(0, Math.min(1, state.currentTime / TRACKS[state.trackIndex].duration));
+      const now = performance.now() * 0.005;
+
+      for (let i = 0; i < count; i++) {
+        const profileIdx = Math.floor((i / count) * state.waveProfile.length);
+        let amp = state.waveProfile[profileIdx];
+        const played = (i / count) <= progress;
+        if (state.isPlaying && played) {
+          amp = Math.max(0.16, Math.min(0.96, amp + Math.sin(now + i * 0.5) * 0.05));
+        }
+        const barH = Math.max(5, amp * (rect.height - 4));
+        const x = offsetX + i * (barW + gap);
+        const y = (rect.height - barH) / 2;
+
+        ctx.fillStyle = played ? playedColor : unplayedColor;
+        ctx.beginPath();
+        ctx.roundRect(x, y, barW, barH, 2);
+        ctx.fill();
+      }
+    }
+
+    // Minimalist Bottom Block-Matrix Spectrum Visualizer
+    function drawBlockVisualizer(now) {
+      const vp = VIEWPORTS[state.size];
+      if (blockCanvas.width !== vp.w || blockCanvas.height !== 112) {
+        blockCanvas.width = vp.w;
+        blockCanvas.height = 112;
+      }
+      blockCtx.clearRect(0, 0, vp.w, 112);
+
+      const style = getComputedStyle(phoneScreen);
+      const accent = style.getPropertyValue('--p-accent').trim();
+
+      const colW = 14;
+      const colGap = 4;
+      const blockH = 5;
+      const blockGap = 3;
+      const cols = Math.floor(vp.w / (colW + colGap));
+
+      blockCtx.fillStyle = accent;
+      for (let c = 0; c < cols; c++) {
+        const phase = state.isPlaying ? now * 0.0042 : 0.8;
+        const wave = (Math.sin(phase + c * 0.36) * 0.5 + 0.5) * 0.65 +
+                     (Math.cos(phase * 0.7 - c * 0.22) * 0.5 + 0.5) * 0.35;
+        const maxBlocks = state.isPlaying ? Math.max(1, Math.round(wave * 11)) : Math.max(1, Math.round(wave * 4));
+        const x = c * (colW + colGap) + 4;
+        for (let b = 0; b < maxBlocks; b++) {
+          const y = 112 - (b + 1) * (blockH + blockGap);
+          blockCtx.globalAlpha = 0.28 + (1 - b / 12) * 0.5;
+          blockCtx.beginPath();
+          blockCtx.roundRect(x, y, colW, blockH, 2);
+          blockCtx.fill();
+        }
+      }
+      blockCtx.globalAlpha = 1;
+    }
+
+    function openSheet(type) {
+      closeAllSheets();
+      sheetBackdrop.classList.add('open');
+      const t = TRACKS[state.trackIndex];
+      if (type === 'pipeline') {
+        document.getElementById('pipeTrackSub').textContent = t.pcm;
+        document.getElementById('pipeSource').textContent = t.source;
+        document.getElementById('pipeDecoder').textContent = t.decoder;
+        document.getElementById('pipeOutput').textContent = t.output;
+        document.getElementById('pipelineSheet').classList.add('open');
+      } else if (type === 'queue') {
+        document.getElementById('queueList').innerHTML = TRACKS.map((tr, i) => `
+          <button onclick="loadTrack(${i}); closeAllSheets();" class="w-full text-left flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition" style="background: ${i === state.trackIndex ? 'var(--p-pill-bg)' : 'transparent'};">
+            <div class="min-w-0 pr-2">
+              <div class="font-semibold truncate" style="color: ${i === state.trackIndex ? 'var(--p-accent)' : 'var(--p-ink)'};">${tr.title}</div>
+              <div class="text-[10.5px] opacity-65 truncate">${tr.artist}</div>
+            </div>
+            <span class="font-mono-tech text-[10px] opacity-65 flex-shrink-0">${formatTime(tr.duration)}</span>
+          </button>
+        `).join('');
+        document.getElementById('queueSheet').classList.add('open');
+      }
+    }
+
+    function closeAllSheets() {
+      sheetBackdrop.classList.remove('open');
+      document.getElementById('pipelineSheet').classList.remove('open');
+      document.getElementById('queueSheet').classList.remove('open');
+    }
+    sheetBackdrop.addEventListener('click', closeAllSheets);
+
+    // =========================================================================
+    // 5. WORKBENCH TOOLBAR LISTENERS & ANIMATION LOOP
+    // =========================================================================
+    function bindSeg(id, attr, cb) {
+      const el = document.getElementById(id);
+      el.querySelectorAll('.wb-seg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          el.querySelectorAll('.wb-seg-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          cb(btn.dataset[attr]);
+        });
+      });
+    }
+
+    bindSeg('layoutControl', 'layout', val => { state.layout = val; renderLayout(); });
+    bindSeg('sizeControl', 'size', val => { state.size = val; applyViewportSize(); renderLayout(); });
+    bindSeg('themeControl', 'theme', val => { state.theme = val; applyTheme(); });
+
+    document.getElementById('trackSelect').addEventListener('change', (e) => {
+      loadTrack(Number(e.target.value));
+    });
+
+    document.getElementById('reachToggleBtn').addEventListener('click', () => {
+      state.showReach = !state.showReach;
+      renderThumbReachOverlay();
+    });
+
+    let lastTs = performance.now();
+    function loop(now) {
+      const dt = (now - lastTs) / 1000;
+      lastTs = now;
+      if (state.isPlaying && !state.isDraggingSeek) {
+        state.currentTime += dt;
+        if (state.currentTime >= TRACKS[state.trackIndex].duration) state.currentTime = 0;
+        syncTimeUI();
+      }
+      drawBlockVisualizer(now);
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('resize', applyViewportSize);
+
+    window.onload = () => {
+      applyTheme();
+      applyViewportSize();
+      renderLayout();
+      requestAnimationFrame(loop);
+    };
+  </script>
+</body>
+</html>
