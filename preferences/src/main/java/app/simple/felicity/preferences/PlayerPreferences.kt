@@ -20,6 +20,7 @@ object PlayerPreferences {
 
     /** SharedPreferences key for the waveform seekbar display mode (int, maps to WaveformSeekbar mode constants). */
     const val WAVEFORM_MODE = "waveform_mode_int"
+    const val QUEUE_LOCKED = "queue_locked"
 
     const val PCM_INFO_MODE = "pcm_info_mode"
 
@@ -125,10 +126,10 @@ object PlayerPreferences {
     }
 
     fun isQueueLocked(): Boolean {
-        return SharedPreferences.getSharedPreferences().getBoolean("queue_locked", false)
+        return SharedPreferences.getSharedPreferences().getBoolean(QUEUE_LOCKED, false)
     }
 
     fun setQueueLocked(value: Boolean) {
-        SharedPreferences.getSharedPreferences().edit { putBoolean("queue_locked", value) }
+        SharedPreferences.getSharedPreferences().edit { putBoolean(QUEUE_LOCKED, value) }
     }
 }

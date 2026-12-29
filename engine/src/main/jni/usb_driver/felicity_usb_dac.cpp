@@ -6,6 +6,7 @@
 #include <atomic>
 #include <algorithm>
 #include <mutex>
+#include <vector>
 
 static const int audio_interfaces[] = {USB_AUDIO_CONTROL_INTERFACE, USB_AUDIO_STREAMING_INTERFACE};
 
@@ -747,6 +748,54 @@ Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetNegotiatedSampleRate(
         JNIEnv * /*env*/, jobject /*thiz*/) {
 
     return static_cast<jint>(g_negotiated_sample_rate);
+}
+
+/**
+ * Returns every sample rate the connected DAC advertises for playback, sorted and
+ * deduplicated. UAC1 alt-settings carry discrete lists or a min/max/step range; those are
+ * expanded into concrete rates (bounded to keep the array small). UAC2 keeps its rate on a
+ * Clock Source entity that is not enumerated in descriptors, so the list is empty unless a
+ * rate was already negotiated, in which case that rate is returned as the only entry.
+ */
+JNIEXPORT jintArray JNICALL
+Java_app_simple_felicity_engine_usb_UsbDacDriver_nativeGetSupportedSampleRates(
+        JNIEnv *env, jobject /*thiz*/) {
+
+    std::vector<int32_t> rates;
+    {
+        std::lock_guard<std::mutex> lock(g_stream_mutex);
+        if (g_device_info_valid) {
+            for (int i = 0; i < g_device_info.altSettingCount; ++i) {
+                const UacAltSetting &alt = g_device_info.altSettings[i];
+                if (alt.bSamFreqType == 0 && alt.sampleRateCount >= 3) {
+                    const int32_t minRate = static_cast<int32_t>(alt.sampleRates[0]);
+                    const int32_t maxRate = static_cast<int32_t>(alt.sampleRates[1]);
+                    const int32_t step = static_cast<int32_t>(alt.sampleRates[2]);
+                    if (minRate <= 0 || maxRate < minRate || step <= 0) continue;
+                    for (int64_t r = minRate; r <= maxRate && rates.size() < 64; r += step) {
+                        rates.push_back(static_cast<int32_t>(r));
+                    }
+                } else {
+                    for (int j = 0; j < alt.sampleRateCount; ++j) {
+                        const uint32_t rate = alt.sampleRates[j];
+                        if (rate > 0) rates.push_back(static_cast<int32_t>(rate));
+                    }
+                }
+            }
+        }
+        if (rates.empty() && g_negotiated_sample_rate > 0) {
+            rates.push_back(g_negotiated_sample_rate);
+        }
+    }
+
+    std::sort(rates.begin(), rates.end());
+    rates.erase(std::unique(rates.begin(), rates.end()), rates.end());
+
+    jintArray result = env->NewIntArray(static_cast<jsize>(rates.size()));
+    if (result != nullptr && !rates.empty()) {
+        env->SetIntArrayRegion(result, 0, static_cast<jsize>(rates.size()), rates.data());
+    }
+    return result;
 }
 
 /**

@@ -49,6 +49,7 @@
     <string name="format_bit_depth_io" translatable="false">In: %1$d-bit  Out: %2$d-bit</string>
     <string name="telegram_channel" translatable="false">Telegram Channel</string>
     <string name="dsp" translatable="false">DSP</string>
+    <string name="dsp_score" translatable="false">DSP: %1$d</string>
 
     <!-- GRID -->
     <string name="_2x" translatable="false">2x</string>
@@ -65,6 +66,7 @@
     <string name="disc_number_hint" translatable="false">1</string>
     <string name="disc_total_hint" translatable="false">1</string>
     <string name="of" translatable="false">of</string>
+    <string name="score_item_points" translatable="false">%1$+d</string>
     <string name="rg_db_hint" translatable="false">e.g. +1.23 dB</string>
     <string name="rg_peak_hint" translatable="false">e.g. 0.9876</string>
     <string name="rg_track_peak" translatable="false">Track Peak</string>
@@ -80,6 +82,6 @@
     <string name="fft_resolution_normal" translatable="false">Normal (1024)</string>
     <string name="fft_resolution_high" translatable="false">High (2048)</string>
     <string name="fft_resolution_ultra" translatable="false">Ultra (4096)</string>
-    <string name="q_factor">Q Factor</string>
-    <string name="dac_warning_summary">USB DAC driver is still experimental and not all DACs are supported yet. Current coverage sits around 70–80% and if any issue arise please open an issue on GitHub mentioning your DAC model.</string>
+    <string name="q_factor" translatable="false">Q Factor</string>
+    <string name="dac_warning_summary" translatable="false">USB DAC driver is still experimental and not all DACs are supported yet. Current coverage sits around 70–80% and if any issue arise please open an issue on GitHub mentioning your DAC model.</string>
 </resources>

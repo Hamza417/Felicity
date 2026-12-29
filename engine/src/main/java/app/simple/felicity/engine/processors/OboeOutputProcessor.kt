@@ -126,6 +126,31 @@ class OboeOutputProcessor(
         return nativeOboeGetApiName(nativeHandle)
     }
 
+    /**
+     * Returns the PCM format Oboe/HAL actually negotiated: 1 = I16, 2 = Float,
+     * or -1 when the stream is closed.
+     */
+    fun getActualFormat(): Int {
+        if (nativeHandle == 0L) return -1
+        return nativeOboeGetActualFormat(nativeHandle)
+    }
+
+    /**
+     * Human-readable label for [getActualFormat], matching the AAudio labels used in
+     * the pipeline snapshot.
+     */
+    fun getActualFormatName(): String = when (getActualFormat()) {
+        FORMAT_I16 -> "PCM_I16 (16-bit, converted)"
+        FORMAT_FLOAT -> "PCM_FLOAT (32-bit)"
+        else -> "Unknown"
+    }
+
+    /** Actual sample rate reported by the opened stream, or 0 when closed. */
+    fun getActualSampleRate(): Int {
+        if (nativeHandle == 0L) return 0
+        return nativeOboeGetActualSampleRate(nativeHandle)
+    }
+
     /** Pauses output without closing the stream. Safe to restart via [start]. */
     fun pause() {
         if (nativeHandle == 0L) return
@@ -158,6 +183,8 @@ class OboeOutputProcessor(
     private external fun nativeOboeGetLatencyMs(handle: Long): Int
     private external fun nativeOboeGetPlaybackPositionUs(handle: Long, sourceEnded: Boolean): Long
     private external fun nativeOboeGetApiName(handle: Long): String
+    private external fun nativeOboeGetActualFormat(handle: Long): Int
+    private external fun nativeOboeGetActualSampleRate(handle: Long): Int
 
     /** Live native running state — see [isRunning]. */
     private external fun nativeOboeIsRunning(handle: Long): Boolean
@@ -167,6 +194,8 @@ class OboeOutputProcessor(
 
     companion object {
         private const val TAG = "OboeOutputProcessor"
+        private const val FORMAT_I16 = 1
+        private const val FORMAT_FLOAT = 2
     }
 }
 

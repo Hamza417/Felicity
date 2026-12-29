@@ -478,11 +478,20 @@
 
                         </LinearLayout>
 
-                    </LinearLayout>
+                        <app.simple.felicity.decorations.highlight.HighlightTextView
+                            android:id="@+id/score_breakdown_text"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textSize="@dimen/text_size_10"
+                            android:lineSpacingMultiplier="1.15"
+                            android:padding="@dimen/padding_8"
+                            android:layout_marginTop="@dimen/padding_5"
+                            app:appFontStyle="regular"
+                            app:textColorStyle="primary" />
 
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
     </app.simple.felicity.decorations.corners.DynamicCornerLinearLayout>
-
 </FrameLayout>

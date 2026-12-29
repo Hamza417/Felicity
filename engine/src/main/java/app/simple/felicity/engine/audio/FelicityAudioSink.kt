@@ -1145,11 +1145,13 @@ class FelicityAudioSink(
         activeSinkType = SinkType.DEFAULT
         isAAudioStreamActive = false
         isOboeStreamActive = false
+        clearHalFormat()
     }
 
     override fun release() {
         isReleased = true
         UsbDacManager.removeListener(usbDacListener)
+        clearHalFormat()
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
         activeSink.release()
@@ -1277,7 +1279,10 @@ class FelicityAudioSink(
      * so audio never stops playing due to a stream-open error.
      */
     private fun createSink(type: SinkType, sr: Int, ch: Int): InternalSink = when (type) {
-        SinkType.DEFAULT -> DefaultSinkWrapper()
+        SinkType.DEFAULT -> {
+            clearHalFormat()
+            DefaultSinkWrapper()
+        }
 
         SinkType.AAUDIO -> {
             val useSafeBuffers = isBluetoothOutputActive()
@@ -1286,12 +1291,20 @@ class FelicityAudioSink(
             if (stream.isReady) {
                 currentStreamSafeBufferMode = useSafeBuffers
                 isAAudioStreamActive = true
-                Log.i(TAG, "AAudio route created — $sr Hz / $ch ch / " +
+                val actualBitDepth = when (stream.getActualFormat()) {
+                    AAudioOutputProcessor.AAUDIO_FORMAT_PCM_FLOAT -> 32
+                    AAudioOutputProcessor.AAUDIO_FORMAT_PCM_I16 -> 16
+                    else -> 0
+                }
+                val actualSampleRate = stream.getActualSampleRate().takeIf { it > 0 } ?: sr
+                recordHalFormat(actualSampleRate, actualBitDepth, stream.getActualFormatName())
+                Log.i(TAG, "AAudio route created — ${sr} Hz (actual $actualSampleRate Hz) / $ch ch / " +
                         "${stream.getActualFormatName()} / safeBuffers=$useSafeBuffers")
                 AaudioNativeSink(stream, ch)
             } else {
                 Log.e(TAG, "AAudio stream creation failed for $sr Hz / $ch ch — falling back to AudioTrack")
                 isAAudioStreamActive = false
+                clearHalFormat()
                 DefaultSinkWrapper()
             }
         }
@@ -1303,12 +1316,22 @@ class FelicityAudioSink(
             if (stream.isReady) {
                 currentStreamSafeBufferMode = useSafeBuffers
                 isOboeStreamActive = true
-                Log.i(TAG, "Oboe route created — $sr Hz / $ch ch / " +
-                        "api=${stream.getActualApiName()} / safeBuffers=$useSafeBuffers")
+                val actualSampleRate = stream.getActualSampleRate().takeIf { it > 0 } ?: sr
+                val actualFormat = stream.getActualFormat()
+                val actualBitDepth = when (actualFormat) {
+                    1 -> 16 // oboe::AudioFormat::I16
+                    2 -> 32 // oboe::AudioFormat::Float
+                    else -> 0
+                }
+                recordHalFormat(actualSampleRate, actualBitDepth,
+                        "${stream.getActualFormatName()} / ${stream.getActualApiName()}")
+                Log.i(TAG, "Oboe route created — ${sr} Hz (actual $actualSampleRate Hz) / $ch ch / " +
+                        "${stream.getActualFormatName()} / api=${stream.getActualApiName()} / safeBuffers=$useSafeBuffers")
                 OboeNativeSink(stream, ch)
             } else {
                 Log.e(TAG, "Oboe stream creation failed for $sr Hz / $ch ch — falling back to AudioTrack")
                 isOboeStreamActive = false
+                clearHalFormat()
                 DefaultSinkWrapper()
             }
         }
@@ -1317,7 +1340,12 @@ class FelicityAudioSink(
             val bitDepth = encodingToBitDepth(currentEncoding)
             val driver = UsbDacDriver.getInstance(context)
             driver.negotiateFormat(sr, bitDepth, ch)
-            Log.i(TAG, "USB DAC route created — $sr Hz / ${bitDepth}-bit / $ch ch")
+            val negotiatedRate = driver.getNegotiatedSampleRate().takeIf { it > 0 } ?: sr
+            val negotiatedDepth = driver.getNegotiatedBitDepth().takeIf { it > 0 } ?: bitDepth
+            recordHalFormat(negotiatedRate, negotiatedDepth,
+                    "USB Audio (${negotiatedRate} Hz / ${negotiatedDepth}-bit)")
+            Log.i(TAG, "USB DAC route created — $sr Hz / ${bitDepth}-bit / $ch ch " +
+                    "(negotiated $negotiatedRate Hz / $negotiatedDepth-bit)")
             UsbNativeSink(driver, sr, ch)
         }
     }
@@ -1449,6 +1477,42 @@ class FelicityAudioSink(
          */
         @Volatile
         var isOboeStreamActive: Boolean = false
+
+        /**
+         * Sample rate the active native route (USB / AAudio / Oboe) actually runs at, or 0
+         * when the active route is the platform AudioTrack path or no stream is open.
+         * This is the rate negotiated with the endpoint, not the rate the app requested.
+         */
+        @Volatile
+        var activeHalSampleRate: Int = 0
+
+        /**
+         * Bit depth the active native route actually runs at (USB negotiated depth, AAudio
+         * PCM_I16 / PCM_FLOAT, Oboe float output), or 0 when unknown.
+         */
+        @Volatile
+        var activeHalBitDepth: Int = 0
+
+        /**
+         * Human-readable description of the format the active native route actually runs,
+         * empty when the active route is the platform AudioTrack path or no stream is open.
+         */
+        @Volatile
+        var activeHalFormat: String = ""
+
+        /** Records the actual HAL-level format of the native route that just opened. */
+        fun recordHalFormat(sampleRate: Int, bitDepth: Int, format: String) {
+            activeHalSampleRate = sampleRate
+            activeHalBitDepth = bitDepth
+            activeHalFormat = format
+        }
+
+        /** Clears the recorded HAL format, e.g. when falling back to the platform sink. */
+        fun clearHalFormat() {
+            activeHalSampleRate = 0
+            activeHalBitDepth = 0
+            activeHalFormat = ""
+        }
 
         /**
          * The most recently created [FelicityAudioSink], if any is still alive. Kept so

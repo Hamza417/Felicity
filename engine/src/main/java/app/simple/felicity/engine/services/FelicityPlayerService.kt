@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -58,8 +59,10 @@ import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.engine.managers.PlaybackStateManager
 import app.simple.felicity.engine.managers.VisualizerManager
 import app.simple.felicity.engine.model.AudioPipelineSnapshot
+import app.simple.felicity.engine.model.PipelineScorePreferences
 import app.simple.felicity.engine.notifications.PlaybackErrorNotifier
 import app.simple.felicity.engine.observers.VolumeObserver
+import app.simple.felicity.engine.scoring.PipelineScorer
 import app.simple.felicity.engine.usb.UsbDacDriver
 import app.simple.felicity.engine.usb.UsbDacManager
 import app.simple.felicity.engine.utils.MediaItemUtils.getProperMediaTitle
@@ -2142,6 +2145,90 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         val currentPlayer = if (::playerManager.isInitialized) playerManager.activePlayer else null
         if (currentPlayer == null) return
 
+        // Lossless / ALAC flags derived from the MIME types rather than the display label,
+        // because ALAC inside m4a/mp4 reports a container MIME that would otherwise be lost.
+        val sampleMime = inputFormat?.sampleMimeType.orEmpty().lowercase()
+        val containerMime = inputFormat?.containerMimeType.orEmpty().lowercase()
+        val isLossless = sampleMime.contains("flac") ||
+                sampleMime.contains("wav") ||
+                sampleMime.contains("alac") ||
+                sampleMime.contains("ape") ||
+                sampleMime.contains("tta") ||
+                sampleMime.contains("wavpack") ||
+                sampleMime.contains("aiff") ||
+                trackFormat in setOf("FLAC", "WAV", "AIFF", "AIFC", "ALAC", "APE", "TTA", "WV")
+        val isAlac = sampleMime.contains("alac") || containerMime.contains("alac")
+        val outputDeviceType = if (isDirectUsbPath) {
+            "USB"
+        } else {
+            classifyOutputDevice(outputDevice)
+        }
+
+        // Container bit depth: what the container/extractor reports for the source itself,
+        // kept separate from the decoded PCM depth in deviceBitDepthIn. Lossy codecs carry
+        // no meaningful per-sample depth, and containers whose extractor does not report one
+        // stay 0 so the scorer can distinguish "16-bit source" from "unknown".
+        val containerBitDepth = if (isLossless && inputFormat != null) {
+            when (inputFormat.pcmEncoding) {
+                C.ENCODING_PCM_8BIT -> 8
+                C.ENCODING_PCM_16BIT -> 16
+                C.ENCODING_PCM_24BIT -> 24
+                C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32
+                else -> 0
+            }
+        } else 0
+
+        // Format the active output route actually runs at. Native routes (USB / AAudio /
+        // Oboe) publish their negotiated rate and depth from FelicityAudioSink; on the
+        // platform AudioTrack path we fall back to the device-reported rate/depth and label
+        // it as such so the snapshot never claims a HAL format it did not observe.
+        val nativeHalFormat = FelicityAudioSink.activeHalFormat
+        val activeHalSampleRate = FelicityAudioSink.activeHalSampleRate
+        // On the platform AudioTrack path there is no native stream object to query, so
+        // use the system mixer's reported output rate (PROPERTY_OUTPUT_SAMPLE_RATE) as the
+        // HAL rate, falling back to the device profile when the property is unavailable.
+        val systemOutputRate = (getSystemService(AUDIO_SERVICE) as? AudioManager)
+                ?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
+                ?.toIntOrNull() ?: 0
+        val halSampleRate = when {
+            activeHalSampleRate > 0 -> activeHalSampleRate
+            audioOutputMode == "AudioTrack" -> systemOutputRate.takeIf { it > 0 } ?: deviceSampleRate
+            else -> deviceSampleRate
+        }
+        val routeHalBitDepth = FelicityAudioSink.activeHalBitDepth
+        // USB negotiated depth is the endpoint's own truth. AAudio/Oboe report the stream
+        // format they opened (often float32), but if the device does not physically declare
+        // 32-bit output the HAL is converting internally, so clamp those routes to the
+        // device's reported depth. ENCODING_PCM_FLOAT is intentionally not counted as 32-bit
+        // in getDeviceBitDepth() for the same reason.
+        val halBitDepth = when {
+            routeHalBitDepth <= 0 -> deviceBitDepthOut
+            audioOutputMode == "AAudio" || audioOutputMode == "Oboe" ->
+                minOf(routeHalBitDepth, deviceBitDepthOut)
+            else -> routeHalBitDepth
+        }
+        val halFormat = if (nativeHalFormat.isNotBlank()) {
+            nativeHalFormat
+        } else {
+            "AudioTrack (${halSampleRate} Hz / ${halBitDepth}-bit)"
+        }
+
+        // "Platform declares advanced output": a device-level capability, distinct from
+        // whichever output route the app happens to have opened right now.
+        val platformAdvancedOutput = packageManager.hasSystemFeature(
+                PackageManager.FEATURE_AUDIO_LOW_LATENCY
+        ) || packageManager.hasSystemFeature("android.hardware.audio.pro")
+
+        // USB rate tiers: merge the native UAC descriptor list (UAC1 alt-settings / ranges)
+        // with the Android USB device profile so UAC2 clock-managed DACs still report rates.
+        val usbSupportedSampleRates = if (isDirectUsbPath) {
+            val nativeRates = UsbDacDriver.getInstance(this).getSupportedSampleRates().toList()
+            val deviceRates = outputDevice?.sampleRates?.toList().orEmpty()
+            (nativeRates + deviceRates).filter { it > 0 }.distinct().sorted()
+        } else {
+            emptyList()
+        }
+
         val mediaId = currentPlayer.currentMediaItem?.mediaId
         val audioId = mediaId?.toLongOrNull()
         val audio = audioId?.let { id -> cachedSongList.find { it.id == id } }
@@ -2176,11 +2263,54 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
                 deviceName = deviceName,
                 deviceBitDepthIn = deviceBitDepthIn,
                 deviceBitDepthOut = deviceBitDepthOut,
-                deviceSampleRate = deviceSampleRate
+                deviceSampleRate = deviceSampleRate,
+                outputDeviceType = outputDeviceType,
+                isLossless = isLossless,
+                isAlac = isAlac,
+                containerBitDepth = containerBitDepth,
+                halSampleRate = halSampleRate,
+                halBitDepth = halBitDepth,
+                halFormat = halFormat,
+                platformAdvancedOutput = platformAdvancedOutput,
+                usbSupportedSampleRates = usbSupportedSampleRates
         )
 
-        AudioPipelineManager.updateSnapshot(snapshot)
-        Log.v(TAG, "Pipeline snapshot updated: $trackFormat @ ${sampleRateHz}Hz via $decoderLabel → $deviceName")
+        // Score the pipeline and attach the result to the snapshot so every observer
+        // (the dialog in particular) receives the numbers together with the raw state.
+        val scores = PipelineScorer.score(snapshot, PipelineScorePreferences.capture())
+        val scoredSnapshot = snapshot.copy(
+                fidelityScore = scores.fidelity,
+                dspScore = scores.dsp
+        )
+
+        AudioPipelineManager.updateSnapshot(scoredSnapshot)
+        Log.v(TAG, "Pipeline snapshot updated: $trackFormat @ ${sampleRateHz}Hz via $decoderLabel → $deviceName " +
+                "[fidelity=${scores.fidelity.total}, dsp=${scores.dsp.total}]")
+        Log.d(TAG, "Score detail: decoder='$decoderLabel' sourceRate=$sampleRateHz dspRate=$dspSampleRateHz " +
+                "outRate=$outputSampleRate deviceRate=$deviceSampleRate halRate=$halSampleRate " +
+                "containerDepth=$containerBitDepth pipelineDepth=$deviceBitDepthIn deviceOutDepth=$deviceBitDepthOut " +
+                "halDepth=$halBitDepth deviceType=$outputDeviceType mode=$audioOutputMode " +
+                "platformAdvanced=$platformAdvancedOutput hires=${AudioPreferences.isHiresOutputEnabled()} " +
+                "usbRates=$usbSupportedSampleRates " +
+                "| fidelity=${scores.fidelity.items} | dsp=${scores.dsp.items}")
+    }
+
+    /**
+     * Classifies an [AudioDeviceInfo] into the small set of output classes the pipeline
+     * scorer distinguishes. USB accessories are treated as USB, wired headsets/headphones
+     * as HEADSET, Bluetooth A2DP/SCO as BLUETOOTH, and built-in transducers as SPEAKER.
+     */
+    private fun classifyOutputDevice(device: AudioDeviceInfo?): String = when (device?.type) {
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "HEADSET"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH"
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "SPEAKER"
+        else -> "UNKNOWN"
     }
 
     /**
@@ -2315,6 +2445,10 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
      * @param device   The output device to inspect, or `null`.
      * @param fallback Bit depth to return when no encoding info is available.
      * @return Maximum supported bit depth: 8, 16, 24, or 32.
+     *
+     * Note: `ENCODING_PCM_FLOAT` is deliberately not treated as 32-bit capability here.
+     * Android exposes float output on almost every device, including 16-bit hardware where
+     * AudioFlinger converts; counting it as 32-bit would hide truncation in the system mixer.
      */
     private fun getDeviceBitDepth(device: AudioDeviceInfo?, fallback: Int): Int {
         device ?: return fallback
@@ -2323,7 +2457,6 @@ class FelicityPlayerService : MediaLibraryService(), SharedPreferences.OnSharedP
         return when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     && encodings.contains(AudioFormat.ENCODING_PCM_32BIT) -> 32
-            encodings.contains(AudioFormat.ENCODING_PCM_FLOAT) -> 32
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     && encodings.contains(AudioFormat.ENCODING_PCM_24BIT_PACKED) -> 24
             encodings.contains(AudioFormat.ENCODING_PCM_16BIT) -> 16
