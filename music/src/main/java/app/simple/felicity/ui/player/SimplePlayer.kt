@@ -1,5 +1,6 @@
 package app.simple.felicity.ui.player
 
+import android.graphics.Typeface
 import android.os.Bundle
 import android.transition.AutoTransition
 import android.transition.TransitionManager
@@ -11,6 +12,7 @@ import android.widget.TextView
 import app.simple.felicity.databinding.FragmentSimplePlayerBinding
 import app.simple.felicity.decorations.highlight.HighlightTextView
 import app.simple.felicity.decorations.lrc.view.LrcLineView
+import app.simple.felicity.decorations.pager.CarouselTransformers
 import app.simple.felicity.decorations.pager.FelicityPager
 import app.simple.felicity.decorations.ripple.DynamicRippleImageButton
 import app.simple.felicity.decorations.seekbars.WaveformSeekbar
@@ -19,6 +21,7 @@ import app.simple.felicity.decorations.views.FelicityMediaControls
 import app.simple.felicity.decorations.views.FelicityVisualizer
 import app.simple.felicity.decorations.views.FlexStackLayout
 import app.simple.felicity.extensions.fragments.BasePlayerFragment
+import app.simple.felicity.preferences.PlayerPreferences
 import dagger.hilt.android.AndroidEntryPoint
 
 /**
@@ -102,7 +105,23 @@ class SimplePlayer : BasePlayerFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        lrc.setShowBackground(true)
+        binding.pcmInfo.typeface = Typeface.MONOSPACE
+
+        if (PlayerPreferences.isShowLyrics()) {
+            binding.lrc.setShowBackground(false)
+            binding.lrc.setTextSizeSp(12F)
+            binding.lrc.isSingleLine = true
+        }
+
+        binding.seekbarContainer.justifyMode = FlexStackLayout.JustifyMode.SPACE_EVENLY
+
+        binding.pager.carouselPageTransformer = when (PlayerPreferences.getCarouselAnimation()) {
+            PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> CarouselTransformers.DEPTH
+            PlayerPreferences.CAROUSEL_ANIMATION_FADE -> CarouselTransformers.FADE
+            PlayerPreferences.CAROUSEL_ANIMATION_ARTFLOW -> CarouselTransformers.ARTFLOW
+            PlayerPreferences.CAROUSEL_ANIMATION_TILT -> CarouselTransformers.TILT
+            else -> CarouselTransformers.DEPTH
+        }
     }
 
     override fun fadeImmersiveViews(show: Boolean, animate: Boolean) {

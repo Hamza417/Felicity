@@ -111,6 +111,10 @@ object UserInterfacePreferences {
         return getPlayerInterface() == PLAYER_INTERFACE_CAROUSEL
     }
 
+    fun isSimpleInterface(): Boolean {
+        return getPlayerInterface() == PLAYER_INTERFACE_SIMPLE
+    }
+
     /**
      * Persists the selected full-screen player interface identifier.
      *

@@ -202,56 +202,6 @@ class FelicitySlider @JvmOverloads constructor(
         }
 
     /**
-     * Pixel gap between adjacent cards in carousel mode. Delegates to [FelicityPager].
-     * Default: 16 dp (applied automatically by the pager if never set).
-     */
-    var carouselPageSpacingPx: Float
-        get() = pager.carouselPageSpacingPx
-        set(v) {
-            pager.carouselPageSpacingPx = v
-        }
-
-    /**
-     * How many pixels of each neighboring card peek in from the sides in carousel mode.
-     * Delegates to [FelicityPager]. Default: 48 dp.
-     */
-    var carouselPeekPx: Float
-        get() = pager.carouselPeekPx
-        set(v) {
-            pager.carouselPeekPx = v
-        }
-
-    /**
-     * Fixed pixel size of the square carousel card. Set to 0 for auto-sizing.
-     * Delegates to [FelicityPager]. Default: 0 (auto).
-     */
-    var carouselCardSizePx: Int
-        get() = pager.carouselCardSizePx
-        set(v) {
-            pager.carouselCardSizePx = v
-        }
-
-    /**
-     * Whether the neighbor cards are visible in carousel mode. When false, only the center
-     * card is shown. Delegates to [FelicityPager]. Default: true.
-     */
-    var carouselShowSidePages: Boolean
-        get() = pager.carouselShowSidePages
-        set(v) {
-            pager.carouselShowSidePages = v
-        }
-
-    /**
-     * How many dp to shrink side cards relative to the center card in carousel mode.
-     * 0 disables the built-in scaling. Delegates to [FelicityPager]. Default: 0.
-     */
-    var carouselSideScaleDp: Float
-        get() = pager.carouselSideScaleDp
-        set(v) {
-            pager.carouselSideScaleDp = v
-        }
-
-    /**
      * Whether the pager loops infinitely in both directions (`… 8 → 9 → 10 → 0 → 1 …`),
      * e.g. when "repeat all" is on. When `false` (the default) the pager is bounded at
      * both ends. Delegates to [FelicityPager.infiniteScrollEnabled].
@@ -286,18 +236,6 @@ class FelicitySlider @JvmOverloads constructor(
                 pagerMode = PagerMode.fromInt(
                         getInt(R.styleable.FelicitySlider_pagerMode, 0)
                 )
-                if (hasValue(R.styleable.FelicitySlider_carouselPageSpacing)) {
-                    carouselPageSpacingPx = getDimension(R.styleable.FelicitySlider_carouselPageSpacing, 0f)
-                }
-                if (hasValue(R.styleable.FelicitySlider_carouselPeekMargin)) {
-                    carouselPeekPx = getDimension(R.styleable.FelicitySlider_carouselPeekMargin, 0f)
-                }
-                carouselCardSizePx = getDimensionPixelSize(R.styleable.FelicitySlider_carouselCardSize, 0)
-                carouselShowSidePages = getBoolean(R.styleable.FelicitySlider_carouselShowSidePages, true)
-                if (hasValue(R.styleable.FelicitySlider_carouselSideScaleDp)) {
-                    val rawPx = getDimension(R.styleable.FelicitySlider_carouselSideScaleDp, 0f)
-                    carouselSideScaleDp = rawPx / resources.displayMetrics.density
-                }
             }
         }
 

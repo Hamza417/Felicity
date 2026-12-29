@@ -308,12 +308,14 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                 renderScoreItems(snapshot.fidelityScore.items)
                 binding.fidelityScore.alpha = 1.0f
                 binding.dspScore.alpha = 0.5f
+                binding.scrollView.scrollToEndImmediate()
             }
             2 -> {
                 binding.scoreBreakdownText.visibility = View.VISIBLE
                 renderScoreItems(snapshot.dspScore.items)
                 binding.fidelityScore.alpha = 0.5f
                 binding.dspScore.alpha = 1.0f
+                binding.scrollView.scrollToEndImmediate()
             }
             else -> {
                 binding.scoreBreakdownText.visibility = View.GONE
@@ -321,8 +323,6 @@ class AudioPipelineDialog : MediaBottomDialogFragment() {
                 binding.dspScore.alpha = 1.0f
             }
         }
-
-        binding.scrollView.scrollToEndImmediate()
     }
 
     private fun renderScoreItems(items: List<PipelineScoreItem>) {

@@ -277,7 +277,7 @@ abstract class BasePlayerFragment : MediaFragment() {
                             // time. A page that stays bound — the one the user lands on, or
                             // the first page after opening the player — loads as usual.
                             val delay = artCoverDebounceDelay()
-                            if (UserInterfacePreferences.isCarouselInterface()) {
+                            if (UserInterfacePreferences.isCarouselInterface() || UserInterfacePreferences.isSimpleInterface()) {
                                 iv.loadArtCoverWithPayloadDebounced(audio, delay, alwaysFade = true)
                             } else {
                                 iv.loadArtCoverDebounced(
