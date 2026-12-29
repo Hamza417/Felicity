@@ -1,6 +1,7 @@
 package app.simple.felicity.engine.utils
 
 import app.simple.felicity.preferences.PlayerPreferences
+import app.simple.felicity.preferences.UserInterfacePreferences
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.utils.AudioUtils.getProperBitrate
 
@@ -16,6 +17,8 @@ import app.simple.felicity.repository.utils.AudioUtils.getProperBitrate
  */
 object PcmInfoFormatter {
 
+    private val UNIT_SPACE_REGEX = Regex("(?<=\\d)(?=[a-zA-Z])")
+
     /**
      * Builds a compact PCM info string for the given [audio] track.
      *
@@ -30,48 +33,78 @@ object PcmInfoFormatter {
      *         or an empty string if no metadata is available.
      */
     fun formatPcmInfo(audio: Audio): String {
-        return buildString {
-            if (PlayerPreferences.getPcmInfoMode() == PlayerPreferences.PCM_INFO_MODE_SAMPLING_RATE) {
+        if (UserInterfacePreferences.isSimpleInterface()) {
+            val parts = buildList(4) {
+                // Container / Codec (anchors the line, e.g. FLAC, MP3, AIFF, DSF)
+                audio.uri
+                    ?.substringAfterLast('.', "")
+                    ?.substringBefore('?')
+                    ?.uppercase()
+                    ?.takeIf { it.isNotEmpty() && it.all(Char::isLetterOrDigit) }
+                    ?.let(::add)
+
+                // Bit depth (e.g. 16-BIT, 24-BIT, 32-BIT)
                 if (audio.bitPerSample > 0) {
-                    append("${audio.bitPerSample}bit")
+                    add("${audio.bitPerSample}-BIT")
                 }
 
+                // Sample rate (ensures clean space before unit: 44.1kHz -> 44.1 kHz)
                 if (audio.sampleRate > 0) {
-                    if (isNotEmpty()) append(" ")
-                    append(audio.sampleRate.toKhzString())
+                    add(audio.sampleRate.toKhzString().replace(UNIT_SPACE_REGEX, " "))
                 }
+
+                // Bitrate (skips empty or zeroed values)
+                audio.getProperBitrate()
+                    .trim()
+                    .takeIf { it.isNotEmpty() && !it.startsWith("0 ") && it != "0" }
+                    ?.let(::add)
             }
 
-            if (PlayerPreferences.getPcmInfoMode() == PlayerPreferences.PCM_INFO_MODE_BITRATE) {
-                append(audio.getProperBitrate())
-
-                val ext = audio.uri?.substringAfterLast('.', "")?.uppercase()
-                if (!ext.isNullOrEmpty()) {
-                    if (isNotEmpty()) append(" ")
-                    append(ext)
-                }
+            // Fall back to quality tier so the row is never blank if metadata is missing
+            if (parts.isEmpty()) {
+                return audio.qualityLabel()
             }
 
-            if (PlayerPreferences.getPcmInfoMode() == PlayerPreferences.PCM_INFO_MODE_QUALITY) {
-                when (audio.audioQuality) {
-                    Audio.AUDIO_QUALITY_LQ -> {
-                        append("LQ")
+            return parts.joinToString(separator = " \u00B7 ")
+        }
+
+        return buildString {
+            when (PlayerPreferences.getPcmInfoMode()) {
+                PlayerPreferences.PCM_INFO_MODE_SAMPLING_RATE -> {
+                    if (audio.bitPerSample > 0) {
+                        append("${audio.bitPerSample}bit")
                     }
-                    Audio.AUDIO_QUALITY_HQ -> {
-                        append("HQ")
+
+                    if (audio.sampleRate > 0) {
+                        if (isNotEmpty()) append(" ")
+                        append(audio.sampleRate.toKhzString())
                     }
-                    Audio.AUDIO_QUALITY_LOSSLESS -> {
-                        append("Lossless")
+                }
+
+                PlayerPreferences.PCM_INFO_MODE_BITRATE -> {
+                    append(audio.getProperBitrate())
+
+                    val ext = audio.uri?.substringAfterLast('.', "")?.uppercase()
+                    if (!ext.isNullOrEmpty()) {
+                        if (isNotEmpty()) append(" ")
+                        append(ext)
                     }
-                    Audio.AUDIO_QUALITY_HI_RES -> {
-                        append("Hi-Res")
-                    }
-                    Audio.AUDIO_QUALITY_MQ -> {
-                        append("MQ")
-                    }
+                }
+
+                PlayerPreferences.PCM_INFO_MODE_QUALITY -> {
+                    append(audio.qualityLabel())
                 }
             }
         }
+    }
+
+    private fun Audio.qualityLabel(): String = when (audioQuality) {
+        Audio.AUDIO_QUALITY_LQ -> "LQ"
+        Audio.AUDIO_QUALITY_MQ -> "MQ"
+        Audio.AUDIO_QUALITY_HQ -> "HQ"
+        Audio.AUDIO_QUALITY_LOSSLESS -> "Lossless"
+        Audio.AUDIO_QUALITY_HI_RES -> "Hi-Res"
+        else -> ""
     }
 
     /**
