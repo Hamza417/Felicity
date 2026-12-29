@@ -3,26 +3,48 @@ package app.simple.felicity.decorations.views
 import android.content.Context
 import android.util.AttributeSet
 import android.view.ViewGroup
-import androidx.core.content.withStyledAttributes
+import android.widget.LinearLayout
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.transition.ChangeBounds
 import androidx.transition.TransitionManager
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * A custom [ViewGroup] that seamlessly toggles between two layout modes:
- * 1. Overlapping (FrameLayout behavior): Children are stacked on top of each other and centered vertically.
- * 2. Stacking (LinearLayout behavior): Children are arranged vertically sequentially, supporting [FlexLayoutParams.weight].
- *
- * It fully respects child margins and standard Android attributes in both modes.
+ * A custom [ViewGroup] with FrameLayout measurement semantics that toggles between two layout modes:
+ * 1. Overlapping (`isOverlapping = true`): All children overlap and center vertically within the available height.
+ * 2. Spread (`isOverlapping = false`): Children are justified vertically across the available height.
+ *    Because every child is measured against the full container height (like a FrameLayout),
+ *    tight heights cause mild overlapping between siblings rather than shrinking or crushing children.
  */
 class FlexStackLayout @JvmOverloads constructor(
         context: Context,
         attrs: AttributeSet? = null,
         defStyleAttr: Int = 0
 ) : ViewGroup(context, attrs, defStyleAttr) {
+
+    /**
+     * Controls how leftover vertical space is distributed when [isOverlapping] is `false`
+     * and the container has extra vertical space beyond the combined height of its children.
+     */
+    enum class JustifyMode {
+        /** Pins first child to top, last to bottom, and distributes remaining space evenly between them. */
+        SPACE_BETWEEN,
+
+        /** Distributes remaining space equally above, between, and below all children. */
+        SPACE_EVENLY,
+
+        /** Gives each child equal vertical space around it (half-gap on edges, full gap between). */
+        SPACE_AROUND,
+
+        /** Packs children sequentially from the top without extra spacing. */
+        START,
+
+        /** Packs children together and centers the group vertically. */
+        CENTER
+    }
 
     init {
         clipChildren = false
@@ -31,137 +53,207 @@ class FlexStackLayout @JvmOverloads constructor(
     }
 
     /**
+     * Distribution strategy for spread mode (`isOverlapping = false`) when extra vertical space exists.
+     * When available height is smaller than the combined height of all children, the layout automatically
+     * switches to edge-pinned mild overlapping regardless of this mode.
+     */
+    var justifyMode: JustifyMode = JustifyMode.SPACE_EVENLY
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
+
+    /**
      * Toggles the layout configuration.
-     * - `true`: Children overlap and center vertically.
-     * - `false`: Children stack vertically.
-     *
-     * Modifying this value will automatically trigger a layout recalculation.
+     * - `true`: Children overlap and center vertically in the available height.
+     * - `false`: Children justify across the available height, mildly overlapping if height is tight.
      */
     var isOverlapping: Boolean = false
         set(value) {
             if (field != value) {
-                // Only animate if the view is currently visible and attached to the screen
                 if (isAttachedToWindow && isVisible) {
                     val changeBounds = ChangeBounds().apply {
                         duration = 500.milliseconds.inWholeMilliseconds
                         interpolator = FastOutSlowInInterpolator()
                     }
 
-                    // Tell the parent to animate so the height change
-                    // of this FlexStackLayout is captured and smoothed out.
                     val transitionRoot = (parent as? ViewGroup) ?: this
                     TransitionManager.beginDelayedTransition(transitionRoot, changeBounds)
                 }
 
                 field = value
-
-                // Trigger the new measure and layout pass
                 requestLayout()
             }
         }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        if (isOverlapping) {
-            measureFrameLayout(widthMeasureSpec, heightMeasureSpec)
-        } else {
-            measureLinearLayout(widthMeasureSpec, heightMeasureSpec)
-        }
-    }
-
     /**
-     * Measures children for the overlapping (FrameLayout) mode.
-     * The container's size is determined by the widest and tallest children,
-     * factoring in their respective margins and the container's padding.
+     * Uses FrameLayout measurement in both modes: every child gets the full available height
+     * so fixed-height siblings (e.g. a waveform) never shrink or crush adjacent controls.
      */
-    private fun measureFrameLayout(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        var totalHeight = 0
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         var maxWidth = 0
+        var maxChildHeight = 0
+        var totalChildrenHeight = 0
+        var hasMatchParentHeightChild = false
 
         for (i in 0 until childCount) {
             val child = getChildAt(i)
             if (child.isGone) continue
 
             val lp = child.layoutParams as FlexLayoutParams
+            if (lp.height == LayoutParams.MATCH_PARENT) {
+                hasMatchParentHeightChild = true
+            }
 
-            // measureChildWithMargins automatically subtracts parent padding & child margins
-            // from the available spec, ensuring match_parent works perfectly.
+            // Always pass 0 for heightUsed so children never shrink due to sibling heights
             measureChildWithMargins(child, widthMeasureSpec, 0, heightMeasureSpec, 0)
 
-            maxWidth = maxOf(maxWidth, child.measuredWidth + lp.leftMargin + lp.rightMargin)
-            totalHeight = maxOf(totalHeight, child.measuredHeight + lp.topMargin + lp.bottomMargin)
+            val childTotalWidth = child.measuredWidth + lp.leftMargin + lp.rightMargin
+            val childTotalHeight = child.measuredHeight + lp.topMargin + lp.bottomMargin
+
+            maxWidth = maxOf(maxWidth, childTotalWidth)
+            maxChildHeight = maxOf(maxChildHeight, childTotalHeight)
+            totalChildrenHeight += childTotalHeight
         }
+
+        val desiredHeight = (if (isOverlapping) maxChildHeight else totalChildrenHeight) +
+                paddingTop + paddingBottom
 
         val finalWidth = resolveSize(maxWidth + paddingLeft + paddingRight, widthMeasureSpec)
-        val finalHeight = resolveSize(totalHeight + paddingTop + paddingBottom, heightMeasureSpec)
-        setMeasuredDimension(finalWidth, finalHeight)
-    }
+        val finalHeight = resolveFinalHeight(desiredHeight, heightMeasureSpec)
 
-    /**
-     * Measures children for the vertically stacked (LinearLayout) mode using a two-pass system.
-     *
-     * Pass 1: Measures all children with a fixed size or `wrap_content`, and tallies total required height.
-     * Pass 2: Distributes any remaining vertical space to children that have a layout weight > 0.
-     */
-    private fun measureLinearLayout(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        var totalHeight = paddingTop + paddingBottom
-        var maxWidth = 0
-        var totalWeight = 0f
-
-        // Pass 1: Measure non-weighted children
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child.isGone) continue
-
-            val lp = child.layoutParams as FlexLayoutParams
-            if (lp.weight > 0f) {
-                totalWeight += lp.weight
-            } else {
-                measureChildWithMargins(child, widthMeasureSpec, 0, heightMeasureSpec, totalHeight)
-
-                totalHeight += child.measuredHeight + lp.topMargin + lp.bottomMargin
-                maxWidth = maxOf(maxWidth, child.measuredWidth + lp.leftMargin + lp.rightMargin)
-            }
-        }
-
-        // Pass 2: Distribute remaining space to weighted children
-        if (totalWeight > 0f) {
-            val heightSize = MeasureSpec.getSize(heightMeasureSpec)
-            val remainingHeight = maxOf(0, heightSize - totalHeight)
-
+        // If our final height wasn't EXACTLY known up front, give match_parent children the resolved height
+        if (hasMatchParentHeightChild && MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) {
+            val innerHeight = maxOf(0, finalHeight - paddingTop - paddingBottom)
             for (i in 0 until childCount) {
                 val child = getChildAt(i)
                 if (child.isGone) continue
 
                 val lp = child.layoutParams as FlexLayoutParams
-                if (lp.weight > 0f) {
-                    val weightHeightSpace = ((lp.weight / totalWeight) * remainingHeight).toInt()
-
-                    // Subtract top and bottom margins so the view doesn't bleed out of its weighted boundary
-                    val adjustedChildHeight = maxOf(0, weightHeightSpace - lp.topMargin - lp.bottomMargin)
-
-                    val childHeightSpec = MeasureSpec.makeMeasureSpec(adjustedChildHeight, MeasureSpec.EXACTLY)
+                if (lp.height == LayoutParams.MATCH_PARENT) {
                     val childWidthSpec = getChildMeasureSpec(
                             widthMeasureSpec,
                             paddingLeft + paddingRight + lp.leftMargin + lp.rightMargin,
                             lp.width
                     )
-
+                    val childHeightSpec = MeasureSpec.makeMeasureSpec(
+                            maxOf(0, innerHeight - lp.topMargin - lp.bottomMargin),
+                            MeasureSpec.EXACTLY
+                    )
                     child.measure(childWidthSpec, childHeightSpec)
-
-                    totalHeight += child.measuredHeight + lp.topMargin + lp.bottomMargin
-                    maxWidth = maxOf(maxWidth, child.measuredWidth + lp.leftMargin + lp.rightMargin)
                 }
             }
         }
 
-        val finalWidth = resolveSize(maxWidth + paddingLeft + paddingRight, widthMeasureSpec)
-        val finalHeight = resolveSize(totalHeight, heightMeasureSpec)
         setMeasuredDimension(finalWidth, finalHeight)
     }
 
+    /**
+     * Claims the full available `AT_MOST` height when sized via `match_parent`, `0dp`,
+     * or a positive `layout_weight` inside a vertical [LinearLayout], while preserving
+     * normal `wrap_content` behavior otherwise.
+     */
+    private fun resolveFinalHeight(desiredHeight: Int, heightMeasureSpec: Int): Int {
+        val specMode = MeasureSpec.getMode(heightMeasureSpec)
+        val specSize = MeasureSpec.getSize(heightMeasureSpec)
+        return when (specMode) {
+            MeasureSpec.EXACTLY -> specSize
+            MeasureSpec.AT_MOST -> {
+                if (shouldFillAvailableHeight()) specSize else minOf(desiredHeight, specSize)
+            }
+            else -> desiredHeight
+        }
+    }
+
+    private fun shouldFillAvailableHeight(): Boolean {
+        val lp = layoutParams ?: return false
+        if (lp.height == LayoutParams.MATCH_PARENT || lp.height == 0) {
+            return true
+        }
+        // Under AT_MOST, vertical LinearLayout temporarily rewrites a weighted 0dp child's
+        // lp.height to WRAP_CONTENT during pass 1; check lp.weight so we still claim the space.
+        val parentLinear = parent as? LinearLayout
+        val linearLp = lp as? LinearLayout.LayoutParams
+        return parentLinear != null &&
+                parentLinear.orientation == LinearLayout.VERTICAL &&
+                linearLp != null &&
+                linearLp.weight > 0f
+    }
+
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        var currentY = paddingTop
         val availableHeight = (bottom - top) - paddingTop - paddingBottom
+
+        if (isOverlapping) {
+            layoutCenteredOverlapping(availableHeight)
+            return
+        }
+
+        var visibleCount = 0
+        var totalChildrenHeight = 0
+        var maxChildHeight = 0
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.isGone) continue
+
+            val lp = child.layoutParams as FlexLayoutParams
+            val childTotalHeight = child.measuredHeight + lp.topMargin + lp.bottomMargin
+            totalChildrenHeight += childTotalHeight
+            maxChildHeight = maxOf(maxChildHeight, childTotalHeight)
+            visibleCount++
+        }
+
+        if (visibleCount == 0) return
+
+        // If the container is shorter than its tallest single child, fall back to centered overlap
+        // so children stay centered instead of overflowing asymmetrically out of one edge.
+        if (availableHeight < maxChildHeight) {
+            layoutCenteredOverlapping(availableHeight)
+            return
+        }
+
+        val extraSpace = availableHeight - totalChildrenHeight
+        val startOffset: Float
+        val gap: Float
+
+        if (extraSpace < 0) {
+            // Mild overlap mode: pin first child to top and last child to bottom, distributing
+            // a negative gap evenly between siblings without shrinking any child.
+            startOffset = 0f
+            gap = extraSpace.toFloat() / (visibleCount - 1)
+        } else {
+            when (justifyMode) {
+                JustifyMode.SPACE_BETWEEN -> {
+                    if (visibleCount == 1) {
+                        startOffset = extraSpace / 2f
+                        gap = 0f
+                    } else {
+                        startOffset = 0f
+                        gap = extraSpace.toFloat() / (visibleCount - 1)
+                    }
+                }
+                JustifyMode.SPACE_EVENLY -> {
+                    gap = extraSpace.toFloat() / (visibleCount + 1)
+                    startOffset = gap
+                }
+                JustifyMode.SPACE_AROUND -> {
+                    gap = extraSpace.toFloat() / visibleCount
+                    startOffset = gap / 2f
+                }
+                JustifyMode.CENTER -> {
+                    startOffset = extraSpace / 2f
+                    gap = 0f
+                }
+                JustifyMode.START -> {
+                    startOffset = 0f
+                    gap = 0f
+                }
+            }
+        }
+
+        var currentY = paddingTop + startOffset
 
         for (i in 0 until childCount) {
             val child = getChildAt(i)
@@ -170,29 +262,31 @@ class FlexStackLayout @JvmOverloads constructor(
             val lp = child.layoutParams as FlexLayoutParams
             val childWidth = child.measuredWidth
             val childHeight = child.measuredHeight
-
-            // X coordinate always respects parent padding + child's left margin
             val childLeft = paddingLeft + lp.leftMargin
+            val childTop = (currentY + lp.topMargin).roundToInt()
 
-            if (isOverlapping) {
-                // FrameLayout Center Vertical Mode: Factor in margins before calculating true center
-                val spaceForChild = availableHeight - lp.topMargin - lp.bottomMargin
-                val verticalOffset = maxOf(0, (spaceForChild - childHeight) / 2)
-
-                val childTop = paddingTop + lp.topMargin + verticalOffset
-                child.layout(childLeft, childTop, childLeft + childWidth, childTop + childHeight)
-            } else {
-                // LinearLayout Vertical Mode: Stack sequentially, keeping track of cumulative Y position
-                val childTop = currentY + lp.topMargin
-                child.layout(childLeft, childTop, childLeft + childWidth, childTop + childHeight)
-                currentY = childTop + childHeight + lp.bottomMargin
-            }
+            child.layout(childLeft, childTop, childLeft + childWidth, childTop + childHeight)
+            currentY += lp.topMargin + childHeight + lp.bottomMargin + gap
         }
     }
 
-    // --- Hardened LayoutParams Overrides ---
-    // These overrides are strictly required to ensure margins and weights are not
-    // stripped away when views are added dynamically or inflated from XML.
+    private fun layoutCenteredOverlapping(availableHeight: Int) {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.isGone) continue
+
+            val lp = child.layoutParams as FlexLayoutParams
+            val childWidth = child.measuredWidth
+            val childHeight = child.measuredHeight
+            val childLeft = paddingLeft + lp.leftMargin
+
+            val spaceForChild = availableHeight - lp.topMargin - lp.bottomMargin
+            val verticalOffset = (spaceForChild - childHeight) / 2
+            val childTop = paddingTop + lp.topMargin + verticalOffset
+
+            child.layout(childLeft, childTop, childLeft + childWidth, childTop + childHeight)
+        }
+    }
 
     override fun generateLayoutParams(attrs: AttributeSet?): LayoutParams {
         return FlexLayoutParams(context, attrs)
@@ -215,35 +309,11 @@ class FlexStackLayout @JvmOverloads constructor(
         return p is FlexLayoutParams
     }
 
-    /**
-     * Custom [MarginLayoutParams] that extracts standard Android `layout_weight` attributes,
-     * allowing children to dynamically scale in the stacked layout mode.
-     */
     class FlexLayoutParams : MarginLayoutParams {
-
-        /**
-         * Defines how much of the remaining empty space this view should consume
-         * in the vertical stacking mode. Evaluated identically to standard LinearLayout.
-         */
-        var weight: Float = 0f
-
-        constructor(c: Context, attrs: AttributeSet?) : super(c, attrs) {
-            if (attrs != null) {
-                c.withStyledAttributes(attrs, intArrayOf(android.R.attr.layout_weight)) {
-                    weight = getFloat(0, 0f)
-                }
-            }
-        }
-
+        constructor(c: Context, attrs: AttributeSet?) : super(c, attrs)
         constructor(width: Int, height: Int) : super(width, height)
-
-        // Critical fallback constructor: If missing, adding views programmatically drops all margins
         constructor(source: MarginLayoutParams) : super(source)
-
         constructor(source: LayoutParams) : super(source)
-
-        constructor(source: FlexLayoutParams) : super(source) {
-            this.weight = source.weight
-        }
+        constructor(source: FlexLayoutParams) : super(source)
     }
 }
