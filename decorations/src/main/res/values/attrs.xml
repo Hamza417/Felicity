@@ -517,4 +517,12 @@
         <attr name="endIcon" format="reference" />
 
     </declare-styleable>
+
+    <declare-styleable name="QuoteDotTextView">
+        <attr name="quoteDotMode" format="enum">
+            <enum name="none" value="0" />
+            <enum name="quote" value="1" />
+            <enum name="dot" value="2" />
+        </attr>
+    </declare-styleable>
 </resources>
