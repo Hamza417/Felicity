@@ -79,7 +79,6 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
     private static final float MAX_BLUR_RADIUS = 15f; // Maximum blur radius at edges (in pixels)
     private static final int DEFAULT_NORMAL_COLOR = Color.GRAY;
     private static final int DEFAULT_CURRENT_COLOR = Color.WHITE;
-    private static final String DEFAULT_EMPTY_TEXT = "No lyrics";
     private static final long AUTO_SCROLL_DELAY = 3000; // 3 seconds after manual scroll
     private static final float CURTAIN_INITIAL_BLUR = 30f; // Starting blur radius for curtain effect
     private static final float CURTAIN_INITIAL_SCALE = 1.2f; // Starting scale for curtain effect
@@ -579,7 +578,7 @@ public class FelicityLrcView extends View implements ThemeChangedListener {
         maxOverscrollDistance = dp2px(context, DEFAULT_OVERSCROLL_DISTANCE);
         normalTextColor = DEFAULT_NORMAL_COLOR;
         currentTextColor = DEFAULT_CURRENT_COLOR;
-        emptyText = DEFAULT_EMPTY_TEXT;
+        emptyText = context.getString(app.simple.felicity.shared.R.string.no_lyrics_found);
         alignmentFraction = alignmentFractionFor(textAlignment);
         
         // Read attributes if provided

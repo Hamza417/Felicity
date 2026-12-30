@@ -619,7 +619,12 @@ public class LrcLineView extends View implements ThemeChangedListener {
      */
     @Nullable
     private CharSequence buildDisplayText() {
-        if (lrcData == null || lrcData.isEmpty() || currentLineIndex < 0) {
+        if (lrcData == null || lrcData.isEmpty()) {
+            textPaint.setColor(getUnsungWordColor());
+            return getContext().getString(app.simple.felicity.shared.R.string.no_lyrics_found);
+        }
+        
+        if (currentLineIndex < 0) {
             return null;
         }
         
