@@ -24,6 +24,7 @@ import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
+import app.simple.felicity.decoration.R;
 import app.simple.felicity.decorations.lrc.model.LrcData;
 import app.simple.felicity.decorations.lrc.model.LrcEntry;
 import app.simple.felicity.decorations.lrc.model.WordEntry;
@@ -71,7 +72,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
      * What to show when no lyrics are loaded or there's a gap between lines.
      * An empty string keeps things clean — no ugly placeholder text on album art.
      */
-    private static final String DEFAULT_EMPTY_TEXT = "";
+    private static final String DEFAULT_EMPTY_TEXT = "- - -";
     // Paint for measuring and drawing text
     private final TextPaint textPaint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
     // Reusable rect and paint for the background rectangle — allocated once to keep onDraw allocation-free
@@ -117,8 +118,6 @@ public class LrcLineView extends View implements ThemeChangedListener {
      */
     @ColorInt
     private int accentColor = Color.WHITE;
-    // Text shown when there's nothing to display
-    private final String emptyText = DEFAULT_EMPTY_TEXT;
     @ColorInt
     private int secondaryAccentColor = Color.WHITE;
     /**
@@ -379,7 +378,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
         if (contentWidth > 0) {
             CharSequence text = buildDisplayText();
             if (TextUtils.isEmpty(text)) {
-                text = TextUtils.isEmpty(emptyText) ? " " : emptyText;
+                text = TextUtils.isEmpty(DEFAULT_EMPTY_TEXT) ? " " : DEFAULT_EMPTY_TEXT;
             }
             
             StaticLayout measureLayout = createStaticLayout(text, contentWidth);
@@ -488,7 +487,14 @@ public class LrcLineView extends View implements ThemeChangedListener {
             }
             float lineRight = lineLeft + quoteLineWidth;
             float cornerRadius = quoteLineWidth / 2f;
-            canvas.drawRoundRect(lineLeft, lineTop, lineRight, lineBottom, cornerRadius, cornerRadius, quoteLinePaint);
+            canvas.drawRoundRect(
+                    lineLeft,
+                    lineTop,
+                    lineRight,
+                    lineBottom,
+                    cornerRadius,
+                    cornerRadius,
+                    quoteLinePaint);
         }
         
         // The layout handles horizontal alignment internally (including RTL),
@@ -536,13 +542,13 @@ public class LrcLineView extends View implements ThemeChangedListener {
         CharSequence text = buildDisplayText();
         
         if (TextUtils.isEmpty(text)) {
-            if (TextUtils.isEmpty(emptyText)) {
+            if (TextUtils.isEmpty(DEFAULT_EMPTY_TEXT)) {
                 return null;
             }
             // Use the dimmer normal color for the fallback text — it's not important enough
             // to fight for attention with the album art
             textPaint.setColor(getUnsungWordColor());
-            text = emptyText;
+            text = DEFAULT_EMPTY_TEXT;
         }
         
         return createStaticLayout(text, contentWidth);
@@ -619,9 +625,13 @@ public class LrcLineView extends View implements ThemeChangedListener {
      */
     @Nullable
     private CharSequence buildDisplayText() {
-        if (lrcData == null || lrcData.isEmpty()) {
+        if (lrcData == null) {
+            return null;
+        }
+        
+        if (lrcData.isEmpty()) {
             textPaint.setColor(getUnsungWordColor());
-            return getContext().getString(app.simple.felicity.shared.R.string.no_lyrics_found);
+            return getContext().getString(R.string.no_lyrics_found);
         }
         
         if (currentLineIndex < 0) {
@@ -633,13 +643,20 @@ public class LrcLineView extends View implements ThemeChangedListener {
         if (!entry.hasWordSync()) {
             // Plain line mode — use the theme's primary text color, nothing fancy
             textPaint.setColor(getLineColor());
-            return entry.getText();
+            String text = entry.getText();
+            return text.trim().isEmpty() ? DEFAULT_EMPTY_TEXT : text;
         }
         
         List<WordEntry> words = entry.getWords();
         if (words.isEmpty()) {
             textPaint.setColor(getLineColor());
-            return entry.getText();
+            String text = entry.getText();
+            return text.trim().isEmpty() ? DEFAULT_EMPTY_TEXT : text;
+        }
+        
+        if (entry.getText().trim().isEmpty()) {
+            textPaint.setColor(getLineColor());
+            return DEFAULT_EMPTY_TEXT;
         }
         
         @ColorInt int sungColor = getSungWordColor();

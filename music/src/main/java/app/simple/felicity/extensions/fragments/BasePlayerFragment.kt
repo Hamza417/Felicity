@@ -518,8 +518,11 @@ abstract class BasePlayerFragment : MediaFragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             lyricsViewModel.lrcData.collect { lrcData ->
                 if (PlayerPreferences.isShowLyrics()) {
-                    if (lrcData == null || lrcData.isEmpty) {
+                    if (lrcData == null) {
+                        Log.d(TAG, "Lyrics are loading for the current song.")
+                    } else if (lrcData.isEmpty) {
                         Log.d(TAG, "No lyrics found for the current song.")
+                        lrc.setLrcData(lrcData)
                     } else {
                         Log.d(TAG, "Loaded lyrics with ${lrcData.size()} lines.")
                         lrc.setLrcData(
