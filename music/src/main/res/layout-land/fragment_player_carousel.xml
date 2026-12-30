@@ -18,10 +18,12 @@
         android:orientation="vertical"
         app:layout_constraintGuide_percent="0.5" />
 
-    <FrameLayout
+    <app.simple.felicity.decorations.square.SquareFrameLayout
         android:id="@+id/frameLayout"
         android:layout_width="0dp"
-        android:layout_height="0dp"
+        android:clipToPadding="false"
+        android:clipChildren="false"
+        android:layout_height="match_parent"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toStartOf="@+id/menu_strip"
         app:layout_constraintHorizontal_bias="0"
@@ -32,19 +34,12 @@
             android:id="@+id/pager"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:layout_margin="@dimen/padding_10"
             app:fadeEnabled="false"
             app:pagerMode="carousel"
             app:slideDirection="vertical" />
 
-        <app.simple.felicity.decorations.lrc.view.LrcLineView
-            android:id="@+id/lrc"
-            android:layout_margin="@dimen/padding_15"
-            android:layout_width="match_parent"
-            android:padding="@dimen/padding_5"
-            android:layout_gravity="bottom"
-            android:layout_height="wrap_content" />
-
-    </FrameLayout>
+    </app.simple.felicity.decorations.square.SquareFrameLayout>
 
     <app.simple.felicity.decorations.padding.NonThemePaddingAwareLinearLayout
         android:id="@+id/menu_strip"
@@ -145,6 +140,17 @@
         app:layout_constraintStart_toEndOf="@id/guideline_40"
         app:layout_constraintTop_toTopOf="parent">
 
+        <app.simple.felicity.decorations.lrc.view.LrcLineView
+            android:id="@+id/lrc"
+            android:layout_marginHorizontal="@dimen/padding_15"
+            android:layout_width="match_parent"
+            android:padding="@dimen/padding_5"
+            android:layout_gravity="bottom"
+            android:layout_height="wrap_content"
+            app:lrcShowQuoteLine="true"
+            app:lrcSingleLine="true"
+            app:lrcTextAlignment="normal" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -156,7 +162,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|end"
                 android:layout_marginHorizontal="@dimen/padding_15"
-                android:layout_marginBottom="@dimen/padding_5"
+                android:layout_marginVertical="@dimen/padding_5"
                 android:orientation="horizontal">
 
                 <app.simple.felicity.decorations.highlight.HighlightTextView
@@ -272,6 +278,7 @@
             android:id="@+id/seekbar_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/padding_10"
             android:layout_gravity="bottom">
 
             <app.simple.felicity.decorations.seekbars.WaveformSeekbar
@@ -288,7 +295,6 @@
                 android:id="@+id/linearLayout2"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/padding_20"
                 android:layout_marginHorizontal="@dimen/padding_10"
                 android:clipToPadding="false"
                 android:clipChildren="false"

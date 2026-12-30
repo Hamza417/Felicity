@@ -17,6 +17,7 @@ import app.simple.felicity.databinding.DialogBookmarkMenuBinding
 import app.simple.felicity.decorations.helpers.SwipeDownToCloseListener
 import app.simple.felicity.decorations.highlight.HighlightTextView
 import app.simple.felicity.decorations.lrc.view.LrcLineView
+import app.simple.felicity.decorations.pager.CarouselTransformers
 import app.simple.felicity.decorations.pager.FelicityPager
 import app.simple.felicity.decorations.pager.ImagePageAdapter
 import app.simple.felicity.decorations.popups.SimpleDialog
@@ -241,6 +242,22 @@ abstract class BasePlayerFragment : MediaFragment() {
 
         mediaControls.showSeekButtons = UserInterfacePreferences.isForwardRewindButtons()
         seekbarContainer.justifyMode = FlexStackLayout.JustifyMode.SPACE_EVENLY
+
+        if (PlayerPreferences.isShowLyrics()) {
+            if (UserInterfacePreferences.isSimpleInterface() || UserInterfacePreferences.isCarouselInterface()) {
+                lrc.setShowBackground(false)
+                lrc.setTextSizeSp(12F)
+                lrc.isSingleLine = true
+
+                pager.carouselPageTransformer = when (PlayerPreferences.getCarouselAnimation()) {
+                    PlayerPreferences.CAROUSEL_ANIMATION_DEPTH -> CarouselTransformers.DEPTH
+                    PlayerPreferences.CAROUSEL_ANIMATION_FADE -> CarouselTransformers.FADE
+                    PlayerPreferences.CAROUSEL_ANIMATION_ARTFLOW -> CarouselTransformers.ARTFLOW
+                    PlayerPreferences.CAROUSEL_ANIMATION_TILT -> CarouselTransformers.TILT
+                    else -> CarouselTransformers.DEPTH
+                }
+            }
+        }
 
         // Mirror swipe-down-to-close behavior on the album art pager so that a downward
         // swipe on the cover image dismisses the player, exactly like swiping on any other
