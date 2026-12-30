@@ -165,7 +165,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/padding_20"
-                android:padding="@dimen/padding_5"
+                android:paddingVertical="@dimen/padding_5"
                 android:layout_marginTop="@dimen/padding_5"
                 app:lrcEllipsize="marquee"
                 app:lrcShowQuoteLine="true"
@@ -173,28 +173,25 @@
                 app:lrcTextAlignment="normal" />
 
             <!-- Inline Audio Pipeline Trigger -->
-            <app.simple.felicity.decorations.ripple.DynamicRippleTextView
+            <app.simple.felicity.decorations.ripple.QuoteDotTextView
                 android:id="@+id/pcm_info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="@dimen/padding_20"
-                android:layout_marginTop="@dimen/padding_5"
+                android:layout_marginHorizontal="@dimen/padding_15"
+                android:layout_marginTop="@dimen/padding_1"
                 android:drawablePadding="@dimen/padding_5"
                 android:ellipsize="marquee"
                 android:gravity="center_vertical"
-                android:letterSpacing="0.06"
                 android:marqueeRepeatLimit="marquee_forever"
                 android:maxLines="1"
-                android:paddingEnd="@dimen/padding_5"
-                android:paddingVertical="@dimen/padding_5"
+                android:padding="@dimen/padding_5"
                 android:singleLine="true"
                 android:textAllCaps="true"
                 android:textSize="@dimen/text_size_10"
                 app:appFontStyle="bold"
                 app:drawableEndCompat="@drawable/ic_arrow_right_16dp"
-                app:drawableStartCompat="@drawable/ic_dot_12dp"
                 app:drawableTintStyle="accent"
-                app:highlightMode="outline"
+                app:quoteDotMode="dot"
                 app:textColorStyle="secondary" />
 
             <!-- Waveform + Transport -->
@@ -202,6 +199,7 @@
                 android:id="@+id/seekbar_container"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
+                android:layout_marginTop="@dimen/padding_5"
                 android:layout_weight="1">
 
                 <app.simple.felicity.decorations.seekbars.WaveformSeekbar

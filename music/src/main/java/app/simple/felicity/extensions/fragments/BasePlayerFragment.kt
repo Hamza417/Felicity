@@ -240,6 +240,7 @@ abstract class BasePlayerFragment : MediaFragment() {
         updateSleepTimerIcon()
 
         mediaControls.showSeekButtons = UserInterfacePreferences.isForwardRewindButtons()
+        seekbarContainer.justifyMode = FlexStackLayout.JustifyMode.SPACE_EVENLY
 
         // Mirror swipe-down-to-close behavior on the album art pager so that a downward
         // swipe on the cover image dismisses the player, exactly like swiping on any other
