@@ -3,6 +3,7 @@ package app.simple.felicity.viewmodels.panels
 import android.app.Application
 import android.os.Looper
 import androidx.core.content.edit
+import app.simple.felicity.constants.CommonPreferencesConstants
 import app.simple.felicity.core.utils.StringUtils.normalizeForSearch
 import app.simple.felicity.manager.SharedPreferences
 import app.simple.felicity.models.SearchResults
@@ -11,6 +12,7 @@ import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.repositories.AudioRepository
 import io.mockk.every
 import io.mockk.spyk
+import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -227,6 +229,90 @@ class SearchViewModelTest {
         assertEquals(listOf(10L), results.songs.map { it.id })
         assertEquals(1, results.artists.first().trackCount)
         assertEquals(1, results.albums.first().songCount)
+    }
+
+    @Test
+    fun `category folder and sort updates recompute in memory without re-querying repository`() {
+        val viewModel = SearchViewModel(application, repository)
+        viewModel.setSearchQuery("live")
+
+        val initial = awaitResults(viewModel) { it.executedQuery == "live" && it.songs.size == 4 }
+        assertEquals(setOf(1L, 2L, 3L, 4L), initial.songs.map { it.id }.toSet())
+        assertEquals(2, initial.albums.size)
+        verify(exactly = 1) { repository.searchAudioFlow("live") }
+
+        // Toggle category filter off and back on without re-querying
+        SearchPreferences.setAlbumsEnabled(false)
+        val noAlbums = awaitResults(viewModel) { it.executedQuery == "live" && it.albums.isEmpty() }
+        assertEquals(4, noAlbums.songs.size)
+
+        SearchPreferences.setAlbumsEnabled(true)
+        awaitResults(viewModel) { it.executedQuery == "live" && it.albums.size == 2 }
+
+        // Change folder filter and recursive flag without re-querying
+        SearchPreferences.setFolderFilters(setOf("/storage/emulated/0/Music/Recordings"))
+        SearchPreferences.setFolderFilterRecursive(false)
+        val directOnly = awaitResults(viewModel) {
+            it.executedQuery == "live" && it.songs.map { s -> s.id } == listOf(3L)
+        }
+        assertEquals(listOf(3L), directOnly.songs.map { it.id })
+
+        // Restore full set and change song sort without re-querying
+        viewModel.clearFolderFilters()
+        awaitResults(viewModel) { it.executedQuery == "live" && it.songs.size == 4 }
+
+        SearchPreferences.setSongSort(CommonPreferencesConstants.BY_ARTIST)
+        SearchPreferences.setSortingStyle(CommonPreferencesConstants.DESCENDING)
+        val sortedByArtistDesc = awaitResults(viewModel) {
+            it.executedQuery == "live" && it.songs.map { s -> s.id } == listOf(1L, 2L, 4L, 3L)
+        }
+        assertEquals(listOf(1L, 2L, 4L, 3L), sortedByArtistDesc.songs.map { it.id })
+
+        verify(exactly = 1) { repository.searchAudioFlow(any()) }
+    }
+
+    @Test
+    fun `trailing spaces and blank queries do not trigger redundant repository calls`() {
+        val viewModel = SearchViewModel(application, repository)
+        viewModel.setSearchQuery("live")
+        awaitResults(viewModel) { it.executedQuery == "live" }
+        verify(exactly = 1) { repository.searchAudioFlow("live") }
+
+        viewModel.setSearchQuery("live ")
+        Thread.sleep(450L)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        verify(exactly = 1) { repository.searchAudioFlow(any()) }
+
+        viewModel.setSearchQuery("   ")
+        val cleared = awaitResults(viewModel) { it.executedQuery.isEmpty() && it.isEmpty() }
+        assertTrue(cleared.isEmpty())
+        verify(exactly = 1) { repository.searchAudioFlow(any()) }
+    }
+
+    @Test
+    fun `sort changes preserve title relevance rank order`() {
+        library = listOf(
+                makeAudio(1L, "Live", "B Artist", "Other", "Rock", "Comp", "2024", "/Music/1.mp3"),
+                makeAudio(2L, "Live A", "A Artist", "Other", "Rock", "Comp", "2024", "/Music/2.mp3"),
+                makeAudio(3L, "Live Z", "C Artist", "Other", "Rock", "Comp", "2024", "/Music/3.mp3"),
+                makeAudio(4L, "Best Live", "D Artist", "Other", "Rock", "Comp", "2024", "/Music/4.mp3"),
+                makeAudio(5L, "Unrelated Track", "E Artist", "Live Album", "Rock", "Comp", "2024", "/Music/5.mp3")
+        )
+
+        SearchPreferences.setSongSort(CommonPreferencesConstants.BY_TITLE)
+        SearchPreferences.setSortingStyle(CommonPreferencesConstants.ASCENDING)
+
+        val viewModel = SearchViewModel(application, repository)
+        viewModel.setSearchQuery("live")
+
+        val asc = awaitResults(viewModel) { it.executedQuery == "live" && it.songs.size == 5 }
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), asc.songs.map { it.id })
+
+        SearchPreferences.setSortingStyle(CommonPreferencesConstants.DESCENDING)
+        val desc = awaitResults(viewModel) {
+            it.executedQuery == "live" && it.songs.map { s -> s.id } == listOf(1L, 3L, 2L, 4L, 5L)
+        }
+        assertEquals(listOf(1L, 3L, 2L, 4L, 5L), desc.songs.map { it.id })
     }
 
     private fun awaitResults(
