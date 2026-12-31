@@ -261,7 +261,7 @@ class Search : PanelFragment() {
             headerBinding.editText.text?.clear()
         }
 
-        headerBinding.folderFilterPill.setOnClickListener {
+        headerBinding.folderFilterChip.setOnClickListener {
             childFragmentManager.showSearchFilter()
         }
 
@@ -283,23 +283,22 @@ class Search : PanelFragment() {
 
     private fun updateFolderFilterIndicator(folderFilter: SearchFolderFilter) {
         if (!folderFilter.isActive()) {
-            headerBinding.folderFilterPill.gone()
+            headerBinding.folderFilterChip.gone()
+            headerBinding.folderFilterClear.gone()
             return
         }
 
         val folders = folderFilter.folderPaths
-        headerBinding.folderFilterLabel.text = if (folders.size == 1) {
+        headerBinding.folderFilterChip.text = if (folders.size == 1) {
             SearchFolderFilter.displayNameOf(folders.first())
         } else {
             resources.getQuantityString(R.plurals.x_folders_count, folders.size, folders.size)
         }
-        headerBinding.folderFilterPill.visible()
+        headerBinding.folderFilterChip.visible()
+        headerBinding.folderFilterClear.visible()
     }
 
-    private fun updateFilterButtonHighlight(
-            categoryFilter: SearchCategoryFilter,
-            folderFilter: SearchFolderFilter
-    ) {
+    private fun updateFilterButtonHighlight(categoryFilter: SearchCategoryFilter, folderFilter: SearchFolderFilter) {
         val categoryRestricted = !categoryFilter.songsEnabled ||
                 !categoryFilter.albumsEnabled ||
                 !categoryFilter.artistsEnabled ||
@@ -307,10 +306,7 @@ class Search : PanelFragment() {
                 !categoryFilter.composersEnabled ||
                 !categoryFilter.yearsEnabled
 
-        val hasActiveFilters = folderFilter.isActive() || categoryRestricted
-        headerBinding.filter.setHighlightMode(
-                if (hasActiveFilters) HighlightTextView.MODE_BOTH else HighlightTextView.MODE_FLAT
-        )
+        headerBinding.filter.setUseAccentColor(folderFilter.isActive() || categoryRestricted)
     }
 
     private fun updateEmptyState(results: SearchResults, folderFilter: SearchFolderFilter) {
@@ -321,6 +317,8 @@ class Search : PanelFragment() {
         }
 
         binding.emptyState.visible()
+        binding.emptyIcon.setIcon(R.drawable.ic_search, false)
+
         if (folderFilter.isActive()) {
             val folders = folderFilter.folderPaths
             val folderSummary = if (folders.size == 1) {
@@ -328,6 +326,7 @@ class Search : PanelFragment() {
             } else {
                 resources.getQuantityString(R.plurals.x_folders_selected, folders.size, folders.size)
             }
+
             binding.emptyIcon.setIcon(R.drawable.ic_folder, false)
             binding.emptySubtitle.text = if (folderFilter.recursive) {
                 getString(R.string.no_results_in_folder_hint, folderSummary)

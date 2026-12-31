@@ -76,50 +76,41 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <app.simple.felicity.decorations.highlight.HighlightLinearLayout
-                android:id="@+id/folder_filter_pill"
+            <app.simple.felicity.decorations.highlight.HighlightTextView
+                android:id="@+id/folder_filter_chip"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/padding_10"
+                android:layout_marginEnd="@dimen/padding_5"
+                android:drawablePadding="@dimen/padding_5"
+                android:drawableStart="@drawable/ic_folder_16dp"
+                android:ellipsize="end"
                 android:gravity="center_vertical"
-                android:orientation="horizontal"
+                android:maxLines="1"
+                android:maxWidth="180dp"
                 android:paddingHorizontal="@dimen/padding_10"
                 android:paddingVertical="@dimen/padding_5"
+                android:singleLine="true"
+                android:textSize="@dimen/text_size_14"
                 android:visibility="gone"
-                app:highlightMode="both">
+                app:appFontStyle="bold"
+                app:highlightMode="both"
+                app:useAccentColor="true" />
 
-                <app.simple.felicity.decorations.theme.ThemeIcon
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:src="@drawable/ic_folder_16dp"
-                    app:tintType="accent"
-                    tools:ignore="ContentDescription" />
-
-                <app.simple.felicity.decorations.typeface.TypeFaceTextView
-                    android:id="@+id/folder_filter_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/padding_5"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:maxWidth="180dp"
-                    android:singleLine="true"
-                    android:textSize="@dimen/text_size_14"
-                    app:appFontStyle="bold"
-                    app:textColorStyle="primary" />
-
-                <app.simple.felicity.decorations.theme.ThemeIcon
-                    android:id="@+id/folder_filter_clear"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_marginStart="@dimen/padding_5"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/clear_folder_filter"
-                    android:padding="3dp"
-                    android:src="@drawable/ic_cross_16dp"
-                    app:tintType="secondary" />
-
-            </app.simple.felicity.decorations.highlight.HighlightLinearLayout>
+            <app.simple.felicity.decorations.highlight.HighlightTextView
+                android:id="@+id/folder_filter_clear"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/padding_5"
+                android:contentDescription="@string/clear_folder_filter"
+                android:drawableStart="@drawable/ic_cross_16dp"
+                android:gravity="center"
+                android:paddingHorizontal="@dimen/padding_8"
+                android:paddingVertical="@dimen/padding_5"
+                android:textSize="@dimen/text_size_14"
+                android:visibility="gone"
+                app:appFontStyle="bold"
+                app:highlightMode="both"
+                app:useAccentColor="true" />
 
             <app.simple.felicity.decorations.highlight.HighlightTextView
                 android:id="@+id/chip_songs"
