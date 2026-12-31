@@ -126,6 +126,14 @@ class SearchFilter : ScopedBottomSheetFragment() {
 
         binding.clearFolders.visibility = if (selected.isNotEmpty()) View.VISIBLE else View.GONE
 
+        val targetRecursiveAlpha = if (selected.isEmpty()) 0.5f else 1.0f
+
+        if (animate) {
+            binding.recursiveRow.animate().alpha(targetRecursiveAlpha).setDuration(150L).start()
+        } else {
+            binding.recursiveRow.alpha = targetRecursiveAlpha
+        }
+
         binding.foldersSummary.text = if (selected.isEmpty()) {
             getString(R.string.all_folders)
         } else {
