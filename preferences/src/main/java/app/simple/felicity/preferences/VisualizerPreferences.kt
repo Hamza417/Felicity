@@ -22,10 +22,15 @@ object VisualizerPreferences {
     /** Largest allowed sync offset; positive values push the visualizer later. */
     const val LATENCY_OFFSET_MAX_MS = 500
 
+    /** SharedPreferences key for the toggle that mirrors the spectrum in every style. */
+    const val MIRROR_ENABLED = "visualizer_mirror_enabled"
+
+    /** Value of the removed mirror style, still found in preferences saved by older versions. */
+    private const val LEGACY_TYPE_MIRROR = 3
+
     const val TYPE_BARS = 0
     const val TYPE_WAVE = 1
     const val TYPE_BLOCKS = 2
-    const val TYPE_MIRROR = 3
     const val TYPE_DOTS = 4
     const val TYPE_TRACERS = 5
 
@@ -42,8 +47,11 @@ object VisualizerPreferences {
     const val DIRECTION_RIGHT_TO_LEFT = 3
 
     fun setVisualizerType(value: Int) {
+        // Read before the type is overwritten, so users of the old mirror style stay mirrored.
+        val mirrored = isMirrorEnabled()
         SharedPreferences.getSharedPreferences().edit {
             putInt(VISUALIZER_TYPE, value)
+            putBoolean(MIRROR_ENABLED, mirrored)
         }
     }
 
@@ -88,6 +96,19 @@ object VisualizerPreferences {
         return SharedPreferences.getSharedPreferences()
             .getInt(LATENCY_OFFSET_MS, 0)
             .coerceIn(LATENCY_OFFSET_MIN_MS, LATENCY_OFFSET_MAX_MS)
+    }
+
+    /** Persists whether the spectrum is mirrored. */
+    fun setMirrorEnabled(value: Boolean) {
+        SharedPreferences.getSharedPreferences().edit {
+            putBoolean(MIRROR_ENABLED, value)
+        }
+    }
+
+    /** Returns whether the spectrum is mirrored; off unless the old mirror style was selected. */
+    fun isMirrorEnabled(): Boolean {
+        return SharedPreferences.getSharedPreferences()
+            .getBoolean(MIRROR_ENABLED, getVisualizerType() == LEGACY_TYPE_MIRROR)
     }
 
     /** Persists whether bars take on spectrum colors as their band intensity rises. */

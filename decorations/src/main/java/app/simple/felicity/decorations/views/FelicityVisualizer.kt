@@ -40,11 +40,11 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * A custom audio spectrum visualizer with six rendering modes: vertical frequency bars
+ * A custom audio spectrum visualizer with five rendering modes: vertical frequency bars
  * ([VisualizerMode.BARS]), a fluid water-wave fill ([VisualizerMode.WAVE]), a retro
- * stack of rectangular blocks ([VisualizerMode.BLOCKS]), mirrored capsules
- * ([VisualizerMode.MIRROR]), an LED dot matrix ([VisualizerMode.DOTS]), and shooting bars
- * ([VisualizerMode.TRACERS]), combined with four growth directions ([VisualizerDirection]).
+ * stack of rectangular blocks ([VisualizerMode.BLOCKS]), an LED dot matrix
+ * ([VisualizerMode.DOTS]), and shooting bars ([VisualizerMode.TRACERS]), combined with four
+ * growth directions ([VisualizerDirection]). Every mode can also be [mirrored].
  *
  * Audio data arrives through a lock-free twin-buffer pair. [bufferA] and [bufferB] are
  * pre-allocated on this class, and [isBufferAFront] is an [AtomicBoolean] that tracks which
@@ -91,12 +91,6 @@ class FelicityVisualizer @JvmOverloads constructor(
         /** Columns of discrete stacked square blocks, like the spectrum displays of old low-resolution devices. */
         BLOCKS,
 
-        /**
-         * The spectrum mirrored across the band axis, with the highest bands in the middle and the
-         * lowest at both edges, drawn as rounded capsules with a floating bubble above each tip.
-         */
-        MIRROR,
-
         /** A glowing LED matrix of round dots, where lit dots follow the spectrum and leave a fading trail of shrinking dots behind. */
         DOTS,
 
@@ -135,6 +129,18 @@ class FelicityVisualizer @JvmOverloads constructor(
     var mode: VisualizerMode = VisualizerMode.BARS
         set(value) {
             field = value
+            invalidate()
+        }
+
+    /**
+     * Whether the spectrum is mirrored across the band axis, with the lowest bands at both edges
+     * and the highest in the middle. Each half has half the lanes, so every lane shows the
+     * stronger of two neighbouring bands.
+     */
+    var mirrored: Boolean = false
+        set(value) {
+            field = value
+            updateZoneColors()
             invalidate()
         }
 
@@ -234,10 +240,10 @@ class FelicityVisualizer @JvmOverloads constructor(
     /** Accent gradient color sampled at each band position, used as the low-intensity color. */
     private val baseBandColors = IntArray(BAND_COUNT)
 
-    /** Zone color of each band, sampled from [ZONE_COLORS] across the frequency range. */
+    /** Zone color of each lane, sampled from [ZONE_COLORS] at the frequency the lane shows. */
     private val zoneBandColors = IntArray(BAND_COUNT) { i -> sampleZoneColor(ZONE_COLORS, (i + 0.5f) / BAND_COUNT) }
 
-    /** Pastel zone color of each band, sampled from [WAVE_ZONE_COLORS] and used by [VisualizerMode.WAVE]. */
+    /** Pastel zone color of each lane, sampled from [WAVE_ZONE_COLORS] and used by [VisualizerMode.WAVE]. */
     private val waveZoneBandColors = IntArray(BAND_COUNT) { i -> sampleZoneColor(WAVE_ZONE_COLORS, (i + 0.5f) / BAND_COUNT) }
 
     /** Strength multiplier of a hit by band distance, used to spread hit colors across the wave. */
@@ -287,6 +293,9 @@ class FelicityVisualizer @JvmOverloads constructor(
             }
             VisualizerPreferences.VISUALIZER_TYPE -> {
                 applyModePreferences()
+            }
+            VisualizerPreferences.MIRROR_ENABLED -> {
+                mirrored = VisualizerPreferences.isMirrorEnabled()
             }
             VisualizerPreferences.SPECTRUM_COLORS_ENABLED -> {
                 spectrumColorsEnabled = VisualizerPreferences.isSpectrumColorsEnabled()
@@ -395,7 +404,6 @@ class FelicityVisualizer @JvmOverloads constructor(
                 mode = when (getInt(R.styleable.FelicityVisualizer_vizMode, 0)) {
                     1 -> VisualizerMode.WAVE
                     2 -> VisualizerMode.BLOCKS
-                    3 -> VisualizerMode.MIRROR
                     4 -> VisualizerMode.DOTS
                     5 -> VisualizerMode.TRACERS
                     else -> VisualizerMode.BARS
@@ -568,7 +576,13 @@ class FelicityVisualizer @JvmOverloads constructor(
         // Smooth every band toward the AGC-normalized front-buffer target.
         var stillMoving = false
         for (i in 0 until BAND_COUNT) {
-            val linear = (frontBuffer[i] * invMax).coerceIn(0f, 1f)
+            val magnitude = if (mirrored) {
+                val band = mirroredBand(i)
+                max(frontBuffer[band], frontBuffer[band + 1])
+            } else {
+                frontBuffer[i]
+            }
+            val linear = (magnitude * invMax).coerceIn(0f, 1f)
             // Noise floor gate: suppress FFT leakage below 1.5% of the normalized peak.
             val target = if (linear < NOISE_FLOOR) 0f else sqrt(linear)
             val current = currentBands[i]
@@ -594,13 +608,26 @@ class FelicityVisualizer @JvmOverloads constructor(
             VisualizerMode.BARS -> drawBars(canvas, stillMoving)
             VisualizerMode.WAVE -> drawWave(canvas, stillMoving)
             VisualizerMode.BLOCKS -> drawBlocks(canvas, stillMoving)
-            VisualizerMode.MIRROR -> drawMirror(canvas, stillMoving)
             VisualizerMode.DOTS -> drawDots(canvas, stillMoving)
             VisualizerMode.TRACERS -> drawTracers(canvas, stillMoving)
         }
 
         if (stillMoving) {
             postInvalidateOnAnimation()
+        }
+    }
+
+    /** First of the two neighbouring bands shown by [lane] while [mirrored]. */
+    private fun mirroredBand(lane: Int): Int {
+        return min(lane, BAND_COUNT - 1 - lane) * 2
+    }
+
+    /** Matches the zone color of every lane to the frequency it shows. */
+    private fun updateZoneColors() {
+        for (i in 0 until BAND_COUNT) {
+            val fraction = if (mirrored) (mirroredBand(i) + 1f) / BAND_COUNT else (i + 0.5f) / BAND_COUNT
+            zoneBandColors[i] = sampleZoneColor(ZONE_COLORS, fraction)
+            waveZoneBandColors[i] = sampleZoneColor(WAVE_ZONE_COLORS, fraction)
         }
     }
 
@@ -854,86 +881,6 @@ class FelicityVisualizer @JvmOverloads constructor(
         }
 
         return stillMoving
-    }
-
-    /**
-     * Renders the mirrored capsule visualization. The spectrum is laid out symmetrically across
-     * the band axis with the highest bands in the middle and the lowest at both edges, so every
-     * band is drawn twice as a rounded capsule. Like the other styles, the capsules grow from the
-     * anchor edge according to [direction], and a small bubble floats above each tip following
-     * the peak.
-     *
-     * @param canvas        Canvas to draw into.
-     * @param initialMoving Whether any band was already considered animating before this call.
-     * @return `true` if any element is still animating.
-     */
-    private fun drawMirror(canvas: Canvas, initialMoving: Boolean): Boolean {
-        val isHorizontal = direction == VisualizerDirection.LEFT_TO_RIGHT ||
-                direction == VisualizerDirection.RIGHT_TO_LEFT
-
-        val groupSize = BAND_COUNT / MIRROR_LANES_PER_SIDE
-        val laneCount = MIRROR_LANES_PER_SIDE * 2
-        val slotDim = (if (isHorizontal) height else width).toFloat() / laneCount
-        val thickness = slotDim * (1f - MIRROR_GAP_FRACTION)
-        val radius = thickness / 2f
-        val bubbleRadius = radius * MIRROR_BUBBLE_SCALE
-        val bubbleGap = thickness * MIRROR_BUBBLE_OFFSET
-
-        // Leave room past the longest capsule for its bubble.
-        val primary = (if (isHorizontal) width else height) * maxRenderHeightFraction.coerceIn(0f, 1f)
-        val maxLength = (primary - bubbleGap - bubbleRadius * 2f).coerceAtLeast(thickness)
-        var stillMoving = initialMoving
-        if (spectrumColorsEnabled) spectrumPaint.shader = null
-
-        for (band in 0 until BAND_COUNT) {
-            if (updatePeak(band, currentBands[band])) stillMoving = true
-        }
-
-        for (lane in 0 until laneCount) {
-            val group = if (lane < MIRROR_LANES_PER_SIDE) lane else laneCount - 1 - lane
-            // Each lane represents a group of neighbouring bands, so show its strongest one.
-            var band = group * groupSize
-            for (candidate in band + 1 until band + groupSize) {
-                if (currentBands[candidate] > currentBands[band]) band = candidate
-            }
-            val crossStart = lane * slotDim + (slotDim - thickness) / 2f
-
-            var peak = peakBands[band]
-            for (candidate in group * groupSize until (group + 1) * groupSize) {
-                if (peakBands[candidate] > peak) peak = peakBands[candidate]
-            }
-
-            if (barsEnabled) {
-                val length = (currentBands[band] * maxLength).coerceAtLeast(thickness)
-                setAnchoredRect(crossStart, thickness, 0f, length)
-                canvas.drawRoundRect(drawRect, radius, radius, bandPaint(band))
-            }
-
-            if (peak > 0.02f) {
-                val tip = (peak * maxLength).coerceAtLeast(thickness) + bubbleGap
-                setAnchoredRect(crossStart + radius - bubbleRadius, bubbleRadius * 2f, tip, tip + bubbleRadius * 2f)
-                canvas.drawRoundRect(drawRect, bubbleRadius, bubbleRadius, peakPaint(band))
-            }
-        }
-
-        return stillMoving
-    }
-
-    /**
-     * Sets [drawRect] to a rectangle that spans [crossSize] across the band axis from [crossStart],
-     * and runs from [alongStart] to [alongEnd] measured outward from the anchor edge of [direction].
-     */
-    private fun setAnchoredRect(crossStart: Float, crossSize: Float, alongStart: Float, alongEnd: Float) {
-        when (direction) {
-            VisualizerDirection.BOTTOM_TO_TOP ->
-                drawRect.set(crossStart, height - alongEnd, crossStart + crossSize, height - alongStart)
-            VisualizerDirection.TOP_TO_BOTTOM ->
-                drawRect.set(crossStart, alongStart, crossStart + crossSize, alongEnd)
-            VisualizerDirection.LEFT_TO_RIGHT ->
-                drawRect.set(alongStart, crossStart, alongEnd, crossStart + crossSize)
-            VisualizerDirection.RIGHT_TO_LEFT ->
-                drawRect.set(width - alongEnd, crossStart, width - alongStart, crossStart + crossSize)
-        }
     }
 
     /**
@@ -1361,6 +1308,7 @@ class FelicityVisualizer @JvmOverloads constructor(
             registerListener(prefsListener)
             cornerRadiusFraction = computeCornerFraction()
             applyModePreferences()
+            mirrored = VisualizerPreferences.isMirrorEnabled()
             visibility = if (PlayerPreferences.isVisualizerEnabled()) VISIBLE else GONE
             capPaint.color = ThemeManager.accent.primaryAccentColor
             spectrumColorsEnabled = VisualizerPreferences.isSpectrumColorsEnabled()
@@ -1379,7 +1327,6 @@ class FelicityVisualizer @JvmOverloads constructor(
         mode = when (VisualizerPreferences.getVisualizerType()) {
             VisualizerPreferences.TYPE_WAVE -> VisualizerMode.WAVE
             VisualizerPreferences.TYPE_BLOCKS -> VisualizerMode.BLOCKS
-            VisualizerPreferences.TYPE_MIRROR -> VisualizerMode.MIRROR
             VisualizerPreferences.TYPE_DOTS -> VisualizerMode.DOTS
             VisualizerPreferences.TYPE_TRACERS -> VisualizerMode.TRACERS
             else -> VisualizerMode.BARS
@@ -1525,18 +1472,6 @@ class FelicityVisualizer @JvmOverloads constructor(
          * the band slot size. Values below 1 make blocks shorter than they are wide.
          */
         private const val BLOCK_PITCH_FRACTION = 0.6f
-
-        /** Number of capsules on each side of the centre in [VisualizerMode.MIRROR]; must divide [BAND_COUNT]. */
-        private const val MIRROR_LANES_PER_SIDE = 20
-
-        /** Fraction of each lane left empty between adjacent capsules in [VisualizerMode.MIRROR]. */
-        private const val MIRROR_GAP_FRACTION = 0.3f
-
-        /** Radius of the floating peak bubble in [VisualizerMode.MIRROR] relative to the capsule radius. */
-        private const val MIRROR_BUBBLE_SCALE = 0.8f
-
-        /** Gap between a capsule tip and its peak bubble in [VisualizerMode.MIRROR], in capsule widths. */
-        private const val MIRROR_BUBBLE_OFFSET = 0.5f
 
         /** Fraction of each band slot left empty between adjacent dots in [VisualizerMode.DOTS]. */
         private const val DOT_GAP_FRACTION = 0.3f
