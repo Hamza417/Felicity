@@ -11,7 +11,6 @@ import android.text.Layout;
 import android.text.SpannableStringBuilder;
 import android.text.StaticLayout;
 import android.text.TextDirectionHeuristic;
-import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
@@ -20,6 +19,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 
+import java.nio.CharBuffer;
 import java.util.List;
 
 import androidx.annotation.ColorInt;
@@ -97,6 +97,19 @@ public class FelicityLineLyricsView extends View implements ThemeChangedListener
     private int cachedWordIndex = Integer.MIN_VALUE;
     
     private float rtlProgress = -1f;
+    private boolean lastLineRtl = false;
+    
+    private final TextDirectionHeuristic majorityDirection = new TextDirectionHeuristic() {
+        @Override
+        public boolean isRtl(char[] array, int start, int count) {
+            return isMostlyRtl(CharBuffer.wrap(array), start, count);
+        }
+        
+        @Override
+        public boolean isRtl(CharSequence text, int start, int count) {
+            return isMostlyRtl(text, start, count);
+        }
+    };
     private ValueAnimator rtlAnimator;
     
     private boolean singleLine = false;
@@ -383,6 +396,49 @@ public class FelicityLineLyricsView extends View implements ThemeChangedListener
         return result;
     }
     
+    /**
+     * Whether the text has any strongly LTR or RTL character. Symbols, digits,
+     * punctuation and emoji don't count.
+     */
+    private boolean hasStrongDirection(@NonNull CharSequence text) {
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = Character.codePointAt(text, i);
+            byte direction = Character.getDirectionality(codePoint);
+            if (direction == Character.DIRECTIONALITY_LEFT_TO_RIGHT
+                    || direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+                    || direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
+                return true;
+            }
+            i += Character.charCount(codePoint);
+        }
+        return false;
+    }
+    
+    /**
+     * RTL if most of the directional letters are RTL. A tie goes to the first one, and
+     * text without any keeps the previous line's direction.
+     */
+    private boolean isMostlyRtl(@NonNull CharSequence text, int start, int count) {
+        int balance = 0; // RTL letters minus LTR letters
+        boolean firstIsRtl = lastLineRtl;
+        boolean foundFirst = false;
+        for (int i = start; i < start + count; ) {
+            int codePoint = Character.codePointAt(text, i);
+            i += Character.charCount(codePoint);
+            byte direction = Character.getDirectionality(codePoint);
+            boolean rtl = direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+                    || direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC;
+            if (rtl || direction == Character.DIRECTIONALITY_LEFT_TO_RIGHT) {
+                balance += rtl ? 1 : -1;
+                if (!foundFirst) {
+                    firstIsRtl = rtl;
+                    foundFirst = true;
+                }
+            }
+        }
+        return balance == 0 ? firstIsRtl : balance > 0;
+    }
+    
     private void updateRtlState(boolean isRtl) {
         float targetProgress = isRtl ? 1f : 0f;
         if (rtlProgress < 0) {
@@ -577,8 +633,13 @@ public class FelicityLineLyricsView extends View implements ThemeChangedListener
         cachedLineIndex = currentLineIndex;
         cachedWordIndex = currentWordIndex;
         
-        if (cachedLayout != null && cachedLayout.getLineCount() > 0) {
+        // Lines without a direction of their own (empty, "♪", etc.) leave the quote line
+        // where it is until the next directional line arrives
+        if (cachedLayout != null && cachedLayout.getLineCount() > 0
+                && hasStrongDirection(cachedLayout.getText())) {
             boolean isRtl = cachedLayout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT;
+            
+            lastLineRtl = isRtl;
             
             // Post the animation start so we don't start it directly inside onDraw
             post(() -> updateRtlState(isRtl));
@@ -634,12 +695,12 @@ public class FelicityLineLyricsView extends View implements ThemeChangedListener
         
         // Let Android detect the text direction automatically. It handles Arabic, Hebrew,
         // mixed scripts, and everything in between — we just stay out of the way.
-        TextDirectionHeuristic directionHeuristic = TextDirectionHeuristics.FIRSTSTRONG_LTR;
-        
+        // Pick the direction from the whole paragraph rather than its first letter, so one
+        // English word at the start doesn't flip an Urdu line
         StaticLayout.Builder builder = StaticLayout.Builder
                 .obtain(layoutText, 0, layoutText.length(), textPaint, contentWidth)
                 .setAlignment(textAlignment)
-                .setTextDirection(directionHeuristic)
+                .setTextDirection(majorityDirection)
                 .setIncludePad(false);
         
         if (singleLine) {
