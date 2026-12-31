@@ -79,35 +79,20 @@ class SearchViewModelTest {
         )
 
         repository = spyk(AudioRepository(application)).apply {
-            every { searchByTitleFlow(any()) } answers {
+            every { searchAudioFlow(any()) } answers {
                 val q = firstArg<String>().normalizeForSearch()
                 flowOf(
                         library.filter {
-                            (it.titleNormalized?.contains(q) == true) ||
+                            (it.titleNormalized?.contains(q, ignoreCase = true) == true) ||
                                     (it.name?.contains(q, ignoreCase = true) == true) ||
-                                    (it.path?.contains(q, ignoreCase = true) == true)
-                        }.toMutableList()
+                                    (it.path?.contains(q, ignoreCase = true) == true) ||
+                                    (it.artistNormalized?.contains(q, ignoreCase = true) == true) ||
+                                    (it.albumNormalized?.contains(q, ignoreCase = true) == true) ||
+                                    (it.genreNormalized?.contains(q, ignoreCase = true) == true) ||
+                                    (it.composerNormalized?.contains(q, ignoreCase = true) == true) ||
+                                    (it.year?.contains(q, ignoreCase = true) == true)
+                        }
                 )
-            }
-            every { searchByArtistFlow(any()) } answers {
-                val q = firstArg<String>().normalizeForSearch()
-                flowOf(library.filter { it.artistNormalized?.contains(q) == true }.toMutableList())
-            }
-            every { searchByAlbumFlow(any()) } answers {
-                val q = firstArg<String>().normalizeForSearch()
-                flowOf(library.filter { it.albumNormalized?.contains(q) == true }.toMutableList())
-            }
-            every { searchByGenreFlow(any()) } answers {
-                val q = firstArg<String>().normalizeForSearch()
-                flowOf(library.filter { it.genreNormalized?.contains(q) == true }.toMutableList())
-            }
-            every { searchByComposerFlow(any()) } answers {
-                val q = firstArg<String>().normalizeForSearch()
-                flowOf(library.filter { it.composerNormalized?.contains(q) == true }.toMutableList())
-            }
-            every { searchByYearFlow(any()) } answers {
-                val q = firstArg<String>().normalizeForSearch()
-                flowOf(library.filter { it.year?.contains(q, ignoreCase = true) == true }.toMutableList())
             }
         }
     }

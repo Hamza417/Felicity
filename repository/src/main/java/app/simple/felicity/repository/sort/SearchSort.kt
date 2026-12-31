@@ -8,14 +8,17 @@ import app.simple.felicity.shared.R
 
 object SearchSort {
 
-    fun songComparator(): Comparator<Audio>? {
-        val descending = when (SearchPreferences.getSortingStyle()) {
+    fun songComparator(
+            songSort: Int = SearchPreferences.getSongSort(),
+            sortingStyle: Int = SearchPreferences.getSortingStyle()
+    ): Comparator<Audio>? {
+        val descending = when (sortingStyle) {
             CommonPreferencesConstants.ASCENDING -> false
             CommonPreferencesConstants.DESCENDING -> true
             else -> return null
         }
 
-        return when (SearchPreferences.getSongSort()) {
+        return when (songSort) {
             CommonPreferencesConstants.BY_TITLE -> stringComparator(descending) { it.title }
             CommonPreferencesConstants.BY_ARTIST -> stringComparator(descending) { it.artist }
             CommonPreferencesConstants.BY_ALBUM -> stringComparator(descending) { it.album }
