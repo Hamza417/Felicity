@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.transition.TransitionManager
 import app.simple.felicity.R
 import app.simple.felicity.adapters.ui.dialogs.AdapterSearchFolderPicker
 import app.simple.felicity.databinding.DialogSearchFolderPickerBinding
@@ -24,12 +25,15 @@ import kotlinx.coroutines.launch
  * Bottom-sheet directory browser for selecting one or more folders to scope Search results.
  * Reuses the app's existing folder hierarchy data via [SearchFolderPickerViewModel] and
  * supports drilling into subdirectories, selecting multiple directories, and clearing selection.
+ *
+ * @author Hamza417
  */
 @AndroidEntryPoint
 class SearchFolderPickerDialog : ScopedBottomSheetFragment() {
 
     private lateinit var binding: DialogSearchFolderPickerBinding
     private var adapter: AdapterSearchFolderPicker? = null
+    private var lastHeaderState: Pair<Boolean, Boolean>? = null
 
     private val viewModel: SearchFolderPickerViewModel by viewModels()
 
@@ -53,6 +57,7 @@ class SearchFolderPickerDialog : ScopedBottomSheetFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        lastHeaderState = null
 
         (dialog as? ComponentDialog)?.onBackPressedDispatcher?.addCallback(viewLifecycleOwner, backCallback)
 
@@ -91,6 +96,13 @@ class SearchFolderPickerDialog : ScopedBottomSheetFragment() {
     }
 
     private fun renderState(state: SearchFolderPickerViewModel.State) {
+        val headerState = state.isRoot to (state.selectedCount > 0)
+        if (lastHeaderState != null && lastHeaderState != headerState) {
+            val transitionRoot = (binding.root.parent as? ViewGroup) ?: (binding.root as ViewGroup)
+            TransitionManager.beginDelayedTransition(transitionRoot)
+        }
+        lastHeaderState = headerState
+
         backCallback.isEnabled = !state.isRoot
 
         binding.back.visibility = if (state.isRoot) View.GONE else View.VISIBLE
