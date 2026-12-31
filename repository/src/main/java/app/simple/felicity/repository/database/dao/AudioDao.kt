@@ -199,6 +199,23 @@ interface AudioDao {
     @Query("SELECT * FROM audio WHERE is_available = 1 AND album_normalized LIKE '%' || :query || '%' ORDER BY title COLLATE NOCASE ASC")
     fun searchByAlbum(query: String): Flow<MutableList<Audio>>
 
+    @Query("""
+        SELECT * FROM audio
+        WHERE is_available = 1 AND duration >= :minDuration AND size >= :minSize
+        AND (
+            title_normalized LIKE '%' || :query || '%'
+            OR name LIKE '%' || :query || '%'
+            OR path LIKE '%' || :query || '%'
+            OR artist_normalized LIKE '%' || :query || '%'
+            OR album_normalized LIKE '%' || :query || '%'
+            OR genre_normalized LIKE '%' || :query || '%'
+            OR composer_normalized LIKE '%' || :query || '%'
+            OR year LIKE '%' || :query || '%'
+        )
+        ORDER BY title COLLATE NOCASE ASC
+    """)
+    fun searchAudioFiltered(query: String, minDuration: Long, minSize: Long): Flow<MutableList<Audio>>
+
     // Reactive search with filtering.
     // The title search also falls back to the "name" column (raw file display name,
     // e.g. "song.mp3") and the "path" column (full filesystem path) so that files with

@@ -1320,6 +1320,17 @@ class AudioRepository @Inject constructor(
     }
 
     /**
+     * Unified reactive search across all searchable audio fields (title, file name, path,
+     * artist, album, genre, composer, year) in a single SQLite query, filtered in real-time
+     * by [LibraryPreferences] minimum duration and size.
+     */
+    fun searchAudioFlow(query: String): Flow<List<Audio>> {
+        val normalizedQuery = query.normalizeForSearch()
+        return audioDatabase.audioDao()?.searchAudioFiltered(normalizedQuery, minDurationMs(), minSizeBytes())
+            ?: throw IllegalStateException("AudioDao is null")
+    }
+
+    /**
      * Reactive search by title – re-emits whenever the audio table changes.
      * Filtered in real-time by [LibraryPreferences] minimum duration and size.
      */
