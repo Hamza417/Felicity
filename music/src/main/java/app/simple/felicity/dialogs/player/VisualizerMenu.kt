@@ -97,7 +97,8 @@ class VisualizerMenu : MediaBottomDialogFragment() {
                             PopupMenuItem(title = R.string.wave, icon = R.drawable.ic_waves),
                             PopupMenuItem(title = R.string.blocks, icon = R.drawable.ic_blocks_16dp),
                             PopupMenuItem(title = R.string.dots, icon = R.drawable.ic_dots_16dp),
-                            PopupMenuItem(title = R.string.tracers, icon = R.drawable.ic_tracers_16dp)
+                            PopupMenuItem(title = R.string.tracers, icon = R.drawable.ic_tracers_16dp),
+                            PopupMenuItem(title = R.string.needles, icon = R.drawable.ic_needles_16dp)
                     ),
                     onMenuItemClick = {
                         val type = when (it) {
@@ -105,6 +106,7 @@ class VisualizerMenu : MediaBottomDialogFragment() {
                             R.string.blocks -> VisualizerPreferences.TYPE_BLOCKS
                             R.string.dots -> VisualizerPreferences.TYPE_DOTS
                             R.string.tracers -> VisualizerPreferences.TYPE_TRACERS
+                            R.string.needles -> VisualizerPreferences.TYPE_NEEDLES
                             else -> VisualizerPreferences.TYPE_BARS
                         }
 
@@ -129,6 +131,7 @@ class VisualizerMenu : MediaBottomDialogFragment() {
             VisualizerPreferences.TYPE_BLOCKS -> R.string.blocks
             VisualizerPreferences.TYPE_DOTS -> R.string.dots
             VisualizerPreferences.TYPE_TRACERS -> R.string.tracers
+            VisualizerPreferences.TYPE_NEEDLES -> R.string.needles
             else -> R.string.bars
         }
     }

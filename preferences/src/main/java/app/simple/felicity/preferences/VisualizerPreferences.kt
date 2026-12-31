@@ -33,6 +33,7 @@ object VisualizerPreferences {
     const val TYPE_BLOCKS = 2
     const val TYPE_DOTS = 4
     const val TYPE_TRACERS = 5
+    const val TYPE_NEEDLES = 6
 
     /** Bars / wave emerge from the bottom and grow upward (default). */
     const val DIRECTION_BOTTOM_TO_TOP = 0

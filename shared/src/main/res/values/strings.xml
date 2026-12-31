@@ -554,6 +554,7 @@
     <string name="mirror">Mirror</string>
     <string name="dots">Dots</string>
     <string name="tracers">Tracers</string>
+    <string name="needles">Needles</string>
     <string name="spectrum_colors">Spectrum Colors</string>
     <string name="current_queue">Queue %1$d</string>
     <string name="rename">Rename</string>

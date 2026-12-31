@@ -469,6 +469,7 @@
             <enum name="blocks" value="2" />
             <enum name="dots" value="4" />
             <enum name="tracers" value="5" />
+            <enum name="needles" value="6" />
         </attr>
         <!--
             Controls the direction from which bars and waves emerge.

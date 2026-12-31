@@ -40,11 +40,12 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * A custom audio spectrum visualizer with five rendering modes: vertical frequency bars
+ * A custom audio spectrum visualizer with six rendering modes: vertical frequency bars
  * ([VisualizerMode.BARS]), a fluid water-wave fill ([VisualizerMode.WAVE]), a retro
  * stack of rectangular blocks ([VisualizerMode.BLOCKS]), an LED dot matrix
- * ([VisualizerMode.DOTS]), and shooting bars ([VisualizerMode.TRACERS]), combined with four
- * growth directions ([VisualizerDirection]). Every mode can also be [mirrored].
+ * ([VisualizerMode.DOTS]), shooting bars ([VisualizerMode.TRACERS]), and thin stems with
+ * bouncing dots ([VisualizerMode.NEEDLES]), combined with four growth directions
+ * ([VisualizerDirection]). Every mode can also be [mirrored].
  *
  * Audio data arrives through a lock-free twin-buffer pair. [bufferA] and [bufferB] are
  * pre-allocated on this class, and [isBufferAFront] is an [AtomicBoolean] that tracks which
@@ -99,7 +100,10 @@ class FelicityVisualizer @JvmOverloads constructor(
          * tracers stream out continuously while a band is active, and each band hit fires a
          * longer, wider, colored tracer that fades out as it flies toward its target point.
          */
-        TRACERS
+        TRACERS,
+
+        /** Hairline stems that follow the spectrum, each topped by a glowing dot that is tossed up on hits and bounces back. */
+        NEEDLES
     }
 
     /**
@@ -341,6 +345,15 @@ class FelicityVisualizer @JvmOverloads constructor(
     /** Glow of every dot in [VisualizerMode.DOTS], band-major. A lit dot is 1 and a dot the bar left behind fades toward 0. */
     private var dotTrail = FloatArray(0)
 
+    /** Height of each dot in [VisualizerMode.NEEDLES], as a fraction of the render length. */
+    private val needleDots = FloatArray(BAND_COUNT)
+
+    /** Upward velocity of each dot in [VisualizerMode.NEEDLES], in render lengths per frame. */
+    private val needleVelocities = FloatArray(BAND_COUNT)
+
+    /** Timestamp of the previous needle frame, or 0 before the first one. */
+    private var needleLastFrameNanos = 0L
+
     /** Paint for [VisualizerMode.TRACERS]; it carries the accent gradient, or a per-tracer color with spectrum colors on. */
     private val tracerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
@@ -406,6 +419,7 @@ class FelicityVisualizer @JvmOverloads constructor(
                     2 -> VisualizerMode.BLOCKS
                     4 -> VisualizerMode.DOTS
                     5 -> VisualizerMode.TRACERS
+                    6 -> VisualizerMode.NEEDLES
                     else -> VisualizerMode.BARS
                 }
                 direction = when (getInt(R.styleable.FelicityVisualizer_vizDirection, 0)) {
@@ -610,6 +624,7 @@ class FelicityVisualizer @JvmOverloads constructor(
             VisualizerMode.BLOCKS -> drawBlocks(canvas, stillMoving)
             VisualizerMode.DOTS -> drawDots(canvas, stillMoving)
             VisualizerMode.TRACERS -> drawTracers(canvas, stillMoving)
+            VisualizerMode.NEEDLES -> drawNeedles(canvas, stillMoving)
         }
 
         if (stillMoving) {
@@ -1100,6 +1115,96 @@ class FelicityVisualizer @JvmOverloads constructor(
     }
 
     /**
+     * Renders the needle visualization. Every band is a hairline stem that follows its magnitude,
+     * topped by a dot with a soft halo. A band hit tosses the dot above its stem, and gravity
+     * brings it back to bounce on the tip until it settles. All geometry adapts to the active
+     * [direction].
+     *
+     * @param canvas        Canvas to draw into.
+     * @param initialMoving Whether any band was already considered animating before this call.
+     * @return `true` if any element is still animating.
+     */
+    private fun drawNeedles(canvas: Canvas, initialMoving: Boolean): Boolean {
+        val isHorizontal = direction == VisualizerDirection.LEFT_TO_RIGHT ||
+                direction == VisualizerDirection.RIGHT_TO_LEFT
+
+        val slotDim = (if (isHorizontal) height else width).toFloat() / BAND_COUNT
+        val dotRadius = slotDim * NEEDLE_DOT_FRACTION / 2f
+        val haloRadius = dotRadius * NEEDLE_HALO_SCALE
+        val stemHalfWidth = max(slotDim * NEEDLE_STEM_FRACTION, 1f) / 2f
+        val primary = (if (isHorizontal) width else height) * maxRenderHeightFraction.coerceIn(0f, 1f)
+        // Keeps the halo of the highest dot inside the view.
+        val maxLength = primary - dotRadius - haloRadius
+        if (maxLength <= 0f || dotRadius <= 0f) return initialMoving
+
+        // Timed in 60 fps frames, so dots fall at the same speed on 90 and 120 Hz screens.
+        val now = System.nanoTime()
+        val step = if (needleLastFrameNanos == 0L) 1f else ((now - needleLastFrameNanos) / FRAME_NANOS).coerceIn(0.25f, 3f)
+        needleLastFrameNanos = now
+
+        var stillMoving = initialMoving
+        if (spectrumColorsEnabled) spectrumPaint.shader = null
+
+        for (i in 0 until BAND_COUNT) {
+            val tip = currentBands[i]
+            var velocity = needleVelocities[i]
+            if (bandGaps[i] > NEEDLE_HIT_GAP && needleDots[i] - tip < NEEDLE_CONTACT) {
+                velocity = max(velocity, bandGaps[i] * NEEDLE_KICK)
+            }
+            velocity -= NEEDLE_GRAVITY * step
+            var dot = needleDots[i] + velocity * step
+
+            if (dot <= tip) {
+                dot = tip
+                // Slow landings come to rest instead of jittering on the tip.
+                velocity = if (velocity < -NEEDLE_REST_VELOCITY) -velocity * NEEDLE_BOUNCE else 0f
+            } else if (dot >= 1f) {
+                dot = 1f
+                velocity = min(velocity, 0f)
+            }
+            needleDots[i] = dot
+            needleVelocities[i] = velocity
+            if (velocity != 0f || dot - tip > IDLE_THRESHOLD) stillMoving = true
+
+            val cross = (i + 0.5f) * slotDim
+            val stemLength = dotRadius + tip * maxLength
+            val along = dotRadius + dot * maxLength
+            val x: Float
+            val y: Float
+            when (direction) {
+                VisualizerDirection.BOTTOM_TO_TOP -> {
+                    drawRect.set(cross - stemHalfWidth, height - stemLength, cross + stemHalfWidth, height.toFloat())
+                    x = cross; y = height - along
+                }
+                VisualizerDirection.TOP_TO_BOTTOM -> {
+                    drawRect.set(cross - stemHalfWidth, 0f, cross + stemHalfWidth, stemLength)
+                    x = cross; y = along
+                }
+                VisualizerDirection.LEFT_TO_RIGHT -> {
+                    drawRect.set(0f, cross - stemHalfWidth, stemLength, cross + stemHalfWidth)
+                    x = along; y = cross
+                }
+                VisualizerDirection.RIGHT_TO_LEFT -> {
+                    drawRect.set(width - stemLength, cross - stemHalfWidth, width.toFloat(), cross + stemHalfWidth)
+                    x = width - along; y = cross
+                }
+            }
+
+            if (barsEnabled) canvas.drawRect(drawRect, bandPaint(i))
+
+            // The paint is shared, so the alpha is restored right after the halo.
+            val paint = peakPaint(i)
+            val alpha = paint.alpha
+            paint.alpha = (alpha * NEEDLE_HALO_ALPHA).toInt()
+            canvas.drawCircle(x, y, haloRadius, paint)
+            paint.alpha = alpha
+            canvas.drawCircle(x, y, dotRadius, paint)
+        }
+
+        return stillMoving
+    }
+
+    /**
      * Returns the paint used to fill the bar or block of [band]. With [spectrumColorsEnabled]
      * this is [spectrumPaint] set to the band's current color, otherwise the shared [barPaint].
      */
@@ -1329,6 +1434,7 @@ class FelicityVisualizer @JvmOverloads constructor(
             VisualizerPreferences.TYPE_BLOCKS -> VisualizerMode.BLOCKS
             VisualizerPreferences.TYPE_DOTS -> VisualizerMode.DOTS
             VisualizerPreferences.TYPE_TRACERS -> VisualizerMode.TRACERS
+            VisualizerPreferences.TYPE_NEEDLES -> VisualizerMode.NEEDLES
             else -> VisualizerMode.BARS
         }
     }
@@ -1487,6 +1593,34 @@ class FelicityVisualizer @JvmOverloads constructor(
 
         /** Glow below which a left-behind dot in [VisualizerMode.DOTS] is gone. */
         private const val DOT_TRAIL_IDLE = 0.03f
+
+        /** Diameter of a dot in [VisualizerMode.NEEDLES] as a fraction of the band slot. */
+        private const val NEEDLE_DOT_FRACTION = 0.7f
+
+        /** Width of a stem in [VisualizerMode.NEEDLES] as a fraction of the band slot. */
+        private const val NEEDLE_STEM_FRACTION = 0.14f
+
+        /** Halo radius relative to the dot radius, and its opacity relative to the dot. */
+        private const val NEEDLE_HALO_SCALE = 1.9f
+        private const val NEEDLE_HALO_ALPHA = 0.25f
+
+        /** Band-to-target gap that counts as a hit and tosses the dot. */
+        private const val NEEDLE_HIT_GAP = 0.1f
+
+        /** Largest distance from the stem tip at which a hit still reaches the dot. */
+        private const val NEEDLE_CONTACT = 0.05f
+
+        /** Upward velocity given to a dot per unit of band-to-target gap. */
+        private const val NEEDLE_KICK = 0.08f
+
+        /** Velocity a dot loses each frame. */
+        private const val NEEDLE_GRAVITY = 0.0022f
+
+        /** Share of its speed a dot keeps when it bounces. */
+        private const val NEEDLE_BOUNCE = 0.5f
+
+        /** Landing speed below which a dot stops bouncing. */
+        private const val NEEDLE_REST_VELOCITY = 0.008f
 
         /** Lerp factor per frame when a bar is rising toward a louder target. */
         private const val RISE_SPEED = 0.25f
