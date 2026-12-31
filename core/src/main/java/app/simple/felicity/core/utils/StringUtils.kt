@@ -3,6 +3,9 @@ package app.simple.felicity.core.utils
 import java.text.Normalizer
 
 object StringUtils {
+
+    private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
+
     fun String?.ifNullOrBlank(default: String): String {
         return if (this.isNullOrBlank()) default else this
     }
@@ -27,7 +30,7 @@ object StringUtils {
      */
     fun String.normalizeForSearch(): String {
         return Normalizer.normalize(this, Normalizer.Form.NFD)
-            .replace("\\p{Mn}+".toRegex(), "")
+            .replace(COMBINING_MARKS_REGEX, "")
             .lowercase()
             .replace("ø", "o")
             .replace("æ", "ae")

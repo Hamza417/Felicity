@@ -8,59 +8,52 @@ import app.simple.felicity.shared.R
 
 object SearchSort {
 
-    fun List<Audio>.searchSorted(): List<Audio> {
+    fun songComparator(): Comparator<Audio>? {
+        val descending = when (SearchPreferences.getSortingStyle()) {
+            CommonPreferencesConstants.ASCENDING -> false
+            CommonPreferencesConstants.DESCENDING -> true
+            else -> return null
+        }
+
         return when (SearchPreferences.getSongSort()) {
-            CommonPreferencesConstants.BY_TITLE -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.title?.lowercase() }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.title?.lowercase() }
-                else -> this
-            }
-            CommonPreferencesConstants.BY_ARTIST -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.artist?.lowercase() }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.artist?.lowercase() }
-                else -> this
-            }
-            CommonPreferencesConstants.BY_ALBUM -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.album?.lowercase() }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.album?.lowercase() }
-                else -> this
-            }
-            CommonPreferencesConstants.BY_PATH -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.uri?.lowercase() }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.uri?.lowercase() }
-                else -> this
-            }
-            CommonPreferencesConstants.BY_DATE_ADDED -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.dateAdded }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.dateAdded }
-                else -> this
-            }
-            CommonPreferencesConstants.BY_DATE_MODIFIED -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.dateModified }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.dateModified }
-                else -> this
-            }
-            CommonPreferencesConstants.BY_DURATION -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.duration }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.duration }
-                else -> this
-            }
-            CommonPreferencesConstants.BY_YEAR -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.year }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.year }
-                else -> this
-            }
-            CommonPreferencesConstants.BY_TRACK_NUMBER -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.trackNumber }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.trackNumber }
-                else -> this
-            }
-            CommonPreferencesConstants.BY_COMPOSER -> when (SearchPreferences.getSortingStyle()) {
-                CommonPreferencesConstants.ASCENDING -> sortedBy { it.composer?.lowercase() }
-                CommonPreferencesConstants.DESCENDING -> sortedByDescending { it.composer?.lowercase() }
-                else -> this
-            }
-            else -> this
+            CommonPreferencesConstants.BY_TITLE -> stringComparator(descending) { it.title }
+            CommonPreferencesConstants.BY_ARTIST -> stringComparator(descending) { it.artist }
+            CommonPreferencesConstants.BY_ALBUM -> stringComparator(descending) { it.album }
+            CommonPreferencesConstants.BY_PATH -> stringComparator(descending) { it.uri }
+            CommonPreferencesConstants.BY_COMPOSER -> stringComparator(descending) { it.composer }
+            CommonPreferencesConstants.BY_DATE_ADDED -> comparableComparator(descending) { it.dateAdded }
+            CommonPreferencesConstants.BY_DATE_MODIFIED -> comparableComparator(descending) { it.dateModified }
+            CommonPreferencesConstants.BY_DURATION -> comparableComparator(descending) { it.duration }
+            CommonPreferencesConstants.BY_YEAR -> comparableComparator(descending) { it.year }
+            CommonPreferencesConstants.BY_TRACK_NUMBER -> comparableComparator(descending) { it.trackNumber }
+            else -> null
+        }
+    }
+
+    fun List<Audio>.searchSorted(): List<Audio> {
+        val comparator = songComparator() ?: return this
+        return sortedWith(comparator)
+    }
+
+    private inline fun stringComparator(
+            descending: Boolean,
+            crossinline selector: (Audio) -> String?
+    ): Comparator<Audio> {
+        return if (descending) {
+            compareByDescending(nullsFirst(String.CASE_INSENSITIVE_ORDER)) { selector(it) }
+        } else {
+            compareBy(nullsFirst(String.CASE_INSENSITIVE_ORDER)) { selector(it) }
+        }
+    }
+
+    private inline fun <T : Comparable<T>> comparableComparator(
+            descending: Boolean,
+            crossinline selector: (Audio) -> T?
+    ): Comparator<Audio> {
+        return if (descending) {
+            compareByDescending { selector(it) }
+        } else {
+            compareBy { selector(it) }
         }
     }
 

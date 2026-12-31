@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.util.SortedSet
+import java.util.TreeSet
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -169,21 +171,29 @@ class AudioRepository @Inject constructor(
         } ?: throw IllegalStateException("AudioDao is null")
     }
 
+    private val bundledArtistWhitelist: Set<String> by lazy {
+        val entries = AudioRepository::class.java.getResourceAsStream(ARTIST_WHITELIST)
+            ?.bufferedReader()?.use { it.readLines() } ?: emptyList()
+        TreeSet(String.CASE_INSENSITIVE_ORDER).apply {
+            entries.mapNotNullTo(this) { it.trim().takeIf(String::isNotEmpty) }
+        }
+    }
+
     private fun getWhitelist(): Set<String> {
-        val fileWhitelist: Set<String> = AudioRepository::class.java.getResourceAsStream(ARTIST_WHITELIST)
-            ?.bufferedReader()?.use { it.readLines().map { name -> name.trim() }.toSet() } ?: emptySet()
         val userWhitelist: Set<String> = LibraryPreferences.getArtistWhitelist()
-        return fileWhitelist + userWhitelist
+        if (userWhitelist.isEmpty()) return bundledArtistWhitelist
+        return TreeSet(String.CASE_INSENSITIVE_ORDER).apply {
+            addAll(bundledArtistWhitelist)
+            userWhitelist.mapNotNullTo(this) { it.trim().takeIf(String::isNotEmpty) }
+        }
     }
 
     private fun splitArtistsSafely(artistField: String, whitelist: Set<String>): List<String> {
-        if (whitelist.any { it.equals(artistField, ignoreCase = true) }) {
+        if (whitelist.containsIgnoreCase(artistField)) {
             return listOf(artistField)
         }
-        val splitRegex = Regex(ARTIST_SEPARATOR_REGEX, RegexOption.IGNORE_CASE)
-        return artistField.split(splitRegex)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+        return artistField.split(ARTIST_SPLIT_REGEX)
+            .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
     }
 
     /**
@@ -382,14 +392,16 @@ class AudioRepository @Inject constructor(
      * This keeps the album-artist list and page counts in sync with each other.
      */
     private fun buildAlbumArtistSongMap(audioList: List<Audio>): Map<String, List<Audio>> {
-        val splitRegex = Regex(ARTIST_SEPARATOR_REGEX, RegexOption.IGNORE_CASE)
         val map = mutableMapOf<String, MutableList<Audio>>()
         audioList.forEach { audio ->
             val field = audio.albumArtist ?: return@forEach
-            field.split(splitRegex)
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .forEach { name -> map.getOrPut(name) { mutableListOf() }.add(audio) }
+            field.split(ARTIST_SPLIT_REGEX)
+                .forEach { raw ->
+                    val name = raw.trim()
+                    if (name.isNotEmpty()) {
+                        map.getOrPut(name) { mutableListOf() }.add(audio)
+                    }
+                }
         }
         return map
     }
@@ -1336,7 +1348,7 @@ class AudioRepository @Inject constructor(
         return buildArtistSongMap(songs)
             .filterKeys { it.normalizeForSearch().contains(normalizedQuery, ignoreCase = true) }
             .map { (name, matchedSongs) ->
-                val uniqueAlbums = matchedSongs.mapNotNull { it.album }.distinct().size
+                val uniqueAlbums = matchedSongs.mapNotNullTo(HashSet()) { it.album }.size
                 Artist(
                         id = name.hashCode().toLong(),
                         name = name,
@@ -1345,7 +1357,7 @@ class AudioRepository @Inject constructor(
                         songPaths = matchedSongs.map { it.uri }
                 )
             }
-            .sortedBy { it.name?.lowercase() }
+            .sortedWith(CASE_INSENSITIVE_ARTIST_ORDER)
     }
 
     /**
@@ -1402,12 +1414,15 @@ class AudioRepository @Inject constructor(
      */
     fun deriveMatchingComposers(songs: List<Audio>, query: String): List<Artist> {
         val normalizedQuery = query.normalizeForSearch()
-        return songs.mapNotNull { it.composer?.takeIf { name -> name.isNotBlank() } }
-            .distinct()
-            .filter { it.normalizeForSearch().contains(normalizedQuery, ignoreCase = true) }
-            .map { name ->
-                val matchedSongs = songs.filter { it.composer == name }
-                val uniqueAlbums = matchedSongs.mapNotNull { it.album }.distinct().size
+        val byComposer = LinkedHashMap<String, MutableList<Audio>>()
+        songs.forEach { audio ->
+            val name = audio.composer?.takeIf { it.isNotBlank() } ?: return@forEach
+            byComposer.getOrPut(name) { mutableListOf() }.add(audio)
+        }
+        return byComposer.entries
+            .filter { (name, _) -> name.normalizeForSearch().contains(normalizedQuery, ignoreCase = true) }
+            .map { (name, matchedSongs) ->
+                val uniqueAlbums = matchedSongs.mapNotNullTo(HashSet()) { it.album }.size
                 Artist(
                         id = name.hashCode().toLong(),
                         name = name,
@@ -1416,7 +1431,7 @@ class AudioRepository @Inject constructor(
                         songPaths = matchedSongs.map { it.uri }
                 )
             }
-            .sortedBy { it.name?.lowercase() }
+            .sortedWith(CASE_INSENSITIVE_ARTIST_ORDER)
     }
 
     /**
@@ -1552,7 +1567,20 @@ class AudioRepository @Inject constructor(
         private const val ARTIST_SEPARATOR_REGEX = "\\s*[;,+/\\\\|]\\s*|\\s+&\\s+|\\s+and\\s+|\\s+with\\s+|\\s+w/\\s+|\\s+vs\\.?\\s+|\\s+x\\s+" +
                 "|\\s+feat\\.?\\s+|\\s+ft\\.?\\s+|\\s+featuring\\s+|\\s+pres\\.?\\s+|\\s+starring\\s+"
 
+        private val ARTIST_SPLIT_REGEX = Regex(ARTIST_SEPARATOR_REGEX, RegexOption.IGNORE_CASE)
+
         private const val ARTIST_WHITELIST = "/artist_whitelist.txt"
+
+        private val CASE_INSENSITIVE_ARTIST_ORDER: Comparator<Artist> =
+            compareBy(nullsFirst(String.CASE_INSENSITIVE_ORDER)) { it.name }
+
+        private fun Set<String>.containsIgnoreCase(value: String): Boolean {
+            return if (this is SortedSet<*> && comparator() == String.CASE_INSENSITIVE_ORDER) {
+                contains(value)
+            } else {
+                any { it.equals(value, ignoreCase = true) }
+            }
+        }
 
         /**
          * Checks whether an audio file's artist field actually refers to [name].
@@ -1569,11 +1597,10 @@ class AudioRepository @Inject constructor(
         fun artistFieldMatchesName(artistField: String?, name: String, whitelist: Set<String>): Boolean {
             if (artistField == null || name.isEmpty()) return false
             return if (!name.contains(' ')) {
-                if (whitelist.any { it.equals(artistField, ignoreCase = true) }) {
+                if (whitelist.containsIgnoreCase(artistField)) {
                     return artistField.equals(name, ignoreCase = true)
                 }
-                val splitRegex = Regex(ARTIST_SEPARATOR_REGEX, RegexOption.IGNORE_CASE)
-                artistField.split(splitRegex)
+                artistField.split(ARTIST_SPLIT_REGEX)
                     .any { it.trim().equals(name, ignoreCase = true) }
             } else {
                 artistField.contains(name, ignoreCase = true)
