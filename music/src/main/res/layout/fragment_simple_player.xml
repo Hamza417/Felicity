@@ -160,7 +160,7 @@
             </LinearLayout>
 
             <!-- Synced Lyrics Strip -->
-            <app.simple.felicity.decorations.lrc.view.LrcLineView
+            <app.simple.felicity.decorations.lrc.view.FelicityLineLyricsView
                 android:id="@+id/lrc"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

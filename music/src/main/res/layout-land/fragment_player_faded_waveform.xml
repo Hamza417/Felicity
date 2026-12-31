@@ -142,7 +142,7 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <app.simple.felicity.decorations.lrc.view.LrcLineView
+            <app.simple.felicity.decorations.lrc.view.FelicityLineLyricsView
                 android:id="@+id/lrc"
                 android:layout_marginHorizontal="@dimen/padding_15"
                 android:layout_width="match_parent"

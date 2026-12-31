@@ -80,7 +80,7 @@
         <attr name="lrcCurrentTextColor" format="reference|color" />
     </declare-styleable>
 
-    <declare-styleable name="LrcLineView">
+    <declare-styleable name="FelicityLineLyricsView">
         <attr name="lrcShowQuoteLine" format="boolean" />
         <attr name="lrcSingleLine" format="boolean" />
         <attr name="lrcEllipsize" format="enum">

@@ -16,7 +16,7 @@ import app.simple.felicity.core.maths.Number.toNegative
 import app.simple.felicity.databinding.DialogBookmarkMenuBinding
 import app.simple.felicity.decorations.helpers.SwipeDownToCloseListener
 import app.simple.felicity.decorations.highlight.HighlightTextView
-import app.simple.felicity.decorations.lrc.view.LrcLineView
+import app.simple.felicity.decorations.lrc.view.FelicityLineLyricsView
 import app.simple.felicity.decorations.pager.CarouselTransformers
 import app.simple.felicity.decorations.pager.FelicityPager
 import app.simple.felicity.decorations.pager.ImagePageAdapter
@@ -196,7 +196,7 @@ abstract class BasePlayerFragment : MediaFragment() {
     protected abstract val shuffle: HighlightTextView
 
     /** LRC view that shows synced lyrics lines. */
-    protected abstract val lrc: LrcLineView
+    protected abstract val lrc: FelicityLineLyricsView
 
     /** Seekbar container that holds the waveform seekbar and media controls. */
     protected abstract val seekbarContainer: FlexStackLayout

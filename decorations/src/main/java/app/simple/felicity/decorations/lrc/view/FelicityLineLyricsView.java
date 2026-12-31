@@ -56,7 +56,7 @@ import app.simple.felicity.theme.models.Theme;
  *
  * @author Hamza417
  */
-public class LrcLineView extends View implements ThemeChangedListener {
+public class FelicityLineLyricsView extends View implements ThemeChangedListener {
     
     /**
      * Default text size in SP — large enough to read on album art but not so big
@@ -132,15 +132,15 @@ public class LrcLineView extends View implements ThemeChangedListener {
      */
     private boolean showBackground = false;
     
-    public LrcLineView(@NonNull Context context) {
+    public FelicityLineLyricsView(@NonNull Context context) {
         this(context, null);
     }
     
-    public LrcLineView(@NonNull Context context, @Nullable AttributeSet attrs) {
+    public FelicityLineLyricsView(@NonNull Context context, @Nullable AttributeSet attrs) {
         this(context, attrs, 0);
     }
     
-    public LrcLineView(@NonNull Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
+    public FelicityLineLyricsView(@NonNull Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         init(context, attrs);
     }
@@ -151,24 +151,38 @@ public class LrcLineView extends View implements ThemeChangedListener {
      */
     private void init(Context context, @Nullable AttributeSet attrs) {
         if (attrs != null) {
-            TypedArray a = context.obtainStyledAttributes(attrs, app.simple.felicity.decoration.R.styleable.LrcLineView);
-            singleLine = a.getBoolean(app.simple.felicity.decoration.R.styleable.LrcLineView_lrcSingleLine, singleLine);
+            TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.FelicityLineLyricsView);
+            singleLine = a.getBoolean(R.styleable.FelicityLineLyricsView_lrcSingleLine, singleLine);
             
-            int ellipsizeValue = a.getInt(app.simple.felicity.decoration.R.styleable.LrcLineView_lrcEllipsize, 3);
+            int ellipsizeValue = a.getInt(R.styleable.FelicityLineLyricsView_lrcEllipsize, 3);
             switch (ellipsizeValue) {
-                case 1: ellipsize = TextUtils.TruncateAt.START; break;
-                case 2: ellipsize = TextUtils.TruncateAt.MIDDLE; break;
-                case 3: ellipsize = TextUtils.TruncateAt.END; break;
-                case 4: ellipsize = TextUtils.TruncateAt.MARQUEE; break;
+                case 1:
+                    ellipsize = TextUtils.TruncateAt.START;
+                    break;
+                case 2:
+                    ellipsize = TextUtils.TruncateAt.MIDDLE;
+                    break;
+                case 3:
+                    ellipsize = TextUtils.TruncateAt.END;
+                    break;
+                case 4:
+                    ellipsize = TextUtils.TruncateAt.MARQUEE;
+                    break;
             }
             
-            int alignmentValue = a.getInt(app.simple.felicity.decoration.R.styleable.LrcLineView_lrcTextAlignment, 1);
+            int alignmentValue = a.getInt(R.styleable.FelicityLineLyricsView_lrcTextAlignment, 1);
             switch (alignmentValue) {
-                case 0: textAlignment = Layout.Alignment.ALIGN_NORMAL; break;
-                case 1: textAlignment = Layout.Alignment.ALIGN_CENTER; break;
-                case 2: textAlignment = Layout.Alignment.ALIGN_OPPOSITE; break;
+                case 0:
+                    textAlignment = Layout.Alignment.ALIGN_NORMAL;
+                    break;
+                case 1:
+                    textAlignment = Layout.Alignment.ALIGN_CENTER;
+                    break;
+                case 2:
+                    textAlignment = Layout.Alignment.ALIGN_OPPOSITE;
+                    break;
             }
-            showQuoteLine = a.getBoolean(app.simple.felicity.decoration.R.styleable.LrcLineView_lrcShowQuoteLine, showQuoteLine);
+            showQuoteLine = a.getBoolean(R.styleable.FelicityLineLyricsView_lrcShowQuoteLine, showQuoteLine);
             a.recycle();
         }
         
@@ -325,7 +339,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
      * sorted, everything after that point can be skipped.
      */
     private int findCurrentLineIndex(long positionMs) {
-        List<LrcEntry> entries = lrcData.getEntries();
+        List <LrcEntry> entries = lrcData.getEntries();
         int result = -1;
         for (int i = 0; i < entries.size(); i++) {
             LrcEntry entry = entries.get(i);
@@ -335,7 +349,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
                 if (result >= 0 && !entry.hasWordSync()) {
                     LrcEntry prevEntry = entries.get(result);
                     if (prevEntry.hasWordSync()) {
-                        List<WordEntry> prevWords = prevEntry.getWords();
+                        List <WordEntry> prevWords = prevEntry.getWords();
                         if (!prevWords.isEmpty()) {
                             long prevEndMs = prevWords.get(prevWords.size() - 1).getEndMs();
                             if (entry.getTimeInMillis() < prevEndMs) {
@@ -357,7 +371,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
      * Returns -1 if no word has started yet.
      */
     private int findCurrentWordIndex(@NonNull LrcEntry entry, long positionMs) {
-        List<WordEntry> words = entry.getWords();
+        List <WordEntry> words = entry.getWords();
         int result = -1;
         for (int i = 0; i < words.size(); i++) {
             if (words.get(i).getStartMs() <= positionMs) {
@@ -695,7 +709,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
             return text.trim().isEmpty() ? DEFAULT_EMPTY_TEXT : text;
         }
         
-        List<WordEntry> words = entry.getWords();
+        List <WordEntry> words = entry.getWords();
         if (words.isEmpty()) {
             textPaint.setColor(getLineColor());
             String text = entry.getText();

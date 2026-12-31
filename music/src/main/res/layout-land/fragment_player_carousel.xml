@@ -140,7 +140,7 @@
         app:layout_constraintStart_toEndOf="@id/guideline_40"
         app:layout_constraintTop_toTopOf="parent">
 
-        <app.simple.felicity.decorations.lrc.view.LrcLineView
+        <app.simple.felicity.decorations.lrc.view.FelicityLineLyricsView
             android:id="@+id/lrc"
             android:layout_marginHorizontal="@dimen/padding_15"
             android:layout_width="match_parent"

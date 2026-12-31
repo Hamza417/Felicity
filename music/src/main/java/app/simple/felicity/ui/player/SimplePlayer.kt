@@ -11,7 +11,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import app.simple.felicity.databinding.FragmentSimplePlayerBinding
 import app.simple.felicity.decorations.highlight.HighlightTextView
-import app.simple.felicity.decorations.lrc.view.LrcLineView
+import app.simple.felicity.decorations.lrc.view.FelicityLineLyricsView
 import app.simple.felicity.decorations.pager.FelicityPager
 import app.simple.felicity.decorations.ripple.DynamicRippleImageButton
 import app.simple.felicity.decorations.seekbars.WaveformSeekbar
@@ -89,7 +89,7 @@ class SimplePlayer : BasePlayerFragment() {
     override val shuffle: HighlightTextView
         get() = binding.shuffle
 
-    override val lrc: LrcLineView
+    override val lrc: FelicityLineLyricsView
         get() = binding.lrc
 
     override val seekbarContainer: FlexStackLayout
