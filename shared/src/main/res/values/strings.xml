@@ -669,4 +669,5 @@
     <string name="no_results_in_folder_hint">Folder filter active: %1$s</string>
     <string name="no_results_in_folder_direct_hint">Folder filter active (direct files only): %1$s</string>
     <string name="no_folders_available">No music folders available.</string>
+    <string name="x_total_songs">%1$d total</string>
 </resources>

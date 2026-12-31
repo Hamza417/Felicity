@@ -15,6 +15,8 @@ import app.simple.felicity.viewmodels.panels.SearchFolderPickerViewModel.FolderR
  *
  * Uses [DiffUtil] and avoids overwriting [CheckBox] state when it already matches
  * [FolderRow.isSelected] so the checkbox tick animation runs smoothly on tap.
+ *
+ * @author Hamza417
  */
 class AdapterSearchFolderPicker(
         private val onToggle: (FolderRow) -> Unit,
@@ -50,10 +52,17 @@ class AdapterSearchFolderPicker(
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val row = rows[position]
         val binding = holder.binding
+        val resources = holder.itemView.resources
 
+        val displayedCount = if (row.isRecursive) row.songCount else row.directSongCount
         binding.name.text = row.name
         binding.path.text = buildString {
-            append(holder.itemView.resources.getQuantityString(R.plurals.number_of_songs, row.songCount, row.songCount))
+            append(resources.getQuantityString(R.plurals.number_of_songs, displayedCount, displayedCount))
+            if (!row.isRecursive && row.songCount > row.directSongCount) {
+                append(" (")
+                append(holder.itemView.context.getString(R.string.x_total_songs, row.songCount))
+                append(")")
+            }
 
             if (row.readablePath.isNotBlank()) {
                 append("  ·  ")

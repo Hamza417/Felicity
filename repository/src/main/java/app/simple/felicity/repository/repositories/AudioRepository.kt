@@ -548,11 +548,12 @@ class AudioRepository @Inject constructor(
 
     /**
      * A single folder node used by the Search folder picker, pairing the [Folder] metadata
-     * with whether nested sub-folders exist underneath it.
+     * with whether nested sub-folders exist underneath it and how many tracks sit directly inside it.
      */
     data class FolderHierarchyNode(
             val folder: Folder,
-            val hasChildren: Boolean
+            val hasChildren: Boolean,
+            val directSongCount: Int = folder.songCount
     )
 
     /**
@@ -576,23 +577,26 @@ class AudioRepository @Inject constructor(
             if (folderPath == null) {
                 if (grantedTreeDocIds.isNotEmpty()) {
                     grantedTreeDocIds.map { treeDocId ->
-                        val songsUnder = audioList.filter { audio ->
-                            val docId = docIdOf(audio.uri) ?: return@filter false
-                            matchesDocIdTree(docId, treeDocId)
+                        val songsUnder = audioList.mapNotNull { audio ->
+                            val docId = docIdOf(audio.uri) ?: return@mapNotNull null
+                            if (matchesDocIdTree(docId, treeDocId)) audio to docId else null
                         }
-                        val hasChildren = songsUnder.any { audio ->
-                            val docId = docIdOf(audio.uri) ?: return@any false
+                        val hasChildren = songsUnder.any { (_, docId) ->
                             docIdHasNestedChild(docId, treeDocId)
+                        }
+                        val directCount = songsUnder.count { (_, docId) ->
+                            parentDocIdOf(docId) == treeDocId
                         }
                         FolderHierarchyNode(
                                 folder = Folder(
                                         id = treeDocId.hashCode().toLong(),
                                         path = treeDocId,
                                         name = SearchFolderFilter.displayNameOf(treeDocId),
-                                        songPaths = songsUnder.map { it.uri },
+                                        songPaths = songsUnder.map { it.first.uri },
                                         songCount = songsUnder.size
                                 ),
-                                hasChildren = hasChildren
+                                hasChildren = hasChildren,
+                                directSongCount = directCount
                         )
                     }.sortedBy { it.folder.name.lowercase() }
                 } else {
@@ -616,6 +620,7 @@ class AudioRepository @Inject constructor(
                 subFolderDocIds.map { subDocId ->
                     val subSongs = entries.filter { (_, docId) -> matchesDocIdTree(docId, subDocId) }
                     val hasChildren = subSongs.any { (_, docId) -> docIdHasNestedChild(docId, subDocId) }
+                    val directCount = subSongs.count { (_, docId) -> parentDocIdOf(docId) == subDocId }
                     FolderHierarchyNode(
                             folder = Folder(
                                     id = subDocId.hashCode().toLong(),
@@ -624,11 +629,19 @@ class AudioRepository @Inject constructor(
                                     songPaths = subSongs.map { it.first.uri },
                                     songCount = subSongs.size
                             ),
-                            hasChildren = hasChildren
+                            hasChildren = hasChildren,
+                            directSongCount = directCount
                     )
                 }.sortedBy { it.folder.name.lowercase() }
             }
         } ?: throw IllegalStateException("AudioDao is null")
+    }
+
+    private fun parentDocIdOf(docId: String): String {
+        val lastSlash = docId.lastIndexOf('/')
+        if (lastSlash >= 0) return docId.substring(0, lastSlash)
+        val colon = docId.indexOf(':')
+        return if (colon >= 0 && colon + 1 < docId.length) docId.substring(0, colon + 1) else ""
     }
 
     private fun matchesDocIdTree(docId: String, folderDocId: String): Boolean {
@@ -669,6 +682,7 @@ class AudioRepository @Inject constructor(
             val common = findCommonAncestorDirectory(entries.map { it.parentDir })
             if (common != "/" && common != "/storage" && common != "/storage/emulated") {
                 val hasChildren = entries.any { it.parentDir != common }
+                val directCount = entries.count { it.parentDir == common }
                 return listOf(
                         FolderHierarchyNode(
                                 folder = Folder(
@@ -678,7 +692,8 @@ class AudioRepository @Inject constructor(
                                         songPaths = entries.map { it.audio.uri },
                                         songCount = entries.size
                                 ),
-                                hasChildren = hasChildren
+                                hasChildren = hasChildren,
+                                directSongCount = directCount
                         )
                 )
             }
@@ -701,6 +716,7 @@ class AudioRepository @Inject constructor(
                 entry.parentDir == subDir || entry.parentDir.startsWith("$subDir/")
             }
             val hasChildren = subSongs.any { entry -> entry.parentDir.startsWith("$subDir/") }
+            val directCount = subSongs.count { entry -> entry.parentDir == subDir }
             FolderHierarchyNode(
                     folder = Folder(
                             id = subDir.hashCode().toLong(),
@@ -709,7 +725,8 @@ class AudioRepository @Inject constructor(
                             songPaths = subSongs.map { it.audio.uri },
                             songCount = subSongs.size
                     ),
-                    hasChildren = hasChildren
+                    hasChildren = hasChildren,
+                    directSongCount = directCount
             )
         }.sortedBy { it.folder.name.lowercase() }
     }

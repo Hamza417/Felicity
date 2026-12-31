@@ -26,6 +26,8 @@ import javax.inject.Inject
  * Reuses [AudioRepository.getFolderHierarchyNodes] to navigate the user's library
  * directory tree without extra storage permissions, while persisting multi-folder
  * selections directly into [SearchPreferences].
+ *
+ * @author Hamza417
  */
 @HiltViewModel
 class SearchFolderPickerViewModel @Inject constructor(
@@ -38,6 +40,8 @@ class SearchFolderPickerViewModel @Inject constructor(
             val name: String,
             val readablePath: String,
             val songCount: Int,
+            val directSongCount: Int,
+            val isRecursive: Boolean,
             val hasChildren: Boolean,
             val isSelected: Boolean
     )
@@ -54,6 +58,7 @@ class SearchFolderPickerViewModel @Inject constructor(
     private val currentPath = MutableStateFlow<String?>(null)
     private val pathStack = ArrayDeque<String?>()
     private val selectedFolders = MutableStateFlow(SearchPreferences.getFolderFilters())
+    private val isRecursive = MutableStateFlow(SearchPreferences.isFolderFilterRecursive())
 
     private val _state = MutableStateFlow(State(selectedCount = selectedFolders.value.size))
     val state: StateFlow<State> = _state.asStateFlow()
@@ -69,12 +74,17 @@ class SearchFolderPickerViewModel @Inject constructor(
                 audioRepository.getFolderHierarchyNodes(path)
                     .catch { emit(emptyList()) }
                     .combine(selectedFolders) { nodes, selected ->
+                        nodes to selected
+                    }
+                    .combine(isRecursive) { (nodes, selected), recursive ->
                         val rows = nodes.map { node ->
                             FolderRow(
                                     path = node.folder.path,
                                     name = node.folder.name,
                                     readablePath = SearchFolderFilter.readablePathOf(node.folder.path),
                                     songCount = node.folder.songCount,
+                                    directSongCount = node.directSongCount,
+                                    isRecursive = recursive,
                                     hasChildren = node.hasChildren,
                                     isSelected = node.folder.path in selected
                             )
@@ -122,8 +132,13 @@ class SearchFolderPickerViewModel @Inject constructor(
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         super.onSharedPreferenceChanged(sharedPreferences, key)
-        if (key == SearchPreferences.FILTER_FOLDERS) {
-            selectedFolders.value = SearchPreferences.getFolderFilters()
+        when (key) {
+            SearchPreferences.FILTER_FOLDERS -> {
+                selectedFolders.value = SearchPreferences.getFolderFilters()
+            }
+            SearchPreferences.FILTER_FOLDERS_RECURSIVE -> {
+                isRecursive.value = SearchPreferences.isFolderFilterRecursive()
+            }
         }
     }
 }

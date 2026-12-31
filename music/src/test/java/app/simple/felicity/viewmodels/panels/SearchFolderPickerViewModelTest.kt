@@ -37,7 +37,8 @@ class SearchFolderPickerViewModelTest {
                 listOf(
                         AudioRepository.FolderHierarchyNode(
                                 folder = Folder(1L, "primary:Music", "Music", emptyList(), 10),
-                                hasChildren = true
+                                hasChildren = true,
+                                directSongCount = 2
                         )
                 )
         )
@@ -45,11 +46,13 @@ class SearchFolderPickerViewModelTest {
                 listOf(
                         AudioRepository.FolderHierarchyNode(
                                 folder = Folder(2L, "primary:Music/Recordings", "Recordings", emptyList(), 5),
-                                hasChildren = true
+                                hasChildren = true,
+                                directSongCount = 1
                         ),
                         AudioRepository.FolderHierarchyNode(
                                 folder = Folder(3L, "primary:Music/Podcasts", "Podcasts", emptyList(), 2),
-                                hasChildren = false
+                                hasChildren = false,
+                                directSongCount = 2
                         )
                 )
         )
@@ -62,6 +65,12 @@ class SearchFolderPickerViewModelTest {
         val rootState = awaitState(viewModel) { !it.isLoading && it.rows.isNotEmpty() }
         assertTrue(rootState.isRoot)
         assertEquals(listOf("primary:Music"), rootState.rows.map { it.path })
+        assertEquals(2, rootState.rows.first().directSongCount)
+        assertTrue(rootState.rows.first().isRecursive)
+
+        SearchPreferences.setFolderFilterRecursive(false)
+        val nonRecursiveState = awaitState(viewModel) { it.rows.firstOrNull()?.isRecursive == false }
+        assertFalse(nonRecursiveState.rows.first().isRecursive)
 
         viewModel.navigateTo("primary:Music")
         val childState = awaitState(viewModel) { !it.isRoot && it.rows.size == 2 }

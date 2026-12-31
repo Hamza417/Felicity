@@ -74,10 +74,13 @@ class AudioRepositoryFolderHierarchyTest {
         assertEquals("/storage/emulated/0/Music/Recordings", rootNodes.first().folder.path)
         assertEquals("Recordings", rootNodes.first().folder.name)
         assertEquals(3, rootNodes.first().folder.songCount)
+        assertEquals(1, rootNodes.first().directSongCount)
         assertTrue(rootNodes.first().hasChildren)
 
         val childNodes = repository.getFolderHierarchyNodes("/storage/emulated/0/Music/Recordings").first()
         assertEquals(listOf("2024", "2025"), childNodes.map { it.folder.name })
+        assertEquals(1, childNodes[0].directSongCount)
+        assertEquals(1, childNodes[1].directSongCount)
         assertFalse(childNodes[0].hasChildren)
         assertFalse(childNodes[1].hasChildren)
     }
@@ -118,14 +121,18 @@ class AudioRepositoryFolderHierarchyTest {
         assertEquals("primary:Music", rootNodes.first().folder.path)
         assertEquals("Music", rootNodes.first().folder.name)
         assertEquals(2, rootNodes.first().folder.songCount)
+        assertEquals(0, rootNodes.first().directSongCount)
         assertTrue(rootNodes.first().hasChildren)
 
         val musicChildren = safRepo.getFolderHierarchyNodes("primary:Music").first()
         assertEquals(listOf("primary:Music/Recordings"), musicChildren.map { it.folder.path })
+        assertEquals(0, musicChildren.first().directSongCount)
         assertTrue(musicChildren.first().hasChildren)
 
         val recordingsChildren = safRepo.getFolderHierarchyNodes("primary:Music/Recordings").first()
         assertEquals(listOf("primary:Music/Recordings/2024", "primary:Music/Recordings/2025"), recordingsChildren.map { it.folder.path })
+        assertEquals(1, recordingsChildren[0].directSongCount)
+        assertEquals(1, recordingsChildren[1].directSongCount)
         assertFalse(recordingsChildren[0].hasChildren)
         assertFalse(recordingsChildren[1].hasChildren)
     }
