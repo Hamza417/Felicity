@@ -54,11 +54,11 @@
         android:id="@+id/enter"
         android:layout_width="@dimen/button_size"
         android:layout_height="@dimen/button_size"
-        android:src="@drawable/ic_arrow_forward"
+        android:src="@drawable/ic_folder_move"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toStartOf="@id/checkbox"
         app:layout_constraintTop_toTopOf="parent"
-        app:tintType="accent"
+        app:buttonTintType="secondary"
         tools:ignore="ContentDescription" />
 
     <app.simple.felicity.decorations.toggles.CheckBox

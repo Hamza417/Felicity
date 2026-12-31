@@ -9,7 +9,6 @@
     <app.simple.felicity.decorations.corners.DynamicCornerLinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:animateLayoutChanges="true"
         android:orientation="vertical"
         android:padding="@dimen/padding_15">
 
@@ -117,7 +116,7 @@
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                app:tintType="accent"
+                app:tintType="secondary"
                 tools:ignore="ContentDescription" />
 
             <app.simple.felicity.decorations.typeface.TypeFaceTextView
@@ -155,11 +154,11 @@
                 android:id="@+id/folders_arrow"
                 android:layout_width="16dp"
                 android:layout_height="16dp"
-                android:src="@drawable/ic_for_arrow_12dp"
+                android:src="@drawable/ic_dot_16dp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                app:tintType="secondary"
+                app:tintType="accent"
                 tools:ignore="ContentDescription" />
 
         </app.simple.felicity.decorations.ripple.DynamicRippleConstraintLayout>

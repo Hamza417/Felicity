@@ -6,7 +6,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import app.simple.felicity.R
-import app.simple.felicity.databinding.AdapterSearchFolderPickerItemBinding
+import app.simple.felicity.databinding.AdapterSearchFolderPickerBinding
 import app.simple.felicity.decorations.overscroll.VerticalListViewHolder
 import app.simple.felicity.viewmodels.panels.SearchFolderPickerViewModel.FolderRow
 
@@ -44,7 +44,7 @@ class AdapterSearchFolderPicker(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val inflater = LayoutInflater.from(parent.context)
-        return Holder(AdapterSearchFolderPickerItemBinding.inflate(inflater, parent, false))
+        return Holder(AdapterSearchFolderPickerBinding.inflate(inflater, parent, false))
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
@@ -76,6 +76,6 @@ class AdapterSearchFolderPicker(
 
     override fun getItemCount(): Int = rows.size
 
-    inner class Holder(val binding: AdapterSearchFolderPickerItemBinding) :
+    inner class Holder(val binding: AdapterSearchFolderPickerBinding) :
             VerticalListViewHolder(binding.root)
 }

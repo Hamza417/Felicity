@@ -8,6 +8,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.FragmentManager
+import androidx.transition.TransitionManager
 import app.simple.felicity.R
 import app.simple.felicity.databinding.DialogSearchFilterBinding
 import app.simple.felicity.decorations.views.Chip
@@ -31,6 +32,7 @@ class SearchFilter : ScopedBottomSheetFragment() {
 
     private lateinit var binding: DialogSearchFilterBinding
     private var isSyncingRecursiveSwitch = false
+    private var lastRenderedFolders: List<String>? = null
 
     override fun onCreateView(
             inflater: LayoutInflater,
@@ -42,8 +44,9 @@ class SearchFilter : ScopedBottomSheetFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        lastRenderedFolders = null
         initChipStates()
-        syncFolderSection()
+        syncFolderSection(animate = false)
         syncRecursiveSwitch(animate = false)
         attachChipListeners()
         attachFolderListeners()
@@ -51,7 +54,7 @@ class SearchFilter : ScopedBottomSheetFragment() {
 
     override fun onResume() {
         super.onResume()
-        syncFolderSection()
+        syncFolderSection(animate = false)
         syncRecursiveSwitch(animate = false)
     }
 
@@ -109,9 +112,17 @@ class SearchFilter : ScopedBottomSheetFragment() {
         parentFragmentManager.showSearchFolderPicker()
     }
 
-    private fun syncFolderSection() {
+    private fun syncFolderSection(animate: Boolean) {
         val selected = SearchPreferences.getFolderFilters()
             .sortedBy { SearchFolderFilter.readablePathOf(it).lowercase() }
+
+        if (selected == lastRenderedFolders) return
+        lastRenderedFolders = selected
+
+        if (animate) {
+            val transitionRoot = (binding.root.parent as? ViewGroup) ?: (binding.root as ViewGroup)
+            TransitionManager.beginDelayedTransition(transitionRoot)
+        }
 
         binding.clearFolders.visibility = if (selected.isNotEmpty()) View.VISIBLE else View.GONE
 
@@ -161,7 +172,7 @@ class SearchFilter : ScopedBottomSheetFragment() {
         super.onSharedPreferenceChanged(sharedPreferences, key)
         if (!isAdded || view == null) return
         when (key) {
-            SearchPreferences.FILTER_FOLDERS -> syncFolderSection()
+            SearchPreferences.FILTER_FOLDERS -> syncFolderSection(animate = true)
             SearchPreferences.FILTER_FOLDERS_RECURSIVE -> syncRecursiveSwitch(animate = true)
         }
     }
