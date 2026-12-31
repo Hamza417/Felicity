@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <plurals name="number_of_songs">
         <item quantity="one">%d Song</item>
         <item quantity="other">%d Songs</item>
@@ -43,5 +43,15 @@
     <plurals name="hours_plural" translatable="false">
         <item quantity="one">%d Hour</item>
         <item quantity="other">%d Hours</item>
+    </plurals>
+
+    <plurals name="x_folders_selected" tools:ignore="MissingTranslation">
+        <item quantity="one">%d folder selected</item>
+        <item quantity="other">%d folders selected</item>
+    </plurals>
+
+    <plurals name="x_folders_count" tools:ignore="MissingTranslation">
+        <item quantity="one">%d Folder</item>
+        <item quantity="other">%d Folders</item>
     </plurals>
 </resources>

@@ -9,13 +9,12 @@ import app.simple.felicity.models.SearchCategoryFilter
 import app.simple.felicity.models.SearchResults
 import app.simple.felicity.preferences.SearchPreferences
 import app.simple.felicity.repository.models.Album
-import app.simple.felicity.repository.models.Artist
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.Genre
-import app.simple.felicity.repository.models.YearGroup
 import app.simple.felicity.repository.repositories.AudioRepository
 import app.simple.felicity.repository.sort.SearchSort.searchSorted
 import app.simple.felicity.repository.utils.AudioUtils.getProperTitle
+import app.simple.felicity.repository.utils.SearchFolderFilter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,9 +37,10 @@ import javax.inject.Inject
  * artist, album, genre, composer, year) and groups results into [SearchResults] by
  * category (songs, albums, artists, genres, composers, years).
  * A 300 ms debounce prevents excessive queries while the user is typing.
- * Category visibility is driven by [SearchCategoryFilter] which is persisted
- * through [SearchPreferences]. Song results are additionally ranked by title-match
- * relevance so the most relevant track always appears first (see [titleRelevanceRank]).
+ * Category visibility is driven by [SearchCategoryFilter] and location scoping is
+ * driven by [SearchFolderFilter], both persisted through [SearchPreferences].
+ * Song results are additionally ranked by title-match relevance so the most relevant
+ * track always appears first (see [titleRelevanceRank]).
  *
  * @author Hamza417
  */
@@ -54,6 +54,9 @@ class SearchViewModel @Inject constructor(
 
     private val _categoryFilter = MutableStateFlow(loadCategoryFilter())
     val categoryFilter: StateFlow<SearchCategoryFilter> = _categoryFilter.asStateFlow()
+
+    private val _folderFilter = MutableStateFlow(loadFolderFilter())
+    val folderFilter: StateFlow<SearchFolderFilter> = _folderFilter.asStateFlow()
 
     private val _searchResults = MutableStateFlow(SearchResults.empty())
     val searchResults: StateFlow<SearchResults> = _searchResults.asStateFlow()
@@ -69,28 +72,27 @@ class SearchViewModel @Inject constructor(
             .distinctUntilChanged()
 
         viewModelScope.launch {
-            combine(debouncedQuery, _categoryFilter) { query, filter ->
-                Pair(query, filter)
-            }.flatMapLatest { (query, filter) ->
+            combine(debouncedQuery, _categoryFilter, _folderFilter) { query, filter, folderFilter ->
+                Triple(query, filter, folderFilter)
+            }.flatMapLatest { (query, filter, folderFilter) ->
                 if (query.isBlank()) {
                     flowOf(SearchResults.empty())
                 } else {
                     val coreAudioResults = combine(
                             audioRepository.searchByTitleFlow(query),
-                            audioRepository.searchArtistsFlow(query),
+                            audioRepository.searchByArtistFlow(query),
                             audioRepository.searchByAlbumFlow(query),
                             audioRepository.searchByGenreFlow(query),
                             audioRepository.searchByComposerFlow(query)
-                    ) { byTitle, artists, byAlbum, byGenre, byComposer ->
-                        CoreAudioResults(byTitle, artists, byAlbum, byGenre, byComposer)
+                    ) { byTitle, byArtist, byAlbum, byGenre, byComposer ->
+                        CoreAudioResults(byTitle, byArtist, byAlbum, byGenre, byComposer)
                     }
 
                     combine(
                             coreAudioResults,
-                            audioRepository.searchComposersFlow(query),
-                            audioRepository.searchYearGroupsFlow(query)
-                    ) { core, composers, years ->
-                        buildSearchResults(core, composers, years, query, filter)
+                            audioRepository.searchByYearFlow(query)
+                    ) { core, byYear ->
+                        buildSearchResults(core, byYear, query, filter, folderFilter)
                     }
                 }
             }.catch { e ->
@@ -109,36 +111,41 @@ class SearchViewModel @Inject constructor(
     /**
      * Intermediate holder for the five audio-table queries that make up the "core" of a
      * search pass (songs, artists, albums, genres, composer-matched songs), combined in a
-     * single step before being merged with the composer/year grouping flows.
+     * single step before being merged with the year query flow.
      */
     private data class CoreAudioResults(
             val byTitle: List<Audio>,
-            val artists: List<Artist>,
+            val byArtist: List<Audio>,
             val byAlbum: List<Audio>,
             val byGenre: List<Audio>,
             val byComposer: List<Audio>
     )
 
     /**
-     * Aggregates raw per-field query results into a [SearchResults] instance,
-     * applying the current [SearchCategoryFilter] to suppress disabled categories.
+     * Aggregates raw per-field query results into a [SearchResults] instance, filtering all
+     * underlying songs by [folderFilter] first so every derived category (songs, albums,
+     * artists, genres, composers, years) honors the exact same folder scope, then applying
+     * [SearchCategoryFilter] to suppress disabled categories.
      *
      * Songs are additionally ranked by how closely their title matches [query] — an exact
      * (or "starts with") title match is always surfaced above other songs that only matched
      * through an unrelated field (e.g. the album name), even if those other songs would
-     * otherwise sort earlier alphabetically. This fixes the case where a song shares its
-     * name with its album: previously every track on that album would be interleaved
-     * alphabetically, burying the actual match.
+     * otherwise sort earlier alphabetically.
      */
     private fun buildSearchResults(
             core: CoreAudioResults,
-            composers: List<Artist>,
-            years: List<YearGroup>,
+            byYear: List<Audio>,
             query: String,
-            filter: SearchCategoryFilter): SearchResults {
-        val (byTitle, artists, byAlbum, byGenre, byComposer) = core
+            filter: SearchCategoryFilter,
+            folderFilter: SearchFolderFilter): SearchResults {
+        val scopedByTitle = core.byTitle.filter { folderFilter.matches(it) }
+        val scopedByArtist = core.byArtist.filter { folderFilter.matches(it) }
+        val scopedByAlbum = core.byAlbum.filter { folderFilter.matches(it) }
+        val scopedByGenre = core.byGenre.filter { folderFilter.matches(it) }
+        val scopedByComposer = core.byComposer.filter { folderFilter.matches(it) }
+        val scopedByYear = byYear.filter { folderFilter.matches(it) }
 
-        val allAudio = (byTitle + byAlbum + byGenre + byComposer)
+        val allAudio = (scopedByTitle + scopedByAlbum + scopedByGenre + scopedByComposer)
             .distinctBy { it.id }
             .searchSorted()
             .sortedBy { it.titleRelevanceRank(query) }
@@ -146,17 +153,17 @@ class SearchViewModel @Inject constructor(
         val songs = if (filter.songsEnabled) allAudio else emptyList()
 
         val albums = if (filter.albumsEnabled) {
-            byAlbum.groupBy { it.album }
-                .mapNotNull { (albumName, songs) ->
+            scopedByAlbum.groupBy { it.album }
+                .mapNotNull { (albumName, albumSongs) ->
                     if (albumName.isNullOrEmpty()) return@mapNotNull null
-                    val firstSong = songs.firstOrNull() ?: return@mapNotNull null
+                    val firstSong = albumSongs.firstOrNull() ?: return@mapNotNull null
                     Album(
                             id = "${albumName}_${firstSong.artist}".hashCode().toLong(),
                             name = albumName,
                             artist = firstSong.artist,
                             artistId = firstSong.artist?.hashCode()?.toLong() ?: 0L,
-                            songCount = songs.size,
-                            songPaths = songs.map { it.uri }
+                            songCount = albumSongs.size,
+                            songPaths = albumSongs.map { it.uri }
                     )
                 }
                 .sortedBy { it.name?.lowercase() }
@@ -164,17 +171,21 @@ class SearchViewModel @Inject constructor(
             emptyList()
         }
 
-        val filteredArtists = if (filter.artistsEnabled) artists else emptyList()
+        val filteredArtists = if (filter.artistsEnabled) {
+            audioRepository.deriveMatchingArtists(scopedByArtist, query)
+        } else {
+            emptyList()
+        }
 
         val genres = if (filter.genresEnabled) {
-            byGenre.groupBy { it.genre }
-                .mapNotNull { (genreName, songs) ->
+            scopedByGenre.groupBy { it.genre }
+                .mapNotNull { (genreName, genreSongs) ->
                     if (genreName.isNullOrEmpty()) return@mapNotNull null
                     Genre(
                             id = genreName.hashCode().toLong(),
                             name = genreName,
-                            songPaths = songs.map { it.uri },
-                            songCount = songs.size
+                            songPaths = genreSongs.map { it.uri },
+                            songCount = genreSongs.size
                     )
                 }
                 .sortedBy { it.name?.lowercase() }
@@ -182,8 +193,16 @@ class SearchViewModel @Inject constructor(
             emptyList()
         }
 
-        val filteredComposers = if (filter.composersEnabled) composers else emptyList()
-        val filteredYears = if (filter.yearsEnabled) years else emptyList()
+        val filteredComposers = if (filter.composersEnabled) {
+            audioRepository.deriveMatchingComposers(scopedByComposer, query)
+        } else {
+            emptyList()
+        }
+        val filteredYears = if (filter.yearsEnabled) {
+            audioRepository.deriveYearGroups(scopedByYear)
+        } else {
+            emptyList()
+        }
 
         return SearchResults(
                 songs = songs,
@@ -191,7 +210,8 @@ class SearchViewModel @Inject constructor(
                 artists = filteredArtists,
                 genres = genres,
                 composers = filteredComposers,
-                years = filteredYears
+                years = filteredYears,
+                executedQuery = query
         )
     }
 
@@ -226,6 +246,14 @@ class SearchViewModel @Inject constructor(
         _searchQuery.value = query
     }
 
+    /**
+     * Clears any active folder scope filter while keeping the recursive preference intact.
+     */
+    fun clearFolderFilters() {
+        SearchPreferences.clearFolderFilters()
+        _folderFilter.value = _folderFilter.value.copy(folderPaths = emptySet())
+    }
+
     private fun loadCategoryFilter() = SearchCategoryFilter(
             songsEnabled = SearchPreferences.isSongsEnabled(),
             albumsEnabled = SearchPreferences.isAlbumsEnabled(),
@@ -234,6 +262,8 @@ class SearchViewModel @Inject constructor(
             composersEnabled = SearchPreferences.isComposersEnabled(),
             yearsEnabled = SearchPreferences.isYearsEnabled()
     )
+
+    private fun loadFolderFilter() = SearchFolderFilter.fromPreferences()
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, s: String?) {
         super.onSharedPreferenceChanged(sharedPreferences, s)
@@ -246,6 +276,10 @@ class SearchViewModel @Inject constructor(
             SearchPreferences.FILTER_COMPOSERS,
             SearchPreferences.FILTER_YEARS -> {
                 _categoryFilter.value = loadCategoryFilter()
+            }
+            SearchPreferences.FILTER_FOLDERS,
+            SearchPreferences.FILTER_FOLDERS_RECURSIVE -> {
+                _folderFilter.value = loadFolderFilter()
             }
         }
     }

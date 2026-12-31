@@ -655,4 +655,18 @@
     <string name="score_item_mono_downmix">Mono downmix</string>
     <string name="score_item_balance">Balance</string>
     <string name="score_item_tape_saturation">Tape saturation</string>
+
+    <!-- Search Folder Filter -->
+    <string name="all_folders">All folders</string>
+    <string name="select_folders">Select folders</string>
+    <string name="search_folders_summary">Pick one or more folders to search</string>
+    <string name="include_subfolders">Include subfolders</string>
+    <string name="include_subfolders_summary">Search inside nested directories</string>
+    <string name="clear">Clear</string>
+    <string name="clear_folder_filter">Clear folder filter</string>
+    <string name="no_results_found">No results found</string>
+    <string name="no_results_hint">Try a different search term or adjust your filters.</string>
+    <string name="no_results_in_folder_hint">Folder filter active: %1$s</string>
+    <string name="no_results_in_folder_direct_hint">Folder filter active (direct files only): %1$s</string>
+    <string name="no_folders_available">No music folders available.</string>
 </resources>

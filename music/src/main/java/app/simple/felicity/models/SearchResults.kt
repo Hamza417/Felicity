@@ -18,7 +18,8 @@ data class SearchResults(
         val artists: List<Artist> = emptyList(),
         val genres: List<Genre> = emptyList(),
         val composers: List<Artist> = emptyList(),
-        val years: List<YearGroup> = emptyList()
+        val years: List<YearGroup> = emptyList(),
+        val executedQuery: String = ""
 ) {
     fun isEmpty(): Boolean {
         return songs.isEmpty() &&

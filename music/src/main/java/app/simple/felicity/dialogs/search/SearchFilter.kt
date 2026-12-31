@@ -1,17 +1,27 @@
 package app.simple.felicity.dialogs.search
 
+import android.content.SharedPreferences
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.FragmentManager
+import app.simple.felicity.R
 import app.simple.felicity.databinding.DialogSearchFilterBinding
+import app.simple.felicity.decorations.views.Chip
+import app.simple.felicity.dialogs.search.SearchFolderPickerDialog.Companion.showSearchFolderPicker
 import app.simple.felicity.extensions.dialogs.ScopedBottomSheetFragment
 import app.simple.felicity.preferences.SearchPreferences
+import app.simple.felicity.repository.utils.SearchFolderFilter
+import app.simple.felicity.theme.managers.ThemeManager
 
 /**
  * Bottom-sheet dialog that lets the user toggle which result categories
- * (Songs, Albums, Artists, Genres, Composers, Years) are included in the Search panel output.
+ * (Songs, Albums, Artists, Genres, Composers, Years) are included in the Search panel
+ * output and configure folder-scoped filtering (single/multiple directories, recursion,
+ * and clear action).
  * Preference changes are persisted immediately and picked up by [SearchViewModel]
  * through the shared-preference change listener.
  *
@@ -20,6 +30,7 @@ import app.simple.felicity.preferences.SearchPreferences
 class SearchFilter : ScopedBottomSheetFragment() {
 
     private lateinit var binding: DialogSearchFilterBinding
+    private var isSyncingRecursiveSwitch = false
 
     override fun onCreateView(
             inflater: LayoutInflater,
@@ -32,7 +43,16 @@ class SearchFilter : ScopedBottomSheetFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         initChipStates()
+        syncFolderSection()
+        syncRecursiveSwitch(animate = false)
         attachChipListeners()
+        attachFolderListeners()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncFolderSection()
+        syncRecursiveSwitch(animate = false)
     }
 
     private fun initChipStates() {
@@ -65,6 +85,87 @@ class SearchFilter : ScopedBottomSheetFragment() {
         }
     }
 
+    private fun attachFolderListeners() {
+        binding.selectFoldersRow.setOnClickListener {
+            openFolderPicker()
+        }
+
+        binding.clearFolders.setOnClickListener {
+            SearchPreferences.clearFolderFilters()
+        }
+
+        binding.recursiveSwitch.setOnCheckedChangeListener { _, isChecked ->
+            if (!isSyncingRecursiveSwitch) {
+                SearchPreferences.setFolderFilterRecursive(isChecked)
+            }
+        }
+
+        binding.recursiveRow.setOnClickListener {
+            binding.recursiveSwitch.toggle()
+        }
+    }
+
+    private fun openFolderPicker() {
+        parentFragmentManager.showSearchFolderPicker()
+    }
+
+    private fun syncFolderSection() {
+        val selected = SearchPreferences.getFolderFilters()
+            .sortedBy { SearchFolderFilter.readablePathOf(it).lowercase() }
+
+        binding.clearFolders.visibility = if (selected.isNotEmpty()) View.VISIBLE else View.GONE
+
+        binding.foldersSummary.text = if (selected.isEmpty()) {
+            getString(R.string.all_folders)
+        } else {
+            resources.getQuantityString(R.plurals.x_folders_selected, selected.size, selected.size)
+        }
+
+        binding.selectedFoldersChipGroup.removeAllViews()
+        if (selected.isEmpty()) {
+            binding.selectedFoldersChipGroup.visibility = View.GONE
+            return
+        }
+
+        binding.selectedFoldersChipGroup.visibility = View.VISIBLE
+        selected.forEach { folderPath ->
+            val chip = Chip(requireContext()).apply {
+                text = SearchFolderFilter.readablePathOf(folderPath)
+                isCheckable = false
+                setChipBackgroundColor(ThemeManager.accent.primaryAccentColor)
+                setTextColor(Color.WHITE)
+                isCloseIconVisible = true
+                setCloseIconResource(R.drawable.ic_cross_16dp)
+                setCloseIconTint(ColorStateList.valueOf(Color.WHITE))
+                setOnCloseIconClickListener {
+                    SearchPreferences.removeFolderFilter(folderPath)
+                }
+                setOnClickListener {
+                    openFolderPicker()
+                }
+            }
+            binding.selectedFoldersChipGroup.addView(chip)
+        }
+    }
+
+    private fun syncRecursiveSwitch(animate: Boolean) {
+        val target = SearchPreferences.isFolderFilterRecursive()
+        if (binding.recursiveSwitch.isChecked != target) {
+            isSyncingRecursiveSwitch = true
+            binding.recursiveSwitch.setChecked(target, animate)
+            isSyncingRecursiveSwitch = false
+        }
+    }
+
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+        super.onSharedPreferenceChanged(sharedPreferences, key)
+        if (!isAdded || view == null) return
+        when (key) {
+            SearchPreferences.FILTER_FOLDERS -> syncFolderSection()
+            SearchPreferences.FILTER_FOLDERS_RECURSIVE -> syncRecursiveSwitch(animate = true)
+        }
+    }
+
     companion object {
         private const val TAG = "SearchFilter"
 
@@ -82,4 +183,3 @@ class SearchFilter : ScopedBottomSheetFragment() {
         }
     }
 }
-

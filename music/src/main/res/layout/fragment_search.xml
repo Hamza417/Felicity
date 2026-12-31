@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <app.simple.felicity.decorations.theme.ThemeFrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -15,6 +16,67 @@
         app:isFadingEdgeRequired="false"
         app:navigationPaddingRequired="false"
         app:statusPaddingRequired="false" />
+
+    <LinearLayout
+        android:id="@+id/empty_state"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="@dimen/padding_30"
+        android:visibility="gone">
+
+        <app.simple.felicity.decorations.theme.ThemeIcon
+            android:id="@+id/empty_icon"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:alpha="0.45"
+            android:src="@drawable/ic_search"
+            app:tintType="secondary"
+            tools:ignore="ContentDescription" />
+
+        <app.simple.felicity.decorations.typeface.TypeFaceTextView
+            android:id="@+id/empty_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/padding_12"
+            android:gravity="center"
+            android:text="@string/no_results_found"
+            android:textSize="@dimen/text_size_16"
+            app:appFontStyle="bold"
+            app:textColorStyle="primary" />
+
+        <app.simple.felicity.decorations.typeface.TypeFaceTextView
+            android:id="@+id/empty_subtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/padding_5"
+            android:gravity="center"
+            android:text="@string/no_results_hint"
+            android:textSize="@dimen/text_size_14"
+            app:appFontStyle="regular"
+            app:textColorStyle="tertiary" />
+
+        <app.simple.felicity.decorations.highlight.HighlightTextView
+            android:id="@+id/empty_clear_folder_filter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/padding_15"
+            android:drawablePadding="@dimen/padding_5"
+            android:drawableStart="@drawable/ic_cross_16dp"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="@dimen/padding_15"
+            android:paddingVertical="@dimen/padding_8"
+            android:text="@string/clear_folder_filter"
+            android:textSize="@dimen/text_size_14"
+            android:visibility="gone"
+            app:appFontStyle="bold"
+            app:drawableTintStyle="accent"
+            app:highlightMode="both"
+            app:textColorStyle="primary" />
+
+    </LinearLayout>
 
     <app.simple.felicity.decorations.views.AppHeader
         android:id="@+id/app_header"

@@ -15,6 +15,7 @@ import app.simple.felicity.repository.models.Folder
 import app.simple.felicity.repository.models.Genre
 import app.simple.felicity.repository.models.PageData
 import app.simple.felicity.repository.models.YearGroup
+import app.simple.felicity.repository.utils.SearchFolderFilter
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -544,6 +545,192 @@ class AudioRepository @Inject constructor(
             val subFolders: List<Folder>,
             val songs: List<Audio>
     )
+
+    /**
+     * A single folder node used by the Search folder picker, pairing the [Folder] metadata
+     * with whether nested sub-folders exist underneath it.
+     */
+    data class FolderHierarchyNode(
+            val folder: Folder,
+            val hasChildren: Boolean
+    )
+
+    /**
+     * Returns selectable folder hierarchy nodes at [folderPath] (`null` for root).
+     * Prefers the app's persisted SAF folder grants and document IDs (matching [FoldersHierarchy]),
+     * and falls back to [Audio.path] filesystem directories when no SAF grants are present.
+     */
+    fun getFolderHierarchyNodes(folderPath: String?): Flow<List<FolderHierarchyNode>> {
+        return audioDatabase.audioDao()?.getFilteredAudio(minDurationMs(), minSizeBytes())?.map { audioList ->
+            val grantedTreeDocIds = context.contentResolver.persistedUriPermissions
+                .filter { it.isReadPermission }
+                .mapNotNull { perm ->
+                    try {
+                        DocumentsContract.getTreeDocumentId(perm.uri)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                .toSet()
+
+            if (folderPath == null) {
+                if (grantedTreeDocIds.isNotEmpty()) {
+                    grantedTreeDocIds.map { treeDocId ->
+                        val songsUnder = audioList.filter { audio ->
+                            val docId = docIdOf(audio.uri) ?: return@filter false
+                            matchesDocIdTree(docId, treeDocId)
+                        }
+                        val hasChildren = songsUnder.any { audio ->
+                            val docId = docIdOf(audio.uri) ?: return@any false
+                            docIdHasNestedChild(docId, treeDocId)
+                        }
+                        FolderHierarchyNode(
+                                folder = Folder(
+                                        id = treeDocId.hashCode().toLong(),
+                                        path = treeDocId,
+                                        name = SearchFolderFilter.displayNameOf(treeDocId),
+                                        songPaths = songsUnder.map { it.uri },
+                                        songCount = songsUnder.size
+                                ),
+                                hasChildren = hasChildren
+                        )
+                    }.sortedBy { it.folder.name.lowercase() }
+                } else {
+                    buildPathBasedFolderNodes(audioList, folderPath = null)
+                }
+            } else if (folderPath.startsWith('/')) {
+                buildPathBasedFolderNodes(audioList, folderPath)
+            } else {
+                val entries = audioList.mapNotNull { audio ->
+                    val docId = docIdOf(audio.uri) ?: return@mapNotNull null
+                    audio to docId
+                }
+                val prefix = if (folderPath.endsWith(':')) folderPath else "$folderPath/"
+                val subFolderDocIds = entries.mapNotNull { (_, docId) ->
+                    if (!docId.startsWith(prefix)) return@mapNotNull null
+                    val relative = docId.removePrefix(prefix)
+                    val firstSlash = relative.indexOf('/')
+                    if (firstSlash > 0) "$prefix${relative.substring(0, firstSlash)}" else null
+                }.toSet()
+
+                subFolderDocIds.map { subDocId ->
+                    val subSongs = entries.filter { (_, docId) -> matchesDocIdTree(docId, subDocId) }
+                    val hasChildren = subSongs.any { (_, docId) -> docIdHasNestedChild(docId, subDocId) }
+                    FolderHierarchyNode(
+                            folder = Folder(
+                                    id = subDocId.hashCode().toLong(),
+                                    path = subDocId,
+                                    name = SearchFolderFilter.displayNameOf(subDocId),
+                                    songPaths = subSongs.map { it.first.uri },
+                                    songCount = subSongs.size
+                            ),
+                            hasChildren = hasChildren
+                    )
+                }.sortedBy { it.folder.name.lowercase() }
+            }
+        } ?: throw IllegalStateException("AudioDao is null")
+    }
+
+    private fun matchesDocIdTree(docId: String, folderDocId: String): Boolean {
+        return if (folderDocId.endsWith(':')) {
+            docId.startsWith(folderDocId) && docId != folderDocId
+        } else {
+            docId == folderDocId || docId.startsWith("$folderDocId/")
+        }
+    }
+
+    private fun docIdHasNestedChild(docId: String, folderDocId: String): Boolean {
+        val prefix = if (folderDocId.endsWith(':')) folderDocId else "$folderDocId/"
+        if (!docId.startsWith(prefix)) return false
+        val relative = docId.removePrefix(prefix)
+        return relative.contains('/')
+    }
+
+    private fun buildPathBasedFolderNodes(
+            audioList: List<Audio>,
+            folderPath: String?
+    ): List<FolderHierarchyNode> {
+        data class PathEntry(val audio: Audio, val parentDir: String)
+
+        val entries = audioList.mapNotNull { audio ->
+            val rawPath = audio.path?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val normalized = rawPath.trimEnd('/').ifEmpty { "/" }
+            val lastSlash = normalized.lastIndexOf('/')
+            val parentDir = when {
+                lastSlash > 0 -> normalized.substring(0, lastSlash)
+                lastSlash == 0 -> "/"
+                else -> return@mapNotNull null
+            }
+            PathEntry(audio, parentDir)
+        }
+        if (entries.isEmpty()) return emptyList()
+
+        val targetBase: String = if (folderPath == null) {
+            val common = findCommonAncestorDirectory(entries.map { it.parentDir })
+            if (common != "/" && common != "/storage" && common != "/storage/emulated") {
+                val hasChildren = entries.any { it.parentDir != common }
+                return listOf(
+                        FolderHierarchyNode(
+                                folder = Folder(
+                                        id = common.hashCode().toLong(),
+                                        path = common,
+                                        name = SearchFolderFilter.displayNameOf(common),
+                                        songPaths = entries.map { it.audio.uri },
+                                        songCount = entries.size
+                                ),
+                                hasChildren = hasChildren
+                        )
+                )
+            }
+            common
+        } else {
+            folderPath.trimEnd('/').ifEmpty { "/" }
+        }
+
+        val prefix = if (targetBase == "/") "/" else "$targetBase/"
+        val subDirs = entries.mapNotNull { entry ->
+            if (!entry.parentDir.startsWith(prefix)) return@mapNotNull null
+            val relative = entry.parentDir.removePrefix(prefix)
+            if (relative.isEmpty()) return@mapNotNull null
+            val firstSegment = relative.substringBefore('/')
+            if (firstSegment.isEmpty()) null else "$prefix$firstSegment"
+        }.toSet()
+
+        return subDirs.map { subDir ->
+            val subSongs = entries.filter { entry ->
+                entry.parentDir == subDir || entry.parentDir.startsWith("$subDir/")
+            }
+            val hasChildren = subSongs.any { entry -> entry.parentDir.startsWith("$subDir/") }
+            FolderHierarchyNode(
+                    folder = Folder(
+                            id = subDir.hashCode().toLong(),
+                            path = subDir,
+                            name = SearchFolderFilter.displayNameOf(subDir),
+                            songPaths = subSongs.map { it.audio.uri },
+                            songCount = subSongs.size
+                    ),
+                    hasChildren = hasChildren
+            )
+        }.sortedBy { it.folder.name.lowercase() }
+    }
+
+    private fun findCommonAncestorDirectory(dirs: List<String>): String {
+        if (dirs.isEmpty()) return "/"
+        val splitDirs = dirs.distinct().map { dir ->
+            dir.trim('/').split('/').filter { it.isNotEmpty() }
+        }
+        val minSize = splitDirs.minOf { it.size }
+        val commonParts = mutableListOf<String>()
+        for (i in 0 until minSize) {
+            val part = splitDirs[0][i]
+            if (splitDirs.all { it[i] == part }) {
+                commonParts.add(part)
+            } else {
+                break
+            }
+        }
+        return if (commonParts.isEmpty()) "/" else "/${commonParts.joinToString("/")}"
+    }
 
     /**
      * Returns every song located anywhere under [folderPath], including all nested sub-folders,
@@ -1124,6 +1311,27 @@ class AudioRepository @Inject constructor(
     }
 
     /**
+     * Derives [Artist] objects matching [query] from the given [songs] list, splitting
+     * multi-artist credits safely and honoring the artist whitelist.
+     */
+    fun deriveMatchingArtists(songs: List<Audio>, query: String): List<Artist> {
+        val normalizedQuery = query.normalizeForSearch()
+        return buildArtistSongMap(songs)
+            .filterKeys { it.normalizeForSearch().contains(normalizedQuery, ignoreCase = true) }
+            .map { (name, matchedSongs) ->
+                val uniqueAlbums = matchedSongs.mapNotNull { it.album }.distinct().size
+                Artist(
+                        id = name.hashCode().toLong(),
+                        name = name,
+                        albumCount = uniqueAlbums,
+                        trackCount = matchedSongs.size,
+                        songPaths = matchedSongs.map { it.uri }
+                )
+            }
+            .sortedBy { it.name?.lowercase() }
+    }
+
+    /**
      * Reactive artist search that returns proper [Artist] objects with accurate counts.
      *
      * The SQL query finds every song whose artist field contains [query], then we split
@@ -1138,19 +1346,7 @@ class AudioRepository @Inject constructor(
     fun searchArtistsFlow(query: String): Flow<List<Artist>> {
         val normalizedQuery = query.normalizeForSearch()
         return audioDatabase.audioDao()?.searchByArtistFiltered(normalizedQuery, minDurationMs(), minSizeBytes())?.map { songs ->
-            buildArtistSongMap(songs)
-                .filterKeys { it.normalizeForSearch().contains(normalizedQuery, ignoreCase = true) }
-                .map { (name, matchedSongs) ->
-                    val uniqueAlbums = matchedSongs.mapNotNull { it.album }.distinct().size
-                    Artist(
-                            id = name.hashCode().toLong(),
-                            name = name,
-                            albumCount = uniqueAlbums,
-                            trackCount = matchedSongs.size,
-                            songPaths = matchedSongs.map { it.uri }
-                    )
-                }
-                .sortedBy { it.name?.lowercase() }
+            deriveMatchingArtists(songs, query)
         } ?: throw IllegalStateException("AudioDao is null")
     }
 
@@ -1185,6 +1381,28 @@ class AudioRepository @Inject constructor(
     }
 
     /**
+     * Derives composer [Artist] objects matching [query] from the given [songs] list.
+     */
+    fun deriveMatchingComposers(songs: List<Audio>, query: String): List<Artist> {
+        val normalizedQuery = query.normalizeForSearch()
+        return songs.mapNotNull { it.composer?.takeIf { name -> name.isNotBlank() } }
+            .distinct()
+            .filter { it.normalizeForSearch().contains(normalizedQuery, ignoreCase = true) }
+            .map { name ->
+                val matchedSongs = songs.filter { it.composer == name }
+                val uniqueAlbums = matchedSongs.mapNotNull { it.album }.distinct().size
+                Artist(
+                        id = name.hashCode().toLong(),
+                        name = name,
+                        albumCount = uniqueAlbums,
+                        trackCount = matchedSongs.size,
+                        songPaths = matchedSongs.map { it.uri }
+                )
+            }
+            .sortedBy { it.name?.lowercase() }
+    }
+
+    /**
      * Reactive composer search that returns proper [Artist] objects (composers are modeled
      * as [Artist] elsewhere in the app, e.g. [getAllComposersWithAggregation]) with accurate counts.
      *
@@ -1194,21 +1412,7 @@ class AudioRepository @Inject constructor(
     fun searchComposersFlow(query: String): Flow<List<Artist>> {
         val normalizedQuery = query.normalizeForSearch()
         return audioDatabase.audioDao()?.searchByComposerFiltered(normalizedQuery, minDurationMs(), minSizeBytes())?.map { songs ->
-            songs.mapNotNull { it.composer?.takeIf { name -> name.isNotBlank() } }
-                .distinct()
-                .filter { it.normalizeForSearch().contains(normalizedQuery, ignoreCase = true) }
-                .map { name ->
-                    val matchedSongs = songs.filter { it.composer == name }
-                    val uniqueAlbums = matchedSongs.mapNotNull { it.album }.distinct().size
-                    Artist(
-                            id = name.hashCode().toLong(),
-                            name = name,
-                            albumCount = uniqueAlbums,
-                            trackCount = matchedSongs.size,
-                            songPaths = matchedSongs.map { it.uri }
-                    )
-                }
-                .sortedBy { it.name?.lowercase() }
+            deriveMatchingComposers(songs, query)
         } ?: throw IllegalStateException("AudioDao is null")
     }
 
@@ -1223,6 +1427,23 @@ class AudioRepository @Inject constructor(
     }
 
     /**
+     * Derives [YearGroup] objects grouped from the given [songs] list.
+     */
+    fun deriveYearGroups(songs: List<Audio>): List<YearGroup> {
+        return songs.groupBy { it.year }
+            .mapNotNull { (year, matchedSongs) ->
+                if (year.isNullOrEmpty()) return@mapNotNull null
+                YearGroup(
+                        id = year.hashCode().toLong(),
+                        year = year,
+                        songPaths = matchedSongs.map { it.uri },
+                        songCount = matchedSongs.size
+                )
+            }
+            .sortedByDescending { it.year }
+    }
+
+    /**
      * Reactive year search that groups matches into [YearGroup] objects.
      *
      * @param query The text the user typed in the search box.
@@ -1231,17 +1452,7 @@ class AudioRepository @Inject constructor(
     fun searchYearGroupsFlow(query: String): Flow<List<YearGroup>> {
         val normalizedQuery = query.normalizeForSearch()
         return audioDatabase.audioDao()?.searchByYearFiltered(normalizedQuery, minDurationMs(), minSizeBytes())?.map { songs ->
-            songs.groupBy { it.year }
-                .mapNotNull { (year, matchedSongs) ->
-                    if (year.isNullOrEmpty()) return@mapNotNull null
-                    YearGroup(
-                            id = year.hashCode().toLong(),
-                            year = year,
-                            songPaths = matchedSongs.map { it.uri },
-                            songCount = matchedSongs.size
-                    )
-                }
-                .sortedByDescending { it.year }
+            deriveYearGroups(songs)
         } ?: throw IllegalStateException("AudioDao is null")
     }
 
