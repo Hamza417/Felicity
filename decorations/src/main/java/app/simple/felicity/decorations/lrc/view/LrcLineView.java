@@ -1,5 +1,6 @@
 package app.simple.felicity.decorations.lrc.view;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
@@ -17,6 +18,7 @@ import android.text.style.ForegroundColorSpan;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
 import java.util.List;
 
@@ -93,6 +95,9 @@ public class LrcLineView extends View implements ThemeChangedListener {
     // The line index and word index that produced the cached layout
     private int cachedLineIndex = Integer.MIN_VALUE;
     private int cachedWordIndex = Integer.MIN_VALUE;
+    
+    private float rtlProgress = -1f;
+    private ValueAnimator rtlAnimator;
     
     private boolean singleLine = false;
     private TextUtils.TruncateAt ellipsize = TextUtils.TruncateAt.END;
@@ -364,6 +369,27 @@ public class LrcLineView extends View implements ThemeChangedListener {
         return result;
     }
     
+    private void updateRtlState(boolean isRtl) {
+        float targetProgress = isRtl ? 1f : 0f;
+        if (rtlProgress < 0) {
+            rtlProgress = targetProgress;
+        } else if (rtlProgress != targetProgress) {
+            if (rtlAnimator != null && rtlAnimator.isRunning()) {
+                rtlAnimator.cancel();
+            }
+            
+            rtlAnimator = ValueAnimator.ofFloat(rtlProgress, targetProgress);
+            rtlAnimator.setDuration(1000); // Slightly longer for the droplet effect to be visible
+            rtlAnimator.setInterpolator(new DecelerateInterpolator(3F));
+            rtlAnimator.addUpdateListener(animation -> {
+                rtlProgress = (float) animation.getAnimatedValue();
+                invalidate();
+            });
+            
+            rtlAnimator.start();
+        }
+    }
+    
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
@@ -407,7 +433,11 @@ public class LrcLineView extends View implements ThemeChangedListener {
         int height = getHeight();
         int contentWidth = width - getPaddingLeft() - getPaddingRight();
         float leftOffset = getStartOffset();
-        boolean isRtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+        boolean isRtl = layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT;
+        
+        if (rtlProgress < 0) {
+            rtlProgress = isRtl ? 1f : 0f;
+        }
         
         // Draw the background rectangle sized to match only the actual text width,
         // not the full screen. Nobody wants a thick colored bar stretching edge-to-edge
@@ -436,7 +466,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
             boolean isRightAligned = (textAlignment == Layout.Alignment.ALIGN_NORMAL && isRtl) ||
                     (textAlignment == Layout.Alignment.ALIGN_OPPOSITE && !isRtl);
             
-            float startX = getPaddingLeft() + (isRtl ? 0 : leftOffset);
+            float startX = getPaddingLeft() + leftOffset * (1f - rtlProgress);
             
             if (isLeftAligned) {
                 left = startX;
@@ -477,16 +507,26 @@ public class LrcLineView extends View implements ThemeChangedListener {
         // Draw Quote Line
         if (showQuoteLine) {
             quoteLinePaint.setColor(accentColor);
-            float lineTop = textTop;
-            float lineBottom = textTop + textHeight;
-            float lineLeft;
-            if (isRtl) {
-                lineLeft = width - getPaddingRight() - quoteLineWidth;
-            } else {
-                lineLeft = getPaddingLeft();
-            }
+            
+            float targetLineLeftLtr = getPaddingLeft();
+            float targetLineLeftRtl = width - getPaddingRight() - quoteLineWidth;
+            float distance = targetLineLeftRtl - targetLineLeftLtr;
+            
+            // Horizontal movement is now a direct smooth translation
+            float lineLeft = targetLineLeftLtr + distance * rtlProgress;
             float lineRight = lineLeft + quoteLineWidth;
-            float cornerRadius = quoteLineWidth / 2f;
+            
+            // Vertical shrink: it shrinks as it moves across the middle, creating a squishing effect
+            // Math.sin(rtlProgress * Math.PI) goes from 0 (at edges) to 1 (in the middle)
+            float shrinkAmount = (float) Math.sin(rtlProgress * Math.PI) * 0.5f; // Shrinks up to 50%
+            float currentScale = 1f - shrinkAmount;
+            
+            float centerY = textTop + textHeight / 2f;
+            float currentHeight = textHeight * currentScale;
+            float lineTop = centerY - currentHeight / 2f;
+            float lineBottom = centerY + currentHeight / 2f;
+            
+            float cornerRadius = Math.min(quoteLineWidth / 2f, currentHeight / 2f);
             canvas.drawRoundRect(
                     lineLeft,
                     lineTop,
@@ -500,7 +540,7 @@ public class LrcLineView extends View implements ThemeChangedListener {
         // The layout handles horizontal alignment internally (including RTL),
         // so we just need to drop down to the right vertical position.
         canvas.save();
-        float textTranslateX = getPaddingLeft() + (isRtl ? 0 : leftOffset);
+        float textTranslateX = getPaddingLeft() + leftOffset * (1f - rtlProgress);
         canvas.translate(textTranslateX, textTop);
         layout.draw(canvas);
         canvas.restore();
@@ -522,6 +562,14 @@ public class LrcLineView extends View implements ThemeChangedListener {
         cachedLayout = buildLayout();
         cachedLineIndex = currentLineIndex;
         cachedWordIndex = currentWordIndex;
+        
+        if (cachedLayout != null && cachedLayout.getLineCount() > 0) {
+            boolean isRtl = cachedLayout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT;
+            
+            // Post the animation start so we don't start it directly inside onDraw
+            post(() -> updateRtlState(isRtl));
+        }
+        
         return cachedLayout;
     }
     
