@@ -64,6 +64,7 @@ class Search : PanelFragment() {
 
     private var adapterSearch: AdapterSearch? = null
     private var gridLayoutManager: GridLayoutManager? = null
+    private var wasFolderFilterActive = false
 
     /**
      * This will keep the query and search results until the activity is alive.
@@ -81,6 +82,7 @@ class Search : PanelFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        wasFolderFilterActive = false
 
         binding.recyclerView.requireAttachedMiniPlayer()
         binding.appHeader.setContentView(headerBinding.root)
@@ -283,6 +285,7 @@ class Search : PanelFragment() {
 
     private fun updateFolderFilterIndicator(folderFilter: SearchFolderFilter) {
         if (!folderFilter.isActive()) {
+            wasFolderFilterActive = false
             headerBinding.folderFilterChip.gone()
             headerBinding.folderFilterClear.gone()
             return
@@ -296,6 +299,11 @@ class Search : PanelFragment() {
         }
         headerBinding.folderFilterChip.visible()
         headerBinding.folderFilterClear.visible()
+
+        if (!wasFolderFilterActive) {
+            headerBinding.strip.post { headerBinding.strip.smoothScrollTo(0, 0) }
+        }
+        wasFolderFilterActive = true
     }
 
     private fun updateFilterButtonHighlight(categoryFilter: SearchCategoryFilter, folderFilter: SearchFolderFilter) {
@@ -317,7 +325,6 @@ class Search : PanelFragment() {
         }
 
         binding.emptyState.visible()
-        binding.emptyIcon.setIcon(R.drawable.ic_search, false)
 
         if (folderFilter.isActive()) {
             val folders = folderFilter.folderPaths
