@@ -106,7 +106,16 @@ class SearchFolderPickerDialog : ScopedBottomSheetFragment() {
         backCallback.isEnabled = !state.isRoot
 
         binding.back.visibility = if (state.isRoot) View.GONE else View.VISIBLE
+        binding.selectCurrentFolder.visibility = if (state.isRoot) View.GONE else View.VISIBLE
         binding.clearAll.visibility = if (state.selectedCount > 0) View.VISIBLE else View.GONE
+
+        binding.selectCurrentFolder.setOnCheckedChangeListener(null)
+        if (binding.selectCurrentFolder.isChecked != state.isCurrentFolderSelected) {
+            binding.selectCurrentFolder.setChecked(state.isCurrentFolderSelected, false)
+        }
+        binding.selectCurrentFolder.setOnCheckedChangeListener { _ ->
+            viewModel.toggleCurrentFolder()
+        }
 
         binding.title.text = if (state.isRoot) {
             getString(R.string.select_folders)

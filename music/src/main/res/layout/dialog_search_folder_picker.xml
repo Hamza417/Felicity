@@ -59,6 +59,13 @@
 
             </LinearLayout>
 
+            <app.simple.felicity.decorations.toggles.CheckBox
+                android:id="@+id/select_current_folder"
+                android:layout_width="@dimen/checkbox_dimensions"
+                android:layout_height="@dimen/checkbox_dimensions"
+                android:layout_marginHorizontal="@dimen/padding_8"
+                android:visibility="gone" />
+
             <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
                 android:id="@+id/clear_all"
                 android:layout_width="@dimen/button_size"

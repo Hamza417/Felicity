@@ -75,7 +75,16 @@ class SearchFolderPickerViewModelTest {
         viewModel.navigateTo("primary:Music")
         val childState = awaitState(viewModel) { !it.isRoot && it.rows.size == 2 }
         assertEquals("Music", childState.folderName)
+        assertEquals("primary:Music", childState.currentFolderPath)
+        assertFalse(childState.isCurrentFolderSelected)
         assertEquals(listOf("primary:Music/Recordings", "primary:Music/Podcasts"), childState.rows.map { it.path })
+
+        viewModel.toggleCurrentFolder()
+        val currentSelectedState = awaitState(viewModel) { it.isCurrentFolderSelected }
+        assertTrue("primary:Music" in SearchPreferences.getFolderFilters())
+        assertEquals(1, currentSelectedState.selectedCount)
+        viewModel.toggleCurrentFolder()
+        awaitState(viewModel) { !it.isCurrentFolderSelected && it.selectedCount == 0 }
 
         viewModel.toggleFolder("primary:Music/Recordings")
         viewModel.toggleFolder("primary:Music/Podcasts")

@@ -48,6 +48,8 @@ class SearchFolderPickerViewModel @Inject constructor(
 
     data class State(
             val isRoot: Boolean = true,
+            val currentFolderPath: String? = null,
+            val isCurrentFolderSelected: Boolean = false,
             val folderName: String? = null,
             val folderReadablePath: String? = null,
             val rows: List<FolderRow> = emptyList(),
@@ -91,6 +93,8 @@ class SearchFolderPickerViewModel @Inject constructor(
                         }
                         State(
                                 isRoot = path == null,
+                                currentFolderPath = path,
+                                isCurrentFolderSelected = path != null && path in selected,
                                 folderName = path?.let { SearchFolderFilter.displayNameOf(it) },
                                 folderReadablePath = path?.let { SearchFolderFilter.readablePathOf(it) },
                                 rows = rows,
@@ -123,6 +127,10 @@ class SearchFolderPickerViewModel @Inject constructor(
         }
         SearchPreferences.setFolderFilters(updated)
         selectedFolders.value = updated
+    }
+
+    fun toggleCurrentFolder() {
+        currentPath.value?.let(::toggleFolder)
     }
 
     fun clearAll() {
