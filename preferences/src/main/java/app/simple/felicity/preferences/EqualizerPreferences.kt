@@ -249,10 +249,10 @@ object EqualizerPreferences {
 
     /**
      * Returns whether the visualizer uses True to Bytes (pre-DSP) or True to Output (post-DSP).
-     * Defaults to false (True to Output/Post-DSP) to match the original app behavior.
+     * Defaults to true (True to Bytes/Pre-DSP) to match the original app behavior.
      */
     fun isVizPreDsp(): Boolean {
-        return SharedPreferences.getSharedPreferences().getBoolean(VIZ_PRE_DSP, false)
+        return SharedPreferences.getSharedPreferences().getBoolean(VIZ_PRE_DSP, true)
     }
 
     /**

@@ -12,6 +12,7 @@ import app.simple.felicity.decorations.popups.SharedScrollViewPopupNonContainer
 import app.simple.felicity.decorations.seekbars.FelicitySeekbar
 import app.simple.felicity.extensions.dialogs.MediaBottomDialogFragment
 import app.simple.felicity.extensions.fragments.MediaFragment
+import app.simple.felicity.preferences.EqualizerPreferences
 import app.simple.felicity.preferences.PlayerPreferences
 import app.simple.felicity.preferences.VisualizerPreferences
 import java.util.Locale
@@ -30,22 +31,27 @@ class VisualizerMenu : MediaBottomDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         updateVizStyleState()
+        setupLatencySeekbar()
 
         binding.visualizerToggle.setChecked(PlayerPreferences.isVisualizerEnabled(), false)
+        binding.mirrorToggle.setChecked(VisualizerPreferences.isMirrorEnabled(), false)
+        binding.spectrumColorsToggle.setChecked(VisualizerPreferences.isSpectrumColorsEnabled(), false)
+        binding.visualizerPreDspToggle.setChecked(EqualizerPreferences.isVizPreDsp(), false)
+
         binding.visualizerToggle.setOnCheckedChangeListener { _, isChecked ->
             PlayerPreferences.setVisualizerEnabled(isChecked)
         }
 
-        setupLatencySeekbar()
-
-        binding.mirrorToggle.setChecked(VisualizerPreferences.isMirrorEnabled(), false)
         binding.mirrorToggle.setOnCheckedChangeListener { _, isChecked ->
             VisualizerPreferences.setMirrorEnabled(isChecked)
         }
 
-        binding.spectrumColorsToggle.setChecked(VisualizerPreferences.isSpectrumColorsEnabled(), false)
         binding.spectrumColorsToggle.setOnCheckedChangeListener { _, isChecked ->
             VisualizerPreferences.setSpectrumColorsEnabled(isChecked)
+        }
+
+        binding.visualizerPreDspToggle.setOnCheckedChangeListener { _, isChecked ->
+            EqualizerPreferences.setVizPreDsp(isChecked)
         }
     }
 

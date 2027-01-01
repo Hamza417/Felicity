@@ -104,7 +104,7 @@ object UserInterfacePreferences {
      */
     fun getPlayerInterface(): Int {
         return getSharedPreferences()
-            .getInt(PLAYER_INTERFACE, PLAYER_INTERFACE_CAROUSEL)
+            .getInt(PLAYER_INTERFACE, PLAYER_INTERFACE_SIMPLE)
     }
 
     fun isCarouselInterface(): Boolean {
@@ -118,8 +118,8 @@ object UserInterfacePreferences {
     /**
      * Persists the selected full-screen player interface identifier.
      *
-     * @param value one of [PLAYER_INTERFACE_SIMPLE] or
-     * [PLAYER_INTERFACE_CAROUSEL] (default) or [PLAYER_INTERFACE_FADED]
+     * @param value one of [PLAYER_INTERFACE_SIMPLE] (default) or
+     * [PLAYER_INTERFACE_CAROUSEL] or [PLAYER_INTERFACE_FADED]
      */
     fun setPlayerInterface(value: Int) {
         getSharedPreferences()
