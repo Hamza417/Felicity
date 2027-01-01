@@ -157,7 +157,10 @@ namespace {
                     ->setSampleRate(ctx->sampleRate)
                     ->setChannelCount(ctx->channelCount)
                     ->setFormat(oboe::AudioFormat::Float)
-                    ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+                    // Must stay None (Oboe defaults to Medium). With Oboe's resampler active,
+                    // blocking write() returns device-rate frames instead of consumed input
+                    // frames, so the sink re-sends audio and playback turns into noise.
+                    ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::None)
                     ->setErrorCallback(ctx->errorCallback.get());
 
             if (ctx->safeBufferMode) {

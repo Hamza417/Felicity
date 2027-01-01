@@ -8,8 +8,6 @@
 #include <mutex>
 #include <vector>
 
-static const int audio_interfaces[] = {USB_AUDIO_CONTROL_INTERFACE, USB_AUDIO_STREAMING_INTERFACE};
-
 // These globals live for the duration of a single DAC session.
 // They are cleared by nativeReleaseUsb so stale state is always detectable.
 static libusb_context *g_usb_ctx = nullptr;
