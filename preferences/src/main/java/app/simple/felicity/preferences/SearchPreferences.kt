@@ -19,6 +19,8 @@ object SearchPreferences {
     const val FILTER_GENRES = "search_filter_genres"
     const val FILTER_COMPOSERS = "search_filter_composers"
     const val FILTER_YEARS = "search_filter_years"
+    const val FILTER_FOLDERS = "search_filter_folders"
+    const val FILTER_FOLDERS_RECURSIVE = "search_filter_folders_recursive"
 
     // ----------------------------------------------------------------------------------------- //
 
@@ -103,4 +105,36 @@ object SearchPreferences {
 
     fun setYearsEnabled(value: Boolean) =
         SharedPreferences.getSharedPreferences().edit { putBoolean(FILTER_YEARS, value) }
+
+    // ----------------------------------------------------------------------------------------- //
+
+    fun getFolderFilters(): Set<String> =
+        SharedPreferences.getSharedPreferences()
+            .getStringSet(FILTER_FOLDERS, emptySet())
+            ?.toSet() ?: emptySet()
+
+    fun setFolderFilters(folders: Set<String>) {
+        SharedPreferences.getSharedPreferences().edit {
+            putStringSet(FILTER_FOLDERS, folders.filter { it.isNotBlank() }.toSet())
+        }
+    }
+
+    fun addFolderFilter(folderPath: String) {
+        if (folderPath.isBlank()) return
+        setFolderFilters(getFolderFilters() + folderPath)
+    }
+
+    fun removeFolderFilter(folderPath: String) {
+        setFolderFilters(getFolderFilters() - folderPath)
+    }
+
+    fun clearFolderFilters() {
+        setFolderFilters(emptySet())
+    }
+
+    fun isFolderFilterRecursive(): Boolean =
+        SharedPreferences.getSharedPreferences().getBoolean(FILTER_FOLDERS_RECURSIVE, true)
+
+    fun setFolderFilterRecursive(value: Boolean) =
+        SharedPreferences.getSharedPreferences().edit { putBoolean(FILTER_FOLDERS_RECURSIVE, value) }
 }

@@ -15,6 +15,8 @@ import app.simple.felicity.databinding.DialogShuffleScopeConfirmationBinding
 import app.simple.felicity.databinding.FragmentFoldersHierarchyBinding
 import app.simple.felicity.databinding.HeaderFoldersHierarchyBinding
 import app.simple.felicity.decorations.highlight.HighlightTextView
+import app.simple.felicity.decorations.popups.PopupMenuItem
+import app.simple.felicity.decorations.popups.SharedScrollViewPopup
 import app.simple.felicity.decorations.popups.SimpleDialog
 import app.simple.felicity.decorations.views.AppHeader
 import app.simple.felicity.dialogs.app.GenericListStyleDialog
@@ -23,6 +25,7 @@ import app.simple.felicity.dialogs.folders.DialogFolderHierarchySort.Companion.s
 import app.simple.felicity.engine.managers.MediaPlaybackManager
 import app.simple.felicity.extensions.fragments.BasePanelFragment
 import app.simple.felicity.preferences.FolderHierarchyPreferences
+import app.simple.felicity.preferences.SearchPreferences
 import app.simple.felicity.repository.managers.SelectionManager
 import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.Folder
@@ -189,8 +192,33 @@ class FoldersHierarchy : BasePanelFragment() {
             childFragmentManager.showFolderHierarchySortDialog()
         }
 
-        headerBinding.search.setOnClickListener {
-            openSearch()
+        headerBinding.search.setOnClickListener { anchor ->
+            val currentFolder = folderPath
+            if (currentFolder == null) {
+                openSearch()
+            } else {
+                SharedScrollViewPopup(
+                        container = requireContainerView(),
+                        anchorView = anchor,
+                        menuItems = listOf(
+                                PopupMenuItem(title = R.string.search_this_folder, icon = R.drawable.ic_folder),
+                                PopupMenuItem(title = R.string.search_entire_library, icon = R.drawable.ic_search)
+                        ),
+                        onMenuItemClick = { itemResId ->
+                            when (itemResId) {
+                                R.string.search_this_folder -> {
+                                    SearchPreferences.setFolderFilters(setOf(currentFolder))
+                                    SearchPreferences.setFolderFilterRecursive(true)
+                                    openSearch()
+                                }
+                                R.string.search_entire_library -> {
+                                    SearchPreferences.clearFolderFilters()
+                                    openSearch()
+                                }
+                            }
+                        }
+                ).show()
+            }
         }
 
         headerBinding.listStyle.setOnClickListener {

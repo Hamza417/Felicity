@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:padding="@dimen/padding_15">
@@ -65,7 +66,155 @@
 
         </com.google.android.material.chip.ChipGroup>
 
+        <app.simple.felicity.decorations.theme.ThemeDivider
+            android:layout_width="match_parent"
+            android:layout_height="1px"
+            android:layout_marginVertical="@dimen/padding_10" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <app.simple.felicity.decorations.typeface.TypeFaceTextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/folders"
+                android:textSize="@dimen/text_size_14"
+                app:appFontStyle="black"
+                app:textColorStyle="primary" />
+
+            <app.simple.felicity.decorations.ripple.DynamicRippleTextView
+                android:id="@+id/clear_folders"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="@dimen/padding_10"
+                android:paddingVertical="@dimen/padding_5"
+                android:text="@string/clear"
+                android:textSize="@dimen/text_size_14"
+                android:visibility="gone"
+                app:appFontStyle="bold"
+                app:textColorStyle="accent" />
+
+        </LinearLayout>
+
+        <app.simple.felicity.decorations.ripple.DynamicRippleConstraintLayout
+            android:id="@+id/select_folders_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/padding_5"
+            android:paddingHorizontal="@dimen/padding_5"
+            android:paddingVertical="@dimen/padding_10">
+
+            <app.simple.felicity.decorations.theme.ThemeIcon
+                android:id="@+id/folders_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:src="@drawable/ic_folder_16dp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:tintType="secondary"
+                tools:ignore="ContentDescription" />
+
+            <app.simple.felicity.decorations.typeface.TypeFaceTextView
+                android:id="@+id/folders_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/padding_12"
+                android:text="@string/select_folders"
+                android:textSize="@dimen/text_size_14"
+                app:appFontStyle="bold"
+                app:layout_constraintBottom_toTopOf="@id/folders_summary"
+                app:layout_constraintEnd_toStartOf="@id/folders_arrow"
+                app:layout_constraintStart_toEndOf="@id/folders_icon"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintVertical_chainStyle="packed"
+                app:textColorStyle="primary" />
+
+            <app.simple.felicity.decorations.typeface.TypeFaceTextView
+                android:id="@+id/folders_summary"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/padding_12"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/all_folders"
+                android:textSize="@dimen/text_size_12"
+                app:appFontStyle="regular"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/folders_arrow"
+                app:layout_constraintStart_toEndOf="@id/folders_icon"
+                app:layout_constraintTop_toBottomOf="@id/folders_title"
+                app:textColorStyle="tertiary" />
+
+            <app.simple.felicity.decorations.theme.ThemeIcon
+                android:id="@+id/folders_arrow"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_dot_16dp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:tintType="accent"
+                tools:ignore="ContentDescription" />
+
+        </app.simple.felicity.decorations.ripple.DynamicRippleConstraintLayout>
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/selected_folders_chip_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/padding_5"
+            android:visibility="gone"
+            app:chipSpacingVertical="-5dp" />
+
+        <LinearLayout
+            android:id="@+id/recursive_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/padding_5"
+            android:clipChildren="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/padding_5"
+            android:paddingVertical="@dimen/padding_10">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/padding_15"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <app.simple.felicity.decorations.typeface.TypeFaceTextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/include_subfolders"
+                    android:textSize="@dimen/text_size_14"
+                    app:appFontStyle="bold"
+                    app:textColorStyle="primary" />
+
+                <app.simple.felicity.decorations.typeface.TypeFaceTextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/include_subfolders_summary"
+                    android:textSize="@dimen/text_size_12"
+                    app:appFontStyle="regular"
+                    app:textColorStyle="tertiary" />
+
+            </LinearLayout>
+
+            <app.simple.felicity.decorations.toggles.FelicitySwitch
+                android:id="@+id/recursive_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical" />
+
+        </LinearLayout>
+
     </app.simple.felicity.decorations.corners.DynamicCornerLinearLayout>
 
 </FrameLayout>
-

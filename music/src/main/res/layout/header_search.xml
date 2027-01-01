@@ -73,7 +73,44 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:animateLayoutChanges="true"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
+
+            <app.simple.felicity.decorations.highlight.HighlightTextView
+                android:id="@+id/folder_filter_chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/padding_5"
+                android:drawablePadding="@dimen/padding_5"
+                android:drawableStart="@drawable/ic_folder_16dp"
+                android:ellipsize="end"
+                android:gravity="center_vertical"
+                android:maxLines="1"
+                android:maxWidth="180dp"
+                android:paddingHorizontal="@dimen/padding_10"
+                android:paddingVertical="@dimen/padding_5"
+                android:singleLine="true"
+                android:textSize="@dimen/text_size_14"
+                android:visibility="gone"
+                app:appFontStyle="bold"
+                app:highlightMode="both"
+                app:useAccentColor="true" />
+
+            <app.simple.felicity.decorations.highlight.HighlightTextView
+                android:id="@+id/folder_filter_clear"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/padding_5"
+                android:contentDescription="@string/clear_folder_filter"
+                android:drawableStart="@drawable/ic_cross_16dp"
+                android:gravity="center"
+                android:paddingHorizontal="@dimen/padding_8"
+                android:paddingVertical="@dimen/padding_5"
+                android:textSize="@dimen/text_size_14"
+                android:visibility="gone"
+                app:appFontStyle="bold"
+                app:highlightMode="both"
+                app:useAccentColor="true" />
 
             <app.simple.felicity.decorations.highlight.HighlightTextView
                 android:id="@+id/chip_songs"

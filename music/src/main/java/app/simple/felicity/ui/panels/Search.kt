@@ -26,6 +26,7 @@ import app.simple.felicity.dialogs.app.TotalTime.Companion.showTotalTime
 import app.simple.felicity.dialogs.search.SearchFilter.Companion.showSearchFilter
 import app.simple.felicity.dialogs.search.SearchSort.Companion.showSearchSort
 import app.simple.felicity.extensions.fragments.PanelFragment
+import app.simple.felicity.models.SearchCategoryFilter
 import app.simple.felicity.models.SearchResults
 import app.simple.felicity.preferences.SearchPreferences
 import app.simple.felicity.repository.models.Album
@@ -34,6 +35,7 @@ import app.simple.felicity.repository.models.Audio
 import app.simple.felicity.repository.models.Genre
 import app.simple.felicity.repository.models.YearGroup
 import app.simple.felicity.repository.sort.SearchSort.setSearchSort
+import app.simple.felicity.repository.utils.SearchFolderFilter
 import app.simple.felicity.shared.utils.TimeUtils.toDynamicTimeString
 import app.simple.felicity.shared.utils.ViewUtils.gone
 import app.simple.felicity.shared.utils.ViewUtils.visible
@@ -62,6 +64,7 @@ class Search : PanelFragment() {
 
     private var adapterSearch: AdapterSearch? = null
     private var gridLayoutManager: GridLayoutManager? = null
+    private var wasFolderFilterActive = false
 
     /**
      * This will keep the query and search results until the activity is alive.
@@ -79,6 +82,7 @@ class Search : PanelFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        wasFolderFilterActive = false
 
         binding.recyclerView.requireAttachedMiniPlayer()
         binding.appHeader.setContentView(headerBinding.root)
@@ -95,6 +99,11 @@ class Search : PanelFragment() {
 
         setupAdapters()
         setupClickListeners()
+        updateEmptyStatePadding()
+
+        binding.appHeader.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateEmptyStatePadding()
+        }
 
         // Restore previous query to the EditText
         viewLifecycleOwner.lifecycleScope.launch {
@@ -102,20 +111,41 @@ class Search : PanelFragment() {
                 if (headerBinding.editText.text.toString() != query) {
                     headerBinding.editText.setText(query)
                     headerBinding.editText.setSelection(query.length)
+                }
+                if (query.isNotEmpty()) {
                     headerBinding.clearButton.visible(animate = true)
+                } else {
+                    headerBinding.clearButton.gone(animate = true)
                 }
             }
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                searchViewModel.searchResults.collect { results ->
-                    updateSearchResults(results)
+                launch {
+                    searchViewModel.searchResults.collect { results ->
+                        updateSearchResults(results)
+                        updateEmptyState(results, searchViewModel.folderFilter.value)
 
-                    if (results.isEmpty()) {
-                        headerBinding.scroll.gone(true)
-                    } else {
-                        headerBinding.scroll.visible(true)
+                        if (results.isEmpty()) {
+                            headerBinding.scroll.gone(true)
+                        } else {
+                            headerBinding.scroll.visible(true)
+                        }
+                    }
+                }
+
+                launch {
+                    searchViewModel.folderFilter.collect { folderFilter ->
+                        updateFolderFilterIndicator(folderFilter)
+                        updateFilterButtonHighlight(searchViewModel.categoryFilter.value, folderFilter)
+                        updateEmptyState(searchViewModel.searchResults.value, folderFilter)
+                    }
+                }
+
+                launch {
+                    searchViewModel.categoryFilter.collect { categoryFilter ->
+                        updateFilterButtonHighlight(categoryFilter, searchViewModel.folderFilter.value)
                     }
                 }
             }
@@ -231,6 +261,90 @@ class Search : PanelFragment() {
 
         headerBinding.clearButton.setOnClickListener {
             headerBinding.editText.text?.clear()
+        }
+
+        headerBinding.folderFilterChip.setOnClickListener {
+            childFragmentManager.showSearchFilter()
+        }
+
+        headerBinding.folderFilterClear.setOnClickListener {
+            searchViewModel.clearFolderFilters()
+        }
+
+        binding.emptyClearFolderFilter.setOnClickListener {
+            searchViewModel.clearFolderFilters()
+        }
+    }
+
+    private fun updateEmptyStatePadding() {
+        val horizontal = resources.getDimensionPixelSize(R.dimen.padding_30)
+        val top = binding.appHeader.height + resources.getDimensionPixelSize(R.dimen.padding_15)
+        val bottom = resources.getDimensionPixelSize(R.dimen.mini_player_height)
+        binding.emptyState.setPadding(horizontal, top, horizontal, bottom)
+    }
+
+    private fun updateFolderFilterIndicator(folderFilter: SearchFolderFilter) {
+        if (!folderFilter.isActive()) {
+            wasFolderFilterActive = false
+            headerBinding.folderFilterChip.gone()
+            headerBinding.folderFilterClear.gone()
+            return
+        }
+
+        val folders = folderFilter.folderPaths
+        headerBinding.folderFilterChip.text = if (folders.size == 1) {
+            SearchFolderFilter.displayNameOf(folders.first())
+        } else {
+            resources.getQuantityString(R.plurals.x_folders_count, folders.size, folders.size)
+        }
+        headerBinding.folderFilterChip.visible()
+        headerBinding.folderFilterClear.visible()
+
+        if (!wasFolderFilterActive) {
+            headerBinding.strip.post { headerBinding.strip.smoothScrollTo(0, 0) }
+        }
+        wasFolderFilterActive = true
+    }
+
+    private fun updateFilterButtonHighlight(categoryFilter: SearchCategoryFilter, folderFilter: SearchFolderFilter) {
+        val categoryRestricted = !categoryFilter.songsEnabled ||
+                !categoryFilter.albumsEnabled ||
+                !categoryFilter.artistsEnabled ||
+                !categoryFilter.genresEnabled ||
+                !categoryFilter.composersEnabled ||
+                !categoryFilter.yearsEnabled
+
+        headerBinding.filter.setUseAccentColor(folderFilter.isActive() || categoryRestricted)
+    }
+
+    private fun updateEmptyState(results: SearchResults, folderFilter: SearchFolderFilter) {
+        val showEmpty = results.executedQuery.isNotBlank() && results.isEmpty()
+        if (!showEmpty) {
+            binding.emptyState.gone()
+            return
+        }
+
+        binding.emptyState.visible()
+
+        if (folderFilter.isActive()) {
+            val folders = folderFilter.folderPaths
+            val folderSummary = if (folders.size == 1) {
+                SearchFolderFilter.readablePathOf(folders.first())
+            } else {
+                resources.getQuantityString(R.plurals.x_folders_selected, folders.size, folders.size)
+            }
+
+            binding.emptyIcon.setIcon(R.drawable.ic_folder, false)
+            binding.emptySubtitle.text = if (folderFilter.recursive) {
+                getString(R.string.no_results_in_folder_hint, folderSummary)
+            } else {
+                getString(R.string.no_results_in_folder_direct_hint, folderSummary)
+            }
+            binding.emptyClearFolderFilter.visible()
+        } else {
+            binding.emptyIcon.setIcon(R.drawable.ic_search, false)
+            binding.emptySubtitle.text = getString(R.string.no_results_hint)
+            binding.emptyClearFolderFilter.gone()
         }
     }
 
