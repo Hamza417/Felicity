@@ -33,27 +33,22 @@
             app:appFontStyle="bold"
             app:textColorStyle="primary" />
 
+        <!-- Both icon buttons take the row height, which is set by the query field itself, so
+             they line up with the search bar instead of sitting shorter inside it. -->
         <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
             android:id="@+id/clear_button"
-            android:layout_gravity="center_vertical"
             android:layout_width="@dimen/button_size"
-            android:src="@drawable/ic_cross"
-            android:layout_height="@dimen/button_size" />
+            android:layout_height="match_parent"
+            android:src="@drawable/ic_cross" />
 
+        <!-- Icon-only filter button: tinted with the accent color while any category is
+             switched off, so an active filter is never silent. -->
         <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
-            android:id="@+id/scroll"
-            android:layout_gravity="center_vertical"
+            android:id="@+id/filter"
             android:layout_width="@dimen/button_size"
-            android:src="@drawable/ic_double_arrow_right"
-            android:visibility="gone"
-            android:layout_height="@dimen/button_size" />
-
-        <app.simple.felicity.decorations.ripple.DynamicRippleImageButton
-            android:id="@+id/menu"
-            android:layout_gravity="center_vertical"
-            android:layout_width="@dimen/button_size"
-            android:src="@drawable/ic_settings"
-            android:layout_height="@dimen/button_size" />
+            android:layout_height="match_parent"
+            android:contentDescription="@string/filter_search_results"
+            android:src="@drawable/ic_filter" />
 
     </LinearLayout>
 
@@ -198,22 +193,6 @@
                 android:drawablePadding="@dimen/padding_5"
                 android:textSize="@dimen/text_size_14"
                 android:text="@string/shuffle"
-                app:appFontStyle="bold"
-                app:drawableTintStyle="accent"
-                app:textColorStyle="tertiary" />
-
-            <app.simple.felicity.decorations.highlight.HighlightTextView
-                android:id="@+id/filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:paddingVertical="@dimen/padding_5"
-                android:paddingHorizontal="@dimen/padding_10"
-                android:drawableStart="@drawable/ic_filter_16dp"
-                android:drawablePadding="@dimen/padding_5"
-                android:textSize="@dimen/text_size_14"
-                android:layout_marginEnd="@dimen/padding_10"
-                android:text="@string/filters"
                 app:appFontStyle="bold"
                 app:drawableTintStyle="accent"
                 app:textColorStyle="tertiary" />

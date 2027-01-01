@@ -212,6 +212,7 @@
     <string name="minimum_audio_size">حداقل حجم فایل صوتی</string>
     <string name="minimum_audio_size_summary">حداقل حجم فایل صوتی که برای اسکن و نمایش در برنامه مورد نیاز است.</string>
     <string name="filters">فیلترها</string>
+    <string name="filter_search_results">فیلتر نتایج جستجو</string>
     <string name="skip_hidden_files">رد کردن فایل‌های پنهان</string>
     <string name="skip_hidden_files_summary">فایل‌های صوتی با پیشوند نقطه (مانند .song.mp3) را از اسکن کتابخانه مستثنی می‌کند.</string>
     <string name="skip_hidden_folders">رد کردن پوشه‌های پنهان</string>

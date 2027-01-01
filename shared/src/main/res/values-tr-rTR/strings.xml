@@ -214,6 +214,7 @@
     <string name="minimum_audio_size">Minimum Ses Boyutu</string>
     <string name="minimum_audio_size_summary">Uygulamada taranması ve gösterilmesi için gereken minimum ses dosyası boyutu.</string>
     <string name="filters">Filtreler</string>
+    <string name="filter_search_results">Arama sonuçlarını filtrele</string>
     <string name="skip_hidden_files">Gizli Dosyaları Atla</string>
     <string name="skip_hidden_files_summary">Nokta ön ekli ses dosyalarını (örn. .sarki.mp3) kitaplık taramasından hariç tutun.</string>
     <string name="skip_hidden_folders">Gizli Klasörleri Atla</string>

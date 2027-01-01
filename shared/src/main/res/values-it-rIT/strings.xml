@@ -214,6 +214,7 @@
     <string name="minimum_audio_size">Dimensione audio minima</string>
     <string name="minimum_audio_size_summary">Dimensione del file audio minima richiesta per essere scansionata e mostrata nell\'app.</string>
     <string name="filters">Filtri</string>
+    <string name="filter_search_results">Filtra i risultati della ricerca</string>
     <string name="skip_hidden_files">Salta i file nascosti</string>
     <string name="skip_hidden_files_summary">Escludi dalla scansione della libreria i file audio che iniziano con un punto (es. .brano.mp3).</string>
     <string name="skip_hidden_folders">Salta le cartelle nascoste</string>

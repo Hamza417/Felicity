@@ -214,6 +214,7 @@
     <string name="minimum_audio_size">Mindestgröße für Audio</string>
     <string name="minimum_audio_size_summary">Mindestdateigröße, die erforderlich ist, damit eine Audiodatei gescannt und in der App angezeigt wird.</string>
     <string name="filters">Filter</string>
+    <string name="filter_search_results">Suchergebnisse filtern</string>
     <string name="skip_hidden_files">Versteckte Dateien überspringen</string>
     <string name="skip_hidden_files_summary">Audiodateien mit vorangestelltem Punkt (z.B. .song.mp3) vom Bibliothek-Scan ausschließen.</string>
     <string name="skip_hidden_folders">Versteckte Ordner überspringen</string>
