@@ -17,8 +17,8 @@ android {
     defaultConfig {
         applicationId "app.simple.felicity"
 
-        versionCode 38
-        versionName "0.0.38_alpha"
+        versionCode 39
+        versionName "0.0.39_alpha"
     }
 
     bundle {
