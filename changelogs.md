@@ -1,27 +1,34 @@
 #### Engine
 
-- Re-enabled full **USB DAC driver**, and it is ready for use.
-  - Fixed a lot of internal sync and buffer issues, see the full changelogs for all issues covered so far.
+- True mute at volume 0 on USB DAC and widen volume curve to -90 dB. (by @H1DDENADM1N)
+- Added **Fidelity** and **DSP** scores in the **Audio Pipeline** dialog. (by @H1DDENADM1N)
+- Fixed static noises on Hi-Res and Hi-Sample audio playbacks on **Oboe** output sink.
 
 #### User Interface
 
-- Added **Mixer Playlist** folder blacklisting. (by @H1DDENADM1N)
-- Added new passive layout for PEQ bands for easy design changes and optimizations.
-- Added animation choices for **Carousel Player**.
+- **Pull To Search** on all scrollable lists, and views in the app.
+- Added option to use pre- and post-DSP visualization for songs.
+- Added **Scan Library** button on **Dashboard**.
+- Updated/Revamped the **Simple Player** UI (it looks the best now).
+- Added toggle to mirror all **Visualizer** styles.
+- Added new **Needles** style in the **Visualizer**.
 
 #### Bug Fixes
 
-- Fixed multiple **Player** instances stacking in the back stack. (by @H1DDENADM1N)
-- Fixed ffmpeg decoder re-building for every track causing ANR. (by @H1DDENADM1N)
-- Decode bitmaps through pre-def sample size for large covers in UI to prevent huge memory allocation. (by @H1DDENADM1N)
-- Fixed **Speed** and **Pitch** closing volume dialog and rapid firing causes app crash. #248
-- Fixed excessive knob draws.
-- Fixed player not initialized crash.
-- Fixed **Crossfade** reusing previous track's sample rate throughout subsequent playbacks. #255
+- Fixed PEQ labels visibile in band edit dialog.
+- Fixed corrupt playback stats. #261
+- Fixed error notification only showing media ID. #242
+- Treat near-EOF decode/parse errors as track completion. #242
 
 #### Improvements
 
-- Improve **Waveform** decoding. (by @H1DDENADM1N)
-- Improve **App Navigation**. (by @H1DDENADM1N)
-- Sync deleted **Queue** entries as well to instantly reflect library changes.
-- See to beginning from mid-play should count as +1 replay after a threshold has reached/crossed.
+- Store total duration and timestamps in **Playback Stats** for future uses like wraps and better song recommendations.
+- Ellipsizing on single line lrc view.
+- Improved flex stack to use justified stacking and allow partial overlapping to prevent shrinking of transport buttons.
+- _No Lyrics Found_ indication on **Line LRC** view.
+
+#### Removed
+
+- Candies in weather.
+- Unnecessary and unused carousel flags.
+- Removed **Mirror** style from the **Visualizer**.

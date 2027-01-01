@@ -1,0 +1,5 @@
+- Engine: True USB DAC mute at 0 vol (-90 dB curve), Fidelity/DSP scores in Audio Pipeline, fixed Oboe Hi-Res static.
+- UI: Pull-to-search, pre/post-DSP visuals, Scan Library button, revamped Simple Player, visualizer mirror toggle & Needles style.
+- Fixes: PEQ band labels, playback stats, error alerts & EOF handling.
+- Improved: Playback stats for wraps/recs, lyrics ellipsis & empty state, transport layout.
+- Removed: Weather candies, unused flags, Mirror visualizer style.
